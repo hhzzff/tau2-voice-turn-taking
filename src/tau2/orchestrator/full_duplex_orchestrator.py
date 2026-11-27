@@ -547,18 +547,10 @@ class FullDuplexOrchestrator(BaseOrchestrator[StreamingAgentT, StreamingUserT, T
             SimulationRun with all simulation data.
         """
         # Send stop signals to agent and user, forwarding any pending tool results
-        try:
-            self.agent.stop(
-                None, self.agent_state, tool_results=self.pending_agent_tool_results
-            )
-        except Exception as e:
-            logger.warning(f"Error stopping agent during finalization: {e}")
-        try:
-            self.user.stop(
-                None, self.user_state, tool_results=self.pending_user_tool_results
-            )
-        except Exception as e:
-            logger.warning(f"Error stopping user during finalization: {e}")
+        self._cleanup(
+            agent_tools=self.pending_agent_tool_results,
+            user_tools=self.pending_user_tool_results,
+        )
 
         # Calculate duration
         duration = time.perf_counter() - self._run_start_perf

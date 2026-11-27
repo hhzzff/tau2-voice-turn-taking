@@ -101,6 +101,10 @@ DEFAULT_DUPLEX_RESPONSE_QUIET_SECONDS = 1.0
 DEFAULT_DUPLEX_BACKCHANNEL_MIN_SPEECH_SECONDS = 8.0
 # Deliberate within-turn pauses are kept identical across duplex trials.
 DEFAULT_DUPLEX_PAUSE_SECONDS = 0.75
+DEFAULT_ACOUSTIC_KEYWORD_LIMIT = 4
+DEFAULT_ACOUSTIC_ALIGNMENT_TIMEOUT_SECONDS = 30.0
+DEFAULT_ACOUSTIC_ALIGNMENT_ATTEMPTS = 3
+DEFAULT_ACOUSTIC_ALIGNMENT_URL = "https://api.elevenlabs.io/v1/forced-alignment"
 DEFAULT_SPEECH_COMPLEXITY = "regular"  # overridable: "control", "regular"
 
 # =============================================================================

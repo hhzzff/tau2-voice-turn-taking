@@ -65,7 +65,7 @@ def _omit_authenticated_url(record):
 logging.getLogger("httpx").addFilter(_omit_authenticated_url)
 
 
-def elevenlabs_request(endpoint, **kwargs):
+def elevenlabs_request(endpoint, *, check_status=True, **kwargs):
     """Call documented ElevenLabs gateway without leaking authenticated URLs."""
     try:
         response = httpx.post(
@@ -78,6 +78,6 @@ def elevenlabs_request(endpoint, **kwargs):
         raise RuntimeError(
             f"ModelHub ElevenLabs transport failure: {type(exc).__name__}"
         ) from None
-    if response.status_code != 200:
+    if check_status and response.status_code != 200:
         raise RuntimeError(f"ModelHub ElevenLabs HTTP {response.status_code}")
     return response

@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from tau2.user.acoustic_clarification import AcousticClarificationConfig
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
     DuplexScenario,
@@ -51,14 +52,26 @@ def _load_scenario(path):
     return DuplexScenario.model_validate(data)
 
 
+def _acoustic_config(args, current=None):
+    """Apply the same acoustic options and validation for prepare and run."""
+    if args.acoustic_clarification:
+        current = AcousticClarificationConfig(mode=args.acoustic_clarification)
+    if args.dns_noise_path:
+        if current is None:
+            raise ValueError("--dns-noise-path requires an acoustic task")
+        current.noise_path = args.dns_noise_path
+    return current
+
+
 def prepare(args):
     """Save event types and options, without event content, ordering or timing."""
     if args.output.exists():
         raise FileExistsError(f"Scenario already exists: {args.output}")
     scenario = DuplexScenario(
         selected_events=[
-            value.strip() for value in args.events.split(",") if value.strip()
+            value.strip() for value in (args.events or "").split(",") if value.strip()
         ],
+        acoustic_clarification=_acoustic_config(args),
         seed=args.seed,
         language=args.language,
         user_model=args.user_model,
@@ -74,7 +87,7 @@ def prepare(args):
 def _default_tts_provider(scenario, gateway):
     if gateway:
         return "elevenlabs"
-    if getattr(scenario, "acoustic_clarification", None) is not None:
+    if scenario.acoustic_clarification is not None:
         return "openai"
     return "volcengine"
 
@@ -143,7 +156,7 @@ def build_dynamic_user(
         speech_environment=SpeechEnvironment(
             complexity="control",
             use_llm_backchannel=False,
-            telephony_enabled=getattr(scenario, "acoustic_clarification", None) is None,
+            telephony_enabled=scenario.acoustic_clarification is None,
         ),
     )
     return DuplexUserSimulator(
@@ -236,6 +249,7 @@ def _run(args):
     from tau2.user.duplex_evaluation import (
         assess_report,
         attach_asr_evidence,
+        finalize_acoustic_evidence,
         judge_report,
     )
     from tau2.voice.synthesis.conversation_builder import generate_simulation_audio
@@ -246,10 +260,17 @@ def _run(args):
         if args.scenario
         else DuplexScenario(
             selected_events=[
-                value.strip() for value in args.events.split(",") if value.strip()
-            ]
+                value.strip()
+                for value in (args.events or "").split(",")
+                if value.strip()
+            ],
+            acoustic_clarification=_acoustic_config(args),
         )
     )
+    if args.scenario:
+        scenario.acoustic_clarification = _acoustic_config(
+            args, scenario.acoustic_clarification
+        )
     if args.user_model:
         scenario.user_model = args.user_model
     if args.language:
@@ -298,6 +319,7 @@ def _run(args):
         encoding="utf-8",
     )
     user = None
+    agent = None
     orchestrator = None
     simulation = None
     assessment = None
@@ -329,6 +351,9 @@ def _run(args):
                 "discrete_time_audio_native_agent",
                 environment,
                 audio_native_config=config,
+                audio_taps_dir=args.output / "agent_audio"
+                if scenario.acoustic_clarification is not None
+                else None,
             )
             orchestrator = FullDuplexOrchestrator(
                 domain="mock",
@@ -365,11 +390,41 @@ def _run(args):
 
                 partial = SimpleNamespace(mode="full_duplex", ticks=orchestrator.ticks)
                 generate_simulation_audio(partial, args.output / "audio")
+        if agent is not None and scenario.acoustic_clarification is not None:
+            (args.output / "agent_input_conversion.json").write_text(
+                json.dumps(agent.input_audio_conversions, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
         if user is not None:
-            user.save_report()
-            report = user.controller.report()
+            report = user.save_report()
             if user.perception is not None:
                 report = attach_asr_evidence(report, user.perception.snapshots)
+                (args.output / "events.json").write_text(
+                    json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            if scenario.acoustic_clarification is not None:
+                reason = (
+                    simulation.termination_reason.value
+                    if simulation is not None
+                    else "run_error"
+                )
+                report["conversation"] = {
+                    "status": "complete"
+                    if reason in {"user_stop", "agent_stop"}
+                    else "incomplete",
+                    "termination_reason": reason,
+                }
+                report = finalize_acoustic_evidence(
+                    scenario,
+                    report,
+                    args.output,
+                    config.tick_duration_seconds,
+                    orchestrator.ticks if orchestrator is not None else [],
+                    transcription_config=user.perception.config
+                    if user.perception is not None
+                    else getattr(user, "perception_config", None),
+                    transcribe=bool(args.judge_model),
+                )
                 (args.output / "events.json").write_text(
                     json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
@@ -385,23 +440,8 @@ def _run(args):
             (args.output / "assessment.json").write_text(
                 json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"
             )
-        if orchestrator is not None and orchestrator.ticks:
-            # A run can fail before a SimulationRun is returned.
-            (args.output / "ticks.json").write_text(
-                json.dumps(
-                    [tick.model_dump(mode="json") for tick in orchestrator.ticks],
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
-        if orchestrator is not None and simulation is None:
-            orchestrator._cleanup()
     print(f"Saved trajectory, audio, events and assessment: {args.output}")
-    return (
-        0
-        if assessment and assessment["summary"]["observed"] == len(scenario.event_ids)
-        else 1
-    )
+    return 0 if assessment and assessment["status"] == "complete" else 1
 
 
 def assess(args):
@@ -466,8 +506,15 @@ def build_parser():
     )
     planning.add_argument(
         "--events",
-        required=True,
         help="Comma-separated event subset; execution order is chosen at runtime",
+    )
+    planning.add_argument(
+        "--acoustic-clarification",
+        choices=["dropchunk", "dns_noise"],
+        help="Degrade one complete primary user utterance; can run without semantic events",
+    )
+    planning.add_argument(
+        "--dns-noise-path", help="DNS WAV file or directory to preload for dns_noise"
     )
     planning.add_argument("--seed", type=int, default=42)
     planning.add_argument(
@@ -491,11 +538,19 @@ def build_parser():
     execution = commands.add_parser(
         "run", help="Let Terra choose live duplex actions against a voice model"
     )
-    source = execution.add_mutually_exclusive_group(required=True)
+    source = execution.add_mutually_exclusive_group()
     source.add_argument("--scenario", type=Path)
     source.add_argument(
         "--events",
         help="Comma-separated event types; no scripted content or trigger timing",
+    )
+    execution.add_argument(
+        "--acoustic-clarification",
+        choices=["dropchunk", "dns_noise"],
+        help="Enable an acoustic clarification input with optional semantic events",
+    )
+    execution.add_argument(
+        "--dns-noise-path", help="Override DNS preload WAV file or directory"
     )
     execution.add_argument(
         "--output",
