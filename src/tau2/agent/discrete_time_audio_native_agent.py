@@ -39,6 +39,7 @@ See docs/architecture/discrete_time_audio_native_agent.md for design details.
 """
 
 import base64
+import hashlib
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional, Tuple, Union
@@ -336,6 +337,7 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
 
         # Adapter - created lazily if not provided
         self._adapter = adapter
+        self.input_audio_conversions = []
 
         # Build system prompt
         self.system_prompt = self._build_system_prompt()
@@ -420,6 +422,7 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
         """
         if message_history is None:
             message_history = []
+        self.input_audio_conversions = []
 
         self._input_converter = None
         self._input_source_rate = None
@@ -476,7 +479,7 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
         state.tick_count += 1
 
         # Extract user audio from participant chunk
-        user_audio = self._extract_user_audio(participant_chunk)
+        user_audio = self._extract_user_audio(participant_chunk, state.tick_count)
         state.total_user_audio_bytes += len(user_audio)
 
         if self._agent_input_tap:
@@ -576,7 +579,9 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
             silence_byte = b"\x00\x00"
         return silence_byte * (self.bytes_per_tick // len(silence_byte))
 
-    def _extract_user_audio(self, chunk: ValidAgentInputMessage) -> bytes:
+    def _extract_user_audio(
+        self, chunk: ValidAgentInputMessage, tick_number=0
+    ) -> bytes:
         """Extract audio bytes from user message.
 
         Args:
@@ -607,23 +612,60 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
             raise ValueError("Incoming format conversion requires mono audio")
 
         from tau2.voice.audio_native.audio_converter import streaming_audio_converter
-        from tau2.voice.utils.audio_preprocessing import convert_to_pcm16
+        from tau2.voice.utils.audio_preprocessing import (
+            convert_to_alaw,
+            convert_to_pcm16,
+            convert_to_ulaw,
+            resample_audio,
+        )
 
         decoded = convert_to_pcm16(AudioData(data=audio_bytes, format=source))
-        if self._input_source_rate != source.sample_rate:
-            self._input_source_rate = source.sample_rate
-            self._input_converter = streaming_audio_converter(
-                self.audio_format, source.sample_rate, source.sample_rate
+        if (
+            self.audio_format.encoding == AudioEncoding.PCM_S16LE
+            or self.audio_format == TELEPHONY_AUDIO_FORMAT
+        ):
+            if self._input_source_rate != source.sample_rate:
+                self._input_source_rate = source.sample_rate
+                self._input_converter = streaming_audio_converter(
+                    self.audio_format, source.sample_rate, source.sample_rate
+                )
+            converted = self._input_converter.convert_output(decoded.data)
+            expected = (
+                len(decoded.data)
+                // 2
+                * self.audio_format.sample_rate
+                // source.sample_rate
             )
-        converted = self._input_converter.convert_output(decoded.data)
-        expected = (
-            len(decoded.data) // 2 * self.audio_format.sample_rate // source.sample_rate
+            width = self.audio_format.sample_width
+            # Complete the initial causal interpolation boundary without reading a future tick.
+            missing = expected - len(converted) // width
+            if converted and missing > 0:
+                converted += converted[-width:] * missing
+        else:
+            resampled = resample_audio(decoded, self.audio_format.sample_rate)
+            if self.audio_format.encoding == AudioEncoding.ALAW:
+                converted = convert_to_alaw(resampled).data
+            elif self.audio_format.encoding == AudioEncoding.ULAW:
+                converted = convert_to_ulaw(resampled).data
+            else:
+                raise ValueError("Unsupported native input audio encoding")
+        if self._agent_input_tap is None:
+            return converted
+        self.input_audio_conversions.append(
+            {
+                "tick": tick_number,
+                "source_format": chunk.audio_format.model_dump(mode="json"),
+                "provider_format": self.audio_format.model_dump(mode="json"),
+                "source_bytes": len(audio_bytes),
+                "provider_bytes": len(converted),
+                "source_sha256": hashlib.sha256(audio_bytes).hexdigest(),
+                "provider_sha256": hashlib.sha256(converted).hexdigest(),
+                "source_duration_seconds": len(audio_bytes)
+                / chunk.audio_format.bytes_per_second,
+                "provider_duration_seconds": len(converted)
+                / self.audio_format.bytes_per_second,
+            }
         )
-        width = self.audio_format.sample_width
-        # Complete the initial causal interpolation boundary without reading a future tick.
-        missing = expected - len(converted) // width
-        if converted and missing > 0:
-            converted += converted[-width:] * missing
         return converted
 
     def _handle_tool_result(
