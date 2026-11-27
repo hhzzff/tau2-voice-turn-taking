@@ -29,9 +29,9 @@ def run_config() -> TextRunConfig:
         agent="llm_agent",
         user="user_simulator",
         task_ids=["create_task_1"],
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
         num_trials=3,
         max_steps=20,
@@ -48,9 +48,9 @@ def run_config_solo() -> TextRunConfig:
         agent="llm_solo_agent",
         user="dummy_user",
         task_ids=["create_task_1"],
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
         num_trials=3,
         max_steps=20,
@@ -120,9 +120,9 @@ def test_run_tasks_base(domain_name: str, base_task: Task):
         tasks=[base_task],
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
         max_concurrency=1,
     )
@@ -143,9 +143,9 @@ def test_run_task_base(domain_name: str, base_task: Task):
         task=base_task,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
         evaluation_type=EvaluationType.ENV,
     )
@@ -165,9 +165,9 @@ def test_run_tasks_message_history(domain_name: str, task_with_message_history: 
         task=task_with_message_history,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
     )
     assert simulation is not None
@@ -182,9 +182,9 @@ def test_run_tasks_initialization_data(
         task=task_with_initialization_data,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
     )
     assert simulation is not None
@@ -199,9 +199,9 @@ def test_run_tasks_initialization_actions(
         task=task_with_initialization_actions,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
     )
     assert simulation is not None
@@ -214,9 +214,9 @@ def test_run_tasks_env_assertions(domain_name: str, task_with_env_assertions: Ta
         task=task_with_env_assertions,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
         evaluation_type=EvaluationType.ENV,
     )
@@ -242,9 +242,9 @@ def test_run_tasks_env_assertions(domain_name: str, task_with_env_assertions: Ta
         task=task_with_env_assertions,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
         evaluation_type=EvaluationType.ENV,
     )
@@ -263,9 +263,9 @@ def test_run_tasks_history_and_env_assertions(
         task=task_with_history_and_env_assertions,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
     )
     assert simulation is not None
@@ -279,9 +279,9 @@ def test_run_tasks_nl_assertions(domain_name: str):
         task=task,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
         evaluation_type=EvaluationType.NL_ASSERTIONS,
     )
@@ -302,9 +302,9 @@ def test_run_tasks_nl_assertions(domain_name: str):
         task=task,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
         evaluation_type=EvaluationType.NL_ASSERTIONS,
     )
@@ -317,7 +317,7 @@ def test_run_tasks_nl_assertions(domain_name: str):
 
 
 @pytest.mark.xfail(
-    reason="Test depends on LLM quality - gpt-3.5-turbo may not consistently recognize impossible tasks"
+    reason="Test depends on LLM quality - the agent may not consistently recognize impossible tasks"
 )
 def test_run_tasks_action_checks(domain_name: str, task_with_action_checks: Task):
     """Test running a task with action checks"""
@@ -326,9 +326,9 @@ def test_run_tasks_action_checks(domain_name: str, task_with_action_checks: Task
         task=task_with_action_checks,
         agent="llm_agent",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
     )
     assert simulation is not None
@@ -353,9 +353,9 @@ def test_run_gt_agent(domain_name: str, base_task: Task):
         tasks=[base_task],
         agent="llm_agent_gt",
         user="user_simulator",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
     )
     assert simulation_results is not None
@@ -368,9 +368,9 @@ def test_run_solo_agent(domain_name: str, base_task: Task):
         tasks=[base_task],
         agent="llm_agent_solo",
         user="dummy_user",
-        llm_agent="gpt-3.5-turbo",
+        llm_agent=DEFAULT_LLM_AGENT,
         llm_args_agent={},
-        llm_user="gpt-3.5-turbo",
+        llm_user=DEFAULT_LLM_USER,
         llm_args_user={},
     )
     assert simulation_results is not None

@@ -4,6 +4,7 @@ from typing import Callable
 import pytest
 
 from tau2.agent.llm_agent import LLMAgent, LLMSoloAgent
+from tau2.config import DEFAULT_LLM_AGENT, DEFAULT_LLM_USER
 from tau2.data_model.message import AssistantMessage, UserMessage
 from tau2.data_model.tasks import EnvAssertion, InitialState, Task
 from tau2.environment.environment import Environment
@@ -19,7 +20,7 @@ from tau2.user.user_simulator import DummyUser, UserSimulator
 def user_simulator() -> UserSimulator:
     return UserSimulator(
         instructions="You are a user simulator.",
-        llm="gpt-3.5-turbo",
+        llm=DEFAULT_LLM_USER,
         llm_args={"temperature": 0.0},
     )
 
@@ -35,7 +36,7 @@ def agent(get_environment: Callable[[], Environment]) -> LLMAgent:
     return LLMAgent(
         tools=environment.get_tools(),
         domain_policy=environment.get_policy(),
-        llm="gpt-3.5-turbo",
+        llm=DEFAULT_LLM_AGENT,
         llm_args={"temperature": 0.0},
     )
 
@@ -49,7 +50,7 @@ def solo_agent(
         tools=environment.get_tools(),
         domain_policy=environment.get_policy(),
         task=base_task,
-        llm="gpt-3.5-turbo",
+        llm=DEFAULT_LLM_AGENT,
         llm_args={"temperature": 0.0},
     )
 
