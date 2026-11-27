@@ -11,6 +11,26 @@ from tau2.data_model.audio import AudioData, AudioEncoding, AudioFormat
 from tau2.data_model.voice import TranscriptionConfig
 
 
+def received_modified_samples(utterance, intervals=None, *, before_seconds=None):
+    """Count modified source samples actually consumed by the requested boundary."""
+    if intervals is None:
+        intervals = utterance.get("modified_intervals_samples", [])
+    count = 0
+    for delivery in utterance.get("delivery", []):
+        if not delivery.get("received"):
+            continue
+        start = delivery["sample_start"]
+        end = delivery.get("received_sample_end", delivery["sample_end"])
+        if before_seconds is not None:
+            if delivery.get("confirmed_by_seconds", 0) > before_seconds:
+                continue
+            onset = delivery.get("received_start_seconds", delivery["start_seconds"])
+            elapsed = max(0, before_seconds - onset)
+            end = min(end, start + int(elapsed * utterance["sample_rate"]))
+        count += sum(max(0, min(end, b) - max(start, a)) for a, b in intervals)
+    return count
+
+
 def _read_wav(path):
     with wave.open(str(path), "rb") as stream:
         if stream.getsampwidth() != 2 or stream.getnchannels() != 1:
@@ -27,7 +47,7 @@ def _write_wav(path, data, rate):
         stream.writeframes(data)
 
 
-def _native_progress(ticks, tick_seconds):
+def native_input_progress(ticks, tick_seconds):
     """Map confirmed worker input offsets to the tick exposing that progress."""
     offsets, times = [], []
     for tick in ticks:
@@ -47,6 +67,15 @@ def _native_progress(ticks, tick_seconds):
                     offsets.append(offset)
                     times.append(tick_id * tick_seconds)
     return offsets, times
+
+
+def provider_input_recording(output_dir: Path) -> Path | None:
+    """Find the decoded agent input tap, including its earlier filename."""
+    for name in ("agent_user-input.wav", "agent_input.wav"):
+        path = output_dir / "agent_audio" / name
+        if path.is_file():
+            return path
+    return None
 
 
 def finalize_acoustic_evidence(
@@ -88,20 +117,10 @@ def finalize_acoustic_evidence(
     receiving = {
         item["tick_id"] if isinstance(item, dict) else item.tick_id for item in ticks
     }
-    offsets, confirmation_times = _native_progress(ticks, tick_seconds)
-    provider_path = next(
-        (
-            output_dir / name
-            for name in (
-                "agent_audio/agent_user-input.wav",
-                "agent_audio/agent_input.wav",
-            )
-            if (output_dir / name).exists()
-        ),
-        output_dir / "agent_audio/agent_user-input.wav",
-    )
+    offsets, confirmation_times = native_input_progress(ticks, tick_seconds)
+    provider_path = provider_input_recording(output_dir)
     provider = None
-    if provider_path.exists():
+    if provider_path is not None:
         try:
             provider = _read_wav(provider_path)
             evidence["provider_input"] = {
@@ -207,13 +226,8 @@ def finalize_acoustic_evidence(
                     delivery["received"] = True
                     confirmed.append(delivery)
                 offset += padded
-            utterance["received_modified_samples"] = sum(
-                max(
-                    0,
-                    min(item["received_sample_end"], b) - max(item["sample_start"], a),
-                )
-                for item in confirmed
-                for a, b in utterance.get("modified_intervals_samples", [])
+            utterance["received_modified_samples"] = received_modified_samples(
+                utterance
             )
             utterance["received_natural_end_seconds"] = (
                 utterance["natural_end_seconds"] + tick_seconds

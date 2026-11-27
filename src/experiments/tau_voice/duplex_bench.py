@@ -246,6 +246,7 @@ def _run(args):
     from tau2.data_model.tasks import Task, UserScenario
     from tau2.orchestrator.full_duplex_orchestrator import FullDuplexOrchestrator
     from tau2.runner.build import build_agent, build_environment
+    from tau2.user.completion_evidence import collect_completion_evidence
     from tau2.user.duplex_evaluation import (
         assess_report,
         attach_asr_evidence,
@@ -354,6 +355,7 @@ def _run(args):
                 audio_native_config=config,
                 audio_taps_dir=args.output / "agent_audio"
                 if scenario.acoustic_clarification is not None
+                or "proactive.completion" in scenario.event_ids
                 else None,
             )
             orchestrator = FullDuplexOrchestrator(
@@ -403,6 +405,17 @@ def _run(args):
                 (args.output / "events.json").write_text(
                     json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
+            if "proactive.completion" in scenario.event_ids:
+                collect_completion_evidence(
+                    report,
+                    args.output,
+                    orchestrator.ticks if orchestrator else [],
+                    config.tick_duration_seconds,
+                    user.perception_config,
+                )
+                (args.output / "events.json").write_text(
+                    json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
             if scenario.acoustic_clarification is not None:
                 reason = (
                     simulation.termination_reason.value
@@ -424,7 +437,6 @@ def _run(args):
                     transcription_config=user.perception.config
                     if user.perception is not None
                     else getattr(user, "perception_config", None),
-                    transcribe=bool(args.judge_model),
                 )
                 (args.output / "events.json").write_text(
                     json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -612,7 +624,7 @@ def build_parser():
         dest="judge_model",
         action="store_const",
         const=None,
-        help="Save timing evidence without model judging",
+        help="Save timing and transcript evidence for later semantic judging",
     )
     execution.add_argument(
         "--route",

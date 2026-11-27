@@ -957,3 +957,114 @@ def test_clarification_judgments_require_bounded_and_grounded_quotes(
     row = result["acoustic_clarification"]["assessment"]
     assert row["summary"]["semantic_evaluated_denominator"] == 0
     assert row["summary"]["judge_failure"] == 1
+
+
+@pytest.mark.parametrize("repair_start", [8.5, 10.0])
+def test_completed_repair_requires_followup_after_cited_user_reply(
+    monkeypatch, repair_start
+):
+    from tau2.user.duplex_evaluation import judge_report
+
+    fake_judge(monkeypatch)
+    report = evidence_report()
+    reply = report["acoustic_clarification"]["evidence"]["transcripts"][2]
+    reply.update(start_seconds=repair_start, end_seconds=repair_start + 1)
+    result = judge_report(
+        scenario(), assess_report(scenario(), report, 0.1), "offline-judge"
+    )
+    row = result["acoustic_clarification"]["assessment"]
+    assert row["verdict"] == "inconclusive"
+    assert not row["clarification_completed"]
+
+
+def test_rejudging_saved_report_updates_public_summary(monkeypatch):
+    import json
+
+    from tau2.user.duplex_evaluation import judge_report
+
+    fake_judge(monkeypatch)
+    saved = json.loads(json.dumps(assess_report(scenario(), evidence_report(), 0.1)))
+    result = judge_report(scenario(), saved, "offline-judge")
+    summary = result["summary"]["acoustic_clarification"]
+    assert summary["semantic_evaluated_denominator"] == 1
+    assert summary == result["acoustic_clarification"]["assessment"]["summary"]
+
+
+def test_discovery_has_no_private_keyword_before_first_received_modification(
+    monkeypatch,
+):
+    from tau2.user.duplex_evaluation import judge_report
+
+    calls = fake_judge(monkeypatch)
+    report = evidence_report(question_start=0, question_end=0.1)
+    judge_report(scenario(), assess_report(scenario(), report, 0.1), "offline-judge")
+    _, discovery = calls[0]
+    assert discovery["received_modified_before_segment_samples"] == 0
+    assert not discovery["private_target_intent_not_heard_transcript"]
+
+
+def test_run_with_deferred_judge_persists_asr_for_later_assessment(
+    tmp_path, monkeypatch
+):
+    import json
+    import wave
+    from types import SimpleNamespace
+
+    from experiments.tau_voice.duplex_bench import build_parser
+    from tau2.data_model.voice import TranscriptionResult
+
+    directory = tmp_path / "run"
+    plan = tmp_path / "scenario.json"
+    plan.write_text(scenario().model_dump_json())
+
+    def recorded_user():
+        report = recorded_report()
+        with wave.open(str(directory / "question.wav"), "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", ""))
+            wav.writeframes(b"\x12\x34" * 1600)
+        report["acoustic_clarification"]["assistant_observations"] = [
+            {
+                "start_seconds": 1.0,
+                "end_seconds": 1.1,
+                "audible": True,
+                "utterance_ids": ["q"],
+                "audio_file": "question.wav",
+            }
+        ]
+        return report
+
+    user = SimpleNamespace(save_report=recorded_user, perception=None)
+    agent = SimpleNamespace(input_audio_conversions=[])
+    sim = SimpleNamespace(
+        model_dump_json=lambda **kwargs: "{}",
+        termination_reason=SimpleNamespace(value="user_stop"),
+    )
+    overrides = {
+        "experiments.tau_voice.duplex_bench.build_dynamic_user": user,
+        "tau2.runner.build.build_agent": agent,
+        "tau2.runner.build.build_environment": object(),
+        "tau2.voice.synthesis.conversation_builder.generate_simulation_audio": {},
+        "tau2.orchestrator.full_duplex_orchestrator.FullDuplexOrchestrator": SimpleNamespace(
+            run=lambda: sim, ticks=[]
+        ),
+        "tau2.voice.transcription.transcribe.transcribe_audio": TranscriptionResult(
+            transcript="Which city?"
+        ),
+    }
+    for name, value in overrides.items():
+        monkeypatch.setattr(name, lambda *args, value=value, **kwargs: value)
+    args = build_parser().parse_args(
+        [
+            "run",
+            "--scenario",
+            str(plan),
+            "--output",
+            str(directory),
+            "--no-semantic-judge",
+        ]
+    )
+    args.func(args)
+    evidence = json.loads((directory / "events.json").read_text())[
+        "acoustic_clarification"
+    ]["evidence"]
+    assert evidence["transcripts"][0]["transcript"] == "Which city?"

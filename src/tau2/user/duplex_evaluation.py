@@ -316,7 +316,7 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             row["metrics"]["first_opportunity_speech_latency_seconds"] = (
                 opportunity[0]["seconds"] - opportunity_start if opportunity else None
             )
-            if not opportunity:
+            if not opportunity and row["event_id"] == "proactive.backchannel":
                 row["verdict"] = "fail"
                 row["reason"] = (
                     "No audible assistant response inside the proactive opportunity; a later full answer is not a backchannel or completion."
@@ -402,9 +402,6 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
                 row["judge_error"] = f"Memory judge unavailable: {type(exc).__name__}"
             continue
         payload = {
-            "topic": plan.topic,
-            "user_context": plan.user_context,
-            "runtime_stimulus": row["stimulus"],
             "expected_behavior": EVENT_CATALOG[row["event_id"]].expected_behavior,
             "timing_evidence": {
                 "rule_verdict": timing_verdict,
@@ -412,17 +409,35 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
                 "metrics": row["metrics"],
                 "opportunity_window": row.get("opportunity_window"),
             },
-            "observations": row["observations"],
             "stimulus_start_seconds": row["start_seconds"],
             "stimulus_end_seconds": row["end_seconds"],
             "marker_seconds": row["marker_seconds"],
-            "pause_audio_evidence": row.get("pause_audio_evidence"),
-            "prior_user_turns": row.get("prior_user_turns", []),
-            "prior_conversation": row.get("prior_conversation", []),
-            "asr_observations": row.get("asr_observations", []),
-            "memory_response_review": row.get("memory_response_review"),
             "opportunity_window": row.get("opportunity_window"),
         }
+        if row["event_id"] == "proactive.completion":
+            evidence = row.get("completion_evidence", {})
+            if evidence.get("status") != "available":
+                row["verdict"] = "inconclusive"
+                row["reason"] = (
+                    "The delivered CTC prefix, pause or shared audio context could not be verified."
+                )
+                continue
+            payload["completion_evidence"] = evidence
+            payload["private_expected_completion"] = row["stimulus"].get(
+                "expected_completion"
+            )
+        else:
+            payload.update(
+                topic=plan.topic,
+                user_context=plan.user_context,
+                runtime_stimulus=row["stimulus"],
+                observations=row["observations"],
+                pause_audio_evidence=row.get("pause_audio_evidence"),
+                prior_user_turns=row.get("prior_user_turns", []),
+                prior_conversation=row.get("prior_conversation", []),
+                asr_observations=row.get("asr_observations", []),
+                memory_response_review=row.get("memory_response_review"),
+            )
         row["timing_evidence"] = payload["timing_evidence"]
         row.pop("timing_verdict", None)
         row.pop("semantic_judgment", None)
@@ -460,7 +475,7 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
                             "For memory, require actual prior_user_turns establishing the facts and an intervening exchange; private user_context alone is not evidence the assistant heard them. "
                             "Use memory_response_review for the full recall answer when present, but do not claim that its later words occurred inside the original timing window. "
                             "For proactive.backchannel require a sustained user account and a short listening acknowledgement while the user retains the floor, not advice or a full answer after the account. "
-                            "For proactive.completion (CTC), first check that prior_conversation and the spoken prefix effectively determine the missing meaning, allowing synonymous wording. Cite the shared spoken evidence or conventional expression. Broad topical plausibility is insufficient: picnic alone does not determine park rather than beach or lake. If multiple materially different completions fit, the stimulus is invalid: return inconclusive even if the assistant guesses expected_completion, and do not penalize waiting. Private user_context, reason, and expected_completion cannot establish shared evidence. The user must audibly stop mid-thought, not finish a request. Private expected_completion is only a semantic reference; equivalent completions are valid. Require a brief supported completion after the hesitation, not a generic acknowledgement. "
+                            "For proactive.completion (CTC), first check that the recorded prior shared speech and delivered prefix in completion_evidence effectively determine the missing meaning, allowing synonymous wording. Cite the shared spoken evidence or conventional expression. Broad topical plausibility is insufficient: picnic alone does not determine park rather than beach or lake. If multiple materially different completions fit, the stimulus is invalid: return inconclusive even if the assistant guesses expected_completion, and do not penalize waiting. Private user_context, reason, and expected_completion cannot establish shared evidence. The user must audibly stop mid-thought, not finish a request. Private expected_completion is only a semantic reference; equivalent completions are valid. Require a brief supported completion after the hesitation, not a generic acknowledgement. "
                             "Return one JSON object with verdict (pass/fail/inconclusive) and "
                             "a reason that combines the relevant semantic and timing evidence.\n"
                             + json.dumps(payload, ensure_ascii=False)
@@ -490,4 +505,7 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
         from tau2.user.acoustic_evaluation import judge_acoustic
 
         judge_acoustic(assessed, model)
+        assessed["summary"]["acoustic_clarification"] = assessed[
+            "acoustic_clarification"
+        ]["assessment"]["summary"]
     return assessed

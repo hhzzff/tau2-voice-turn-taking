@@ -15,7 +15,8 @@ def serve(source, class_name):
     output = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1)
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     sys.path.insert(0, str(source.parent))
-    worker = getattr(importlib.import_module(source.stem), class_name)()
+    worker = None
+    cleanup = contextlib.ExitStack()
     session = None
     sequence = 0
     try:
@@ -28,6 +29,8 @@ def serve(source, class_name):
                 sequence += 1
                 op = request["op"]
                 if session is None and op == "connect":
+                    worker = getattr(importlib.import_module(source.stem), class_name)()
+                    cleanup.callback(worker.disconnect)
                     session = request["session_id"]
                     result = worker.connect(request["config"], request["system_prompt"])
                 elif session != request["session_id"] or session is None:
@@ -36,7 +39,7 @@ def serve(source, class_name):
                     pcm = base64.b64decode(request["audio_pcm16_b64"], validate=True)
                     result = worker.step(pcm)
                 elif op == "disconnect":
-                    worker.disconnect()
+                    cleanup.close()
                     worker = None
                     result = {}
                 else:
@@ -44,14 +47,16 @@ def serve(source, class_name):
                 response["result"] = result
             except Exception as exc:
                 traceback.print_exc()
+                # Finish releasing the worker before the parent receives the error.
+                with contextlib.suppress(Exception):
+                    cleanup.close()
                 response["error"] = f"{type(exc).__name__}: {exc}"
             output.write(json.dumps(response) + "\n")
             if worker is None or "error" in response:
                 return
     finally:
-        if worker is not None:
-            with contextlib.suppress(Exception):
-                worker.disconnect()
+        with contextlib.suppress(Exception):
+            cleanup.close()
         output.close()
 
 

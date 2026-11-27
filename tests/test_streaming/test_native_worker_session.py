@@ -1,7 +1,11 @@
 """Exercise the installed-agent audio seam with a real, delayed CPU worker."""
 
 import base64
+import json
+import subprocess
 import sys
+
+import pytest
 
 from tau2.agent.discrete_time_audio_native_agent import DiscreteTimeAudioNativeAgent
 from tau2.data_model.audio import AudioEncoding, AudioFormat
@@ -210,3 +214,74 @@ class Worker:
         assert not reply.raw_data["was_truncated"]
     finally:
         adapter.disconnect()
+
+
+@pytest.mark.parametrize("failure", ["connect", "disconnect"])
+def test_worker_releases_partial_or_connected_session_once(tmp_path, failure):
+    source = tmp_path / "counted.py"
+    attempts = tmp_path / "cleanup"
+    source.write_text("""
+from pathlib import Path
+class Worker:
+    def connect(self, config, system_prompt):
+        self.attempts = Path(config["attempts"])
+        if config["failure"] == "connect":
+            raise ValueError("connect failed")
+        return {"sample_rate": 16000}
+    def disconnect(self):
+        with self.attempts.open("a") as output:
+            output.write("release\\n")
+        raise ValueError("disconnect failed")
+""")
+    requests = [
+        {
+            "session_id": "test",
+            "sequence": 1,
+            "op": "connect",
+            "config": {"attempts": str(attempts), "failure": failure},
+            "system_prompt": "",
+        }
+    ]
+    if failure == "disconnect":
+        requests.append({"session_id": "test", "sequence": 2, "op": "disconnect"})
+
+    process = subprocess.run(
+        worker_command(sys.executable, source, "Worker"),
+        input="".join(json.dumps(request) + "\n" for request in requests),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert json.loads(process.stdout.splitlines()[-1])["error"] == (
+        f"ValueError: {failure} failed"
+    )
+    assert attempts.read_text().splitlines() == ["release"]
+
+
+def test_slow_disconnect_uses_shutdown_deadline_and_releases_session(
+    tmp_path, monkeypatch
+):
+    from tau2 import config
+
+    monkeypatch.setattr(config, "DEFAULT_AUDIO_NATIVE_DISCONNECT_TIMEOUT", 0.1)
+    source = tmp_path / "slow.py"
+    source.write_text("""
+import time
+class Worker:
+    def connect(self, config, system_prompt):
+        time.sleep(0.2)
+        return {"sample_rate": 16000}
+    def disconnect(self):
+        time.sleep(0.8)
+""")
+    adapter = NativeRealtimeAdapter(
+        tick_duration_ms=100,
+        audio_format=AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=16000),
+        native_width_ms=80,
+        command=worker_command(sys.executable, source, "Worker"),
+        config={},
+    )
+    adapter.connect("", [], None)
+    with pytest.raises(TimeoutError, match="disconnect"):
+        adapter.disconnect()
+    assert not adapter.is_connected

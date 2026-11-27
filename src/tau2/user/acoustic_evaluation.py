@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tau2.user.acoustic_evidence import received_modified_samples
+
 
 def assess_acoustic(report: dict, tick_seconds: float) -> dict:
     """Assess construction and actual delivery without inferring semantic success."""
@@ -12,16 +14,7 @@ def assess_acoustic(report: dict, tick_seconds: float) -> dict:
     targets = acoustic.get("utterances", [])
     target = targets[0] if len(targets) == 1 else {}
     modified = target.get("modified_intervals_samples", [])
-    delivered = sum(
-        max(
-            0,
-            min(item.get("received_sample_end", item["sample_end"]), end)
-            - max(item["sample_start"], start),
-        )
-        for item in target.get("delivery", [])
-        if item.get("received", False)
-        for start, end in modified
-    )
+    delivered = received_modified_samples(target)
     valid = bool(
         target.get("status") != "failed"
         and target.get("target_samples")
@@ -82,17 +75,8 @@ def assess_acoustic(report: dict, tick_seconds: float) -> dict:
     if target.get("targets"):
         information = []
         for item in target["targets"]:
-            count = sum(
-                max(
-                    0,
-                    min(
-                        delivery.get("received_sample_end", delivery["sample_end"]), end
-                    )
-                    - max(delivery["sample_start"], start),
-                )
-                for delivery in target.get("delivery", [])
-                if delivery.get("received", False)
-                for start, end in item.get("modified_intervals_samples", [])
+            count = received_modified_samples(
+                target, item.get("modified_intervals_samples", [])
             )
             information.append(
                 {
@@ -237,30 +221,13 @@ def _validate_contextual_quotes(quotes, context, response):
 
 
 def _exposure_before(target, seconds):
-    count = 0
-    for delivery in target.get("delivery", []):
-        if (
-            not delivery.get("received", False)
-            or delivery.get("confirmed_by_seconds", 0) > seconds
-        ):
-            continue
-        start = delivery.get("received_start_seconds", delivery["start_seconds"])
-        delivered_end = min(
-            delivery.get("received_sample_end", delivery["sample_end"]),
-            delivery["sample_start"]
-            + max(0, int((seconds - start) * target["sample_rate"])),
-        )
-        count += sum(
-            max(0, min(delivered_end, b) - max(delivery["sample_start"], a))
-            for a, b in target.get("modified_intervals_samples", [])
-        )
-    return count
+    return received_modified_samples(target, before_seconds=seconds)
 
 
 def _target_intent_before(target, seconds):
     """Expose private intent only for spans already delivered at this boundary."""
     if len(target.get("targets", [])) < 2:
-        return target.get("keyword")
+        return target.get("keyword") if _exposure_before(target, seconds) else None
     return [
         item["keyword"]
         for item in target["targets"]
@@ -634,15 +601,21 @@ def judge_acoustic(assessed: dict, model: str) -> None:
         )
         _validate_quotes(repair.evidence, records)
         if repair.status == "completed":
-            roles = {
-                item["role"]
+            cited = {quote.id for quote in repair.evidence}
+            later = [
+                item
                 for item in records
-                if item["id"] in {q.id for q in repair.evidence}
-                and item["start_seconds"] >= upper
-            }
-            if roles != {"user", "assistant"}:
+                if item["id"] in cited and item["start_seconds"] >= upper
+            ]
+            if not any(
+                user["end_seconds"] <= assistant["start_seconds"]
+                for user in later
+                if user["role"] == "user"
+                for assistant in later
+                if assistant["role"] == "assistant"
+            ):
                 raise ValueError(
-                    "Completed repair needs later user and assistant evidence"
+                    "Completed repair needs a user reply followed by assistant use"
                 )
         row["repair"] = repair.model_dump()
         row["summary"]["repair_evaluated_denominator"] = 1

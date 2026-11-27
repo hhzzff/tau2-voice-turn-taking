@@ -946,6 +946,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             self.assistant_speaking,
         )
         if pause_evidence and self.controller.active:
+            pause_evidence["synthesis_method"] = (
+                "volcengine_ssml"
+                if self.voice_settings.synthesis_config.provider == "volcengine"
+                else "inserted_pcm_silence"
+            )
             self.controller.active["pause_audio_evidence"] = pause_evidence
         if self.acoustic_current is not None:
             self.acoustic_current["source"] = self.active_speaker

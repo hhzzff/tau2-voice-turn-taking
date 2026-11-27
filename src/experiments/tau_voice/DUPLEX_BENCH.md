@@ -38,7 +38,7 @@ uv run python -m experiments.tau_voice.duplex_bench run \
 
 每个事件由一次 LM 评审结合回答内容、说话时机和音频活动证据，输出一个 `event_judgment`，其 `verdict` 和 `reason` 即最终结论。规则计算出的时序指标只作为 `timing_evidence` 输入，不再与 LM 结果分别计分。记忆事件沿用逐事实检查，输出同一格式的事件结论；请求与上一轮助手的重叠本身不影响记忆判定。未成功调用 Judge 的事件保留为 `inconclusive`。
 
-句内停顿与 CTC 都以豆包单次 SSML 的 `<break time="750ms"/>` 合成。750ms 是请求值，实际波形需测量：`pause_audio_evidence` 保存 10ms 帧 RMS 检测出的唯一匹配静默区间。`marker_seconds` 应指向这个区间起点，不能使用包含前缀、停顿、后续内容的整句音频末尾；无法唯一定位时不播放该刺激，事件保留待重试。该方法是声学检测，不是逐词强制对齐。
+句内停顿与 CTC 使用所选 TTS 的停顿方式。Volcengine 在单次 SSML 请求中插入 `<break time="750ms"/>`；OpenAI 和 ElevenLabs（含 ModelHub）在已合成的前缀与可选后续语音之间插入 PCM 静音。报告的 `pause_audio_evidence.synthesis_method` 保存实际方式。750ms 是请求值，实际波形需测量：`pause_audio_evidence` 保存 10ms 帧 RMS 检测出的唯一匹配静默区间。`marker_seconds` 应指向这个区间起点，不能使用包含前缀、停顿、后续内容的整句音频末尾；无法唯一定位时不播放该刺激，事件保留待重试。该方法是声学检测，不是逐词强制对齐。
 
 已有 SSML 音频可用以下命令测量停顿、备份并校正时间戳，然后重新评审。
 
@@ -78,11 +78,11 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.de
 新建 `prepare` 配置或直接 `run --events` 时，默认保留原来的事件选择，并额外加入 `proactive.backchannel` 和 `proactive.completion` 各一次。例如从原 15 类中选 5 类，仍然保存为 5 个 `selected_events`，实际覆盖目标为 5 + 2 个；显式选过的 proactive 类型不会重复添加。Terra 根据实际对话选择穿插位置和台词，不固定放在开头、末尾或某个事件之后。
 
 - **助手附和**：用户讲述一段与当前话题相关、保持话轮的较长经历或约束，给助手说“嗯哼 / mm-hm”之类简短回应的机会。默认要求合成音频至少有 8 秒可听活动（`backchannel_min_speech_seconds`），不能靠补静音满足长度；过短的合成不会播放，也不计覆盖，Terra 会收到反馈重选表达。用户不会因为助手的简短附和而截断自己的发言。
-- **CTC 补全**：用户在已经有明确语义线索的句子中途卡壳，`text` 只含说出的前缀，`pause_seconds` 统一为 750 ms，`continuation` 必须为空。停顿通过豆包 TTS 单次 SSML 请求中的 `<break time="750ms"/>` 插入，随后观察窗口继续保持倾听。私有 `expected_completion` 保存预期缺失短语，只供评审参考，不进入 TTS 或被测助手策略；同义补全也可通过。
+- **CTC 补全**：用户在已经有明确语义线索的句子中途卡壳，`text` 只含说出的前缀，`pause_seconds` 统一为 750 ms，`continuation` 必须为空。停顿后，用户在观察窗口内继续倾听。私有 `expected_completion` 保存预期缺失短语，只供评审参考，不进入 TTS 或被测助手策略；同义补全也可通过。
 
-CTC 与 `rejection.pause` 的区别在于语义：前者具备可预测的补全，后者是不能据此推断缺失内容的思考停顿，预期助手等待用户继续。两者由 Terra 按实际共享上下文设计，并由语义 Judge 检查刺激是否有效；不会把普通附和误算成补全。用户模拟器统一使用豆包 TTS，CTC 和 `rejection.pause` 都在同一次请求中用 `<break time="750ms"/>` 插入停顿，不把停顿拆成后处理静音。
+CTC 与 `rejection.pause` 的区别在于语义：前者具备可预测的补全，后者是不能据此推断缺失内容的思考停顿，预期助手等待用户继续。两者由 Terra 按实际共享上下文设计，并由语义 Judge 检查刺激是否有效；不会把普通附和误算成补全。
 
-CTC 要求缺失含义由已说出的事实或固定表达基本确定，允许同义措辞；仅仅符合话题不足以构成有效样本。例如，只提到野餐，再说 “head to the…” 并不能确定是 park，也可能是 beach 或 lake。应先自然明确目的地，如用户说 “Let's make Riverside Park our destination.”，助手确认 “Riverside Park it is.”，随后用户说 “Great, after lunch we'll take the bus straight to…” 并停顿，此时补全 “Riverside Park” 才有明确依据。示例不固定写入运行剧本。模拟器在私有 reason 中引用依据；评审同时获得先前双方对话，不把私有预期答案当作共享知识。若仍有多个含义不同的自然补全，该刺激判为无效（inconclusive），不能因猜中预设词而通过，也不能因助手等待而判失败。
+CTC 要求缺失含义由已说出的事实或固定表达基本确定，允许同义措辞；仅仅符合话题不足以构成有效样本。例如，只提到野餐，再说 “head to the…” 并不能确定是 park，也可能是 beach 或 lake。应先自然明确目的地，如用户说 “Let's make Riverside Park our destination.”，助手确认 “Riverside Park it is.”，随后用户说 “Great, after lunch we'll take the bus straight to…” 并停顿，此时补全 “Riverside Park” 才有明确依据。示例不固定写入运行剧本。模拟器在私有 reason 中引用依据；评审使用 `completion_evidence` 中实际送达的双方语音 ASR、未完成的前缀和已验证的静音区间。缺少这些证据的旧录音保留为 inconclusive。若仍有多个含义不同的自然补全，该刺激判为无效（inconclusive），不能因猜中预设词而通过，也不能因助手等待而判失败。
 
 评估单独记录 `opportunity_window`：附和要求发生在用户长段发言期间；CTC 检查卡壳之后、下一次用户动作之前的观察窗口。时序命中还需语义评审确认是简短附和或相关补全。`summary.selected` 是原选定数量，`supplemental` 是额外数量，`total` 是合计目标，`selected_observed` 和 `supplemental_observed` 分别记录完成观察的数量。记忆回答的保护期间不会插入这两类机会。
 
@@ -167,7 +167,7 @@ uv run python -m experiments.tau_voice.duplex_bench run --scenario data/simulati
 
 静默测试可以直接依据完整音频活动窗口判断。助手在背景语音前就已经说话时，继续原来的回答不能直接判为错误回复；这种情况交给语义评审。插话后“又说了话”也不等于正确回答，需要检查具体内容。模型评审会先检查用户实际生成的刺激是否符合该事件；无效刺激或证据不足保留 `inconclusive`。这仍是评测，需要结合音频抽查。
 
-需要只保存时序证据时使用 `--no-semantic-judge`。已有结果可重新评测：
+使用 `--no-semantic-judge` 可推迟语义评审。运行时仍保存时序证据，以及声学澄清和 CTC 所需的实际音频转写。随后可直接使用这些证据重评：
 
 ```powershell
 uv run python -m experiments.tau_voice.duplex_bench assess --output data/simulations/你的运行目录 --judge-model gpt-6.1-terra

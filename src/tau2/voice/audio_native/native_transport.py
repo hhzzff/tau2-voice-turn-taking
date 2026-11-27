@@ -7,11 +7,15 @@ import subprocess
 import threading
 import uuid
 
+from tau2 import config
+
 
 class SubprocessTransport:
     """JSON lines on stdout; runtime diagnostics belong on stderr."""
 
-    def __init__(self, command, timeout_seconds=1800):
+    def __init__(
+        self, command, timeout_seconds=config.DEFAULT_NATIVE_WORKER_REQUEST_TIMEOUT
+    ):
         self.command = command
         self.timeout = timeout_seconds
         self.process = None
@@ -49,11 +53,16 @@ class SubprocessTransport:
         request = dict(payload, op=op, session_id=self.session, sequence=self.sequence)
         process.stdin.write(json.dumps(request) + "\n")
         process.stdin.flush()
+        timeout = (
+            config.DEFAULT_AUDIO_NATIVE_DISCONNECT_TIMEOUT
+            if op == "disconnect"
+            else self.timeout
+        )
         try:
-            line = self.lines.get(timeout=self.timeout)
+            line = self.lines.get(timeout=timeout)
         except queue.Empty as exc:
             self.close()
-            raise TimeoutError(f"Native runtime {op} exceeded {self.timeout}s") from exc
+            raise TimeoutError(f"Native runtime {op} exceeded {timeout}s") from exc
         if line is None:
             raise RuntimeError("Native runtime exited before operation completed")
         return validate_response(json.loads(line), self.session, self.sequence)

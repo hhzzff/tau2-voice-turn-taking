@@ -577,7 +577,9 @@ def test_proactive_opportunities_require_audio_in_the_right_window(event_id, ear
         {"seconds": late, "speaking": True, "text": "A full answer"}
     ]
     row = assess_report(config, report, 0.2)["events"][0]
-    assert row["verdict"] == "fail"
+    assert row["verdict"] == (
+        "inconclusive" if event_id == "proactive.completion" else "fail"
+    )
     assert row["metrics"]["agent_speech_in_opportunity_seconds"] == 0
 
 
@@ -871,6 +873,7 @@ def test_ctc_plays_only_prefix_and_pause_not_expected_completion(tmp_path, fake_
     assert event["stimulus"]["pause_seconds"] == pytest.approx(0.75)
     assert event["stimulus"]["expected_completion"] == "lentils"
     assert event["marker_seconds"] == pytest.approx(10.0)
+    assert event["pause_audio_evidence"]["synthesis_method"] == "volcengine_ssml"
     assert event["pause_audio_evidence"]["duration_seconds"] == pytest.approx(0.75)
 
 
@@ -1278,3 +1281,108 @@ def test_all_event_types_execute_from_runtime_model_actions(
     assert {"background", "noise", "primary"} <= sources
     user.save_report()
     assert (tmp_path / "events.json").exists()
+
+
+def test_completion_abstains_on_legacy_private_scripts_without_shared_audio(
+    monkeypatch,
+):
+    candidate = scenario(["proactive.completion"])
+    report = _report(
+        "proactive.completion", [{"seconds": 2.4, "speaking": True, "text": "lentils"}]
+    )
+    report["events"][0].update(
+        prior_conversation=[
+            {"role": "user", "text": "Private unplayed lentils", "truncated": True}
+        ],
+        observation_end_seconds=6,
+    )
+    calls = []
+
+    def judge(**kwargs):
+        calls.append(kwargs)
+        return AssistantMessage(
+            role="assistant", content='{"verdict":"pass","reason":"matched script"}'
+        )
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", judge)
+    row = judge_report(candidate, assess_report(candidate, report, 0.2), "offline")[
+        "events"
+    ][0]
+    assert row["verdict"] == "inconclusive"
+    assert not calls
+
+
+@pytest.mark.parametrize("pause_level", [0, 500])
+def test_completion_uses_recorded_speech_and_a_delivered_pause(
+    monkeypatch, tmp_path, pause_level
+):
+    import wave
+
+    from tau2.data_model.voice import TranscriptionConfig, TranscriptionResult
+    from tau2.user.completion_evidence import collect_completion_evidence
+
+    plan = scenario(["proactive.completion"])
+    report = _report(
+        "proactive.completion",
+        [{"seconds": 3.2, "speaking": True, "text": "PRIVATE SCRIPT"}],
+    )
+    report["events"][0].update(
+        prior_conversation=[{"role": "user", "text": "PRIVATE SCRIPT"}],
+        end_seconds=2.75,
+        observation_end_seconds=3.9,
+        pause_audio_evidence={"status": "measured", "duration_seconds": 0.75},
+        stimulus={"text": "PRIVATE SCRIPT", "expected_completion": "the library"},
+    )
+    audio = np.zeros((4100, 2), dtype="<i2")
+    audio[:400, 0] = 1000
+    audio[400:700, 1] = 3000
+    audio[1000:2000, 0] = 2000
+    audio[2000:2750, 0] = pause_level
+    audio[3000:3400, 1] = 4000
+    audio[3900:, :] = 5000
+    (tmp_path / "audio").mkdir()
+    with wave.open(str(tmp_path / "audio/both.wav"), "wb") as output:
+        output.setparams((2, 2, 1000, 0, "NONE", ""))
+        output.writeframes(audio.tobytes())
+    phrases = {
+        1000: "Meet at the library",
+        3000: "Sounds good",
+        2000: "So we meet at the",
+        4000: "library",
+    }
+
+    def transcribe(audio, config):
+        return TranscriptionResult(
+            transcript=phrases[int(np.max(np.frombuffer(audio.data, "<i2")))]
+        )
+
+    monkeypatch.setattr(
+        "tau2.voice.transcription.transcribe.transcribe_audio", transcribe
+    )
+    ticks = [{"tick_id": n} for n in range(41)]
+    collect_completion_evidence(
+        report, tmp_path, ticks, 0.1, TranscriptionConfig(model="whisper-1")
+    )
+    calls = []
+
+    def judge(**kwargs):
+        calls.append(json.loads(kwargs["messages"][0].content.split("\n")[-1]))
+        return AssistantMessage(
+            role="assistant",
+            content='{"verdict":"pass","reason":"Grounded in the prior spoken location."}',
+        )
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", judge)
+    row = judge_report(plan, assess_report(plan, report, 0.1), "offline")["events"][0]
+    if pause_level:
+        assert row["verdict"] == "inconclusive" and not calls
+        return
+    assert row["verdict"] == "pass"
+    assert "PRIVATE SCRIPT" not in json.dumps(calls)
+    heard = calls[0]["completion_evidence"]
+    assert [part["transcript"] for part in heard["prior_conversation"]] == [
+        "Meet at the library",
+        "Sounds good",
+    ]
+    assert heard["prefix"][0]["transcript"] == "So we meet at the"
+    assert heard["response"][0]["transcript"] == "library"
