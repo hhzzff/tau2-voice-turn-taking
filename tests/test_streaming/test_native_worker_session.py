@@ -1,0 +1,212 @@
+"""Exercise the installed-agent audio seam with a real, delayed CPU worker."""
+
+import base64
+import sys
+
+from tau2.agent.discrete_time_audio_native_agent import DiscreteTimeAudioNativeAgent
+from tau2.data_model.audio import AudioEncoding, AudioFormat
+from tau2.data_model.message import UserMessage
+from tau2.voice.audio_native.native import NativeRealtimeAdapter, worker_command
+
+
+def test_agent_keeps_ticking_while_native_frames_are_in_flight(tmp_path):
+    source = tmp_path / "echo.py"
+    source.write_text("""
+import base64
+import time
+class Worker:
+    def connect(self, config, system_prompt):
+        return {"model": "cpu-echo", "sample_rate": 16000}
+    def step(self, pcm):
+        assert len(pcm) == 2560
+        time.sleep(0.18)
+        return {"sample_rate": 16000, "audio_pcm16_b64": base64.b64encode(pcm).decode()}
+    def disconnect(self):
+        pass
+""")
+    fmt = AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=16000)
+    adapter = NativeRealtimeAdapter(
+        tick_duration_ms=100,
+        audio_format=fmt,
+        native_width_ms=80,
+        command=worker_command(sys.executable, source, "Worker"),
+        config={},
+    )
+    agent = DiscreteTimeAudioNativeAgent(
+        [],
+        "Echo",
+        adapter=adapter,
+        provider="open_model",
+        audio_format=fmt,
+        tick_duration_ms=100,
+    )
+    pcm = b"\x13\x37" * 1600
+    user = UserMessage.voice(
+        audio_content=base64.b64encode(pcm).decode(), audio_format=fmt
+    )
+    try:
+        state = agent.get_init_state()
+        first, _ = agent.get_next_chunk(state, user)
+        assert first.get_audio_bytes() == bytes(3200)
+        assert first.raw_data["tick_sim_duration_ms"] == 100
+        assert first.raw_data["computation_duration_seconds"] < 0.18
+        for _ in range(6):
+            reply, _ = agent.get_next_chunk(state, user)
+            if reply.contains_speech:
+                break
+        assert reply.get_audio_bytes() == pcm[:2560] + bytes(640)
+        assert any(
+            event["type"] == "native_generation"
+            for event in reply.raw_data["serializable_events"]
+        )
+    finally:
+        adapter.disconnect()
+    state = agent.get_init_state()
+    try:
+        first, _ = agent.get_next_chunk(state, user)
+        assert first.get_audio_bytes() == bytes(3200)
+    finally:
+        adapter.disconnect()
+
+
+def test_agent_decodes_telephony_input_to_complete_pcm_ticks(tmp_path):
+    """A user leg in mu-law should still play the worker's full-band PCM."""
+    source = tmp_path / "codec.py"
+    source.write_text("""
+import base64
+class Worker:
+    def connect(self, config, system_prompt):
+        return {"sample_rate": 24000}
+    def step(self, pcm):
+        assert pcm == b'\\x7c\\x7d' * 1600
+        return {"sample_rate": 24000, "audio_pcm16_b64": base64.b64encode(b'\\x12\\x34' * 2400).decode()}
+    def disconnect(self):
+        pass
+""")
+    fmt = AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=24000)
+    adapter = NativeRealtimeAdapter(
+        tick_duration_ms=100,
+        audio_format=fmt,
+        native_width_ms=100,
+        command=worker_command(sys.executable, source, "Worker"),
+        config={},
+    )
+    agent = DiscreteTimeAudioNativeAgent(
+        [],
+        "",
+        provider="open_model",
+        adapter=adapter,
+        audio_format=fmt,
+        tick_duration_ms=100,
+    )
+    user = UserMessage.voice(
+        audio_content=base64.b64encode(b"\x80" * 800).decode(),
+        audio_format=AudioFormat(),
+    )
+    state = agent.get_init_state()
+    try:
+        for _ in range(4):
+            reply, state = agent.get_next_chunk(state, user)
+            if reply.contains_speech:
+                break
+        assert reply.audio_format == fmt
+        assert reply.get_audio_bytes() == b"\x12\x34" * 2400
+    finally:
+        adapter.disconnect()
+
+
+def test_worker_failure_surfaces_original_error_and_releases_process(tmp_path):
+    import pytest
+
+    source = tmp_path / "failure.py"
+    source.write_text("""
+class Worker:
+    def connect(self, config, system_prompt):
+        return {"sample_rate": 16000}
+    def step(self, pcm):
+        raise ValueError("native decoder failed")
+    def disconnect(self):
+        pass
+""")
+    fmt = AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=16000)
+    adapter = NativeRealtimeAdapter(
+        tick_duration_ms=100,
+        audio_format=fmt,
+        native_width_ms=80,
+        command=worker_command(sys.executable, source, "Worker"),
+        config={},
+    )
+    agent = DiscreteTimeAudioNativeAgent(
+        [],
+        "",
+        provider="open_model",
+        adapter=adapter,
+        audio_format=fmt,
+        tick_duration_ms=100,
+    )
+    state = agent.get_init_state()
+    with pytest.raises(RuntimeError, match="native decoder failed"):
+        for _ in range(5):
+            agent.get_next_chunk(state)
+    assert not adapter.is_connected
+
+
+def test_listen_control_retires_only_unplayed_audio(tmp_path):
+    source = tmp_path / "listen.py"
+    source.write_text("""
+import base64
+class Worker:
+    def connect(self, config, system_prompt):
+        self.block = 0
+        return {"sample_rate": 16000}
+    def step(self, pcm):
+        self.block += 1
+        audio = b'\\x12\\x34' * 16000 if self.block == 1 else b''
+        return {"sample_rate": 16000, "audio_pcm16_b64": base64.b64encode(audio).decode(), "cancel_pending": pcm.startswith(b"S")}
+    def disconnect(self):
+        pass
+""")
+    fmt = AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=16000)
+    adapter = NativeRealtimeAdapter(
+        tick_duration_ms=100,
+        audio_format=fmt,
+        native_width_ms=100,
+        command=worker_command(sys.executable, source, "Worker"),
+        config={},
+    )
+    agent = DiscreteTimeAudioNativeAgent(
+        [],
+        "",
+        provider="open_model",
+        adapter=adapter,
+        audio_format=fmt,
+        tick_duration_ms=100,
+    )
+    state = agent.get_init_state()
+    stop = UserMessage.voice(
+        audio_content=base64.b64encode(b"S!" * 1600).decode(), audio_format=fmt
+    )
+    try:
+        for _ in range(8):
+            reply, state = agent.get_next_chunk(state)
+            if reply.contains_speech:
+                break
+        assert reply.get_audio_bytes() == b"\x12\x34" * 1600
+        for _ in range(8):
+            reply, state = agent.get_next_chunk(state, stop)
+            if reply.raw_data["truncated_audio_bytes"]:
+                break
+        assert reply.raw_data["truncated_audio_bytes"] > 0
+        assert reply.get_audio_bytes() == bytes(3200)
+        for _ in range(4):
+            reply, state = agent.get_next_chunk(state, stop)
+            if any(
+                e.get("cancel_pending") for e in reply.raw_data["serializable_events"]
+            ):
+                break
+        assert any(
+            e.get("cancel_pending") for e in reply.raw_data["serializable_events"]
+        )
+        assert not reply.raw_data["was_truncated"]
+    finally:
+        adapter.disconnect()

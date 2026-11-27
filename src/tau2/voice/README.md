@@ -18,6 +18,8 @@ The default provider is `openai`. Use `--audio-native-model` to override the def
 
 ## Connect an open model
 
+For the public MiniCPM-o 4.5 weights and CUDA setup, see the [MiniCPM adapter guide](../../../adapters/minicpm/README.md).
+
 An adapter can live in its own Python package. Register its factory in that
 package's `pyproject.toml`. For example, a locally maintained SALMONN adapter
 could use this entry point:

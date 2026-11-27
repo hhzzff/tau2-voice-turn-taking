@@ -1,9 +1,8 @@
-"""Shared streaming audio converter between telephony and provider formats.
+"""Stateful conversion between external audio codecs and provider PCM16.
 
-All voice providers use PCM16 at various sample rates (16kHz, 24kHz) while
-the simulation framework uses telephony format (8kHz mu-law). This module
-provides a single converter that handles both directions with streaming
-resample state to avoid artifacts at chunk boundaries.
+The external interface can use clean PCM16 or legacy 8 kHz mu-law telephony.
+Each direction retains independent resample state across chunk boundaries.
+Select the external format explicitly with ``streaming_audio_converter``.
 
 Usage:
     converter = StreamingTelephonyConverter(
@@ -23,8 +22,73 @@ import audioop
 from typing import Optional, Tuple
 
 from tau2.config import DEFAULT_TELEPHONY_RATE
+from tau2.data_model.audio import AudioEncoding, AudioFormat
 
 TELEPHONY_SAMPLE_RATE = DEFAULT_TELEPHONY_RATE
+
+
+class StreamingPCM16Converter:
+    """Convert mono PCM without a telephone codec or a speech-band filter.
+
+    Each direction keeps its own causal resampler state. Equal-rate conversion
+    is byte-exact, including silence and model-native artifacts.
+    """
+
+    def __init__(self, sample_rate, input_sample_rate=16000, output_sample_rate=24000):
+        self.sample_rate = sample_rate
+        self.input_sample_rate = input_sample_rate
+        self.output_sample_rate = output_sample_rate
+        self.reset()
+
+    def convert_input(self, audio):
+        """Convert external PCM to the model's input rate."""
+        result, self._input_resample_state = (
+            audioop.ratecv(
+                audio,
+                2,
+                1,
+                self.sample_rate,
+                self.input_sample_rate,
+                self._input_resample_state,
+            )
+            if audio
+            else (b"", self._input_resample_state)
+        )
+        return result
+
+    def convert_output(self, audio):
+        """Convert native output PCM to the playback rate."""
+        result, self._output_resample_state = (
+            audioop.ratecv(
+                audio,
+                2,
+                1,
+                self.output_sample_rate,
+                self.sample_rate,
+                self._output_resample_state,
+            )
+            if audio
+            else (b"", self._output_resample_state)
+        )
+        return result
+
+    def reset(self):
+        """Discard resampler history when a session starts again."""
+        self._input_resample_state = None
+        self._output_resample_state = None
+
+
+def streaming_audio_converter(audio_format: AudioFormat, input_rate, output_rate):
+    """Select the explicitly configured external codec; never infer it from bytes."""
+    if audio_format.channels != 1:
+        raise ValueError("Streaming model conversion requires mono audio")
+    if audio_format.encoding == AudioEncoding.PCM_S16LE:
+        return StreamingPCM16Converter(
+            audio_format.sample_rate, input_rate, output_rate
+        )
+    if audio_format.encoding == AudioEncoding.ULAW and audio_format.sample_rate == 8000:
+        return StreamingTelephonyConverter(input_rate, output_rate)
+    raise ValueError("Streaming model conversion supports PCM16 or 8 kHz mu-law")
 
 
 def telephony_to_pcm16(

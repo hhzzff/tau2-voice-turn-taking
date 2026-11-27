@@ -279,7 +279,19 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
         self.max_inactive_seconds = max_inactive_seconds
         self.cascaded_config = cascaded_config
 
-        # Audio format (defaults to telephony)
+        self._owns_adapter = adapter is None
+        if provider == "open_model" and audio_format is None:
+            if adapter is None:
+                adapter, self.model = create_adapter(
+                    provider=provider,
+                    tick_duration_ms=tick_duration_ms,
+                    model=model,
+                    send_audio_instant=send_audio_instant,
+                )
+            audio_format = adapter.audio_format
+        self._input_converter = None
+        self._input_source_rate = None
+        # Taps and playback use the codec chosen by the installed adapter.
         self.audio_format = audio_format or TELEPHONY_AUDIO_FORMAT
         # Calculate bytes_per_tick from audio format
         self.bytes_per_tick = int(
@@ -327,9 +339,6 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
 
         # Adapter - created lazily if not provided
         self._adapter = adapter
-        self._owns_adapter = adapter is None
-        self._incoming_telephony_converter = None
-        self._incoming_source_rate = None
         self.input_audio_conversions = []
 
         # Build system prompt
@@ -416,10 +425,10 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
         """
         if message_history is None:
             message_history = []
-        self._incoming_telephony_converter = None
-        self._incoming_source_rate = None
         self.input_audio_conversions = []
 
+        self._input_converter = None
+        self._input_source_rate = None
         # Connect adapter if not connected
         if not self.adapter.is_connected:
             self.adapter.connect(
@@ -597,14 +606,15 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
         if audio_bytes is None:
             return self._get_silence()
 
-        if chunk.audio_format is None:
+        source = chunk.audio_format
+        if source is None:
             raise ValueError("Incoming audio must declare its format")
-        if chunk.audio_format == self.audio_format:
+        if source == self.audio_format:
             return audio_bytes
-        if chunk.audio_format.channels != 1 or self.audio_format.channels != 1:
-            raise ValueError("Native audio format conversion requires mono audio")
+        if source.channels != 1 or self.audio_format.channels != 1:
+            raise ValueError("Incoming format conversion requires mono audio")
 
-        from tau2.voice.audio_native.audio_converter import StreamingTelephonyConverter
+        from tau2.voice.audio_native.audio_converter import streaming_audio_converter
         from tau2.voice.utils.audio_preprocessing import (
             convert_to_alaw,
             convert_to_pcm16,
@@ -612,27 +622,34 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
             resample_audio,
         )
 
-        decoded = convert_to_pcm16(
-            AudioData(data=audio_bytes, format=chunk.audio_format)
-        )
+        decoded = convert_to_pcm16(AudioData(data=audio_bytes, format=source))
         if (
-            self.audio_format.encoding == AudioEncoding.ULAW
-            and self.audio_format.sample_rate == 8000
+            self.audio_format.encoding == AudioEncoding.PCM_S16LE
+            or self.audio_format == TELEPHONY_AUDIO_FORMAT
         ):
-            if self._incoming_source_rate != decoded.format.sample_rate:
-                self._incoming_source_rate = decoded.format.sample_rate
-                self._incoming_telephony_converter = StreamingTelephonyConverter(
-                    output_sample_rate=decoded.format.sample_rate
+            if self._input_source_rate != source.sample_rate:
+                self._input_source_rate = source.sample_rate
+                self._input_converter = streaming_audio_converter(
+                    self.audio_format, source.sample_rate, source.sample_rate
                 )
-            converted = self._incoming_telephony_converter.convert_output(decoded.data)
+            converted = self._input_converter.convert_output(decoded.data)
+            expected = (
+                len(decoded.data)
+                // 2
+                * self.audio_format.sample_rate
+                // source.sample_rate
+            )
+            width = self.audio_format.sample_width
+            # Complete the initial causal interpolation boundary without reading a future tick.
+            missing = expected - len(converted) // width
+            if converted and missing > 0:
+                converted += converted[-width:] * missing
         else:
-            decoded = resample_audio(decoded, self.audio_format.sample_rate)
-            if self.audio_format.encoding == AudioEncoding.PCM_S16LE:
-                converted = decoded.data
+            resampled = resample_audio(decoded, self.audio_format.sample_rate)
+            if self.audio_format.encoding == AudioEncoding.ALAW:
+                converted = convert_to_alaw(resampled).data
             elif self.audio_format.encoding == AudioEncoding.ULAW:
-                converted = convert_to_ulaw(decoded).data
-            elif self.audio_format.encoding == AudioEncoding.ALAW:
-                converted = convert_to_alaw(decoded).data
+                converted = convert_to_ulaw(resampled).data
             else:
                 raise ValueError("Unsupported native input audio encoding")
         if self._agent_input_tap is None:
@@ -897,6 +914,7 @@ def create_discrete_time_audio_native_agent(tools, domain_policy, **kwargs):
             use_xml_prompt=audio_native_config.use_xml_prompt,
             cascaded_config=getattr(audio_native_config, "cascaded_config", None),
             audio_taps_dir=audio_taps_dir,
+            audio_format=kwargs.get("audio_format"),
         )
     else:
         # Fallback: use individual kwargs or defaults
@@ -908,4 +926,5 @@ def create_discrete_time_audio_native_agent(tools, domain_policy, **kwargs):
             provider=kwargs.get("provider", DEFAULT_AUDIO_NATIVE_PROVIDER),
             model=kwargs.get("model"),
             audio_taps_dir=audio_taps_dir,
+            audio_format=kwargs.get("audio_format"),
         )
