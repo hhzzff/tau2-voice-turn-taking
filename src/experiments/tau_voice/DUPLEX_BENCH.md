@@ -24,6 +24,8 @@ uv run python -m experiments.tau_voice.duplex_bench run \
   --language English --events rejection.noise --no-proactive-opportunities
 ```
 
+使用已安装的本地模型时，传入 `--provider open_model --model <adapter 名称> --route modelhub`。此时 adapter 在本地处理助手音频，用户文本、TTS、ASR 和对齐服务通过 ModelHub 访问。其他内置实时协议沿用官方渠道，选择 ModelHub 会在建立连接前报错。
+
 在线 judge 默认沿用本次试验的渠道，可用 `--judge-route official|modelhub` 独立覆盖。`assess --judge-model ...` 默认通过官方渠道重评，内部部署需同时传 `--judge-route modelhub`。`run_config.json` 保存渠道和所请求的模型，`llm_calls/` 保存文本服务返回的模型标识。
 
 ## 三模型同顺序、同剧情比较

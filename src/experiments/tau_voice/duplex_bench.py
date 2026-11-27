@@ -285,14 +285,15 @@ def _run(args):
     args.output.mkdir(parents=True, exist_ok=True)
     gateway = args.route == "modelhub"
     _resolve_voice_options(args, scenario, gateway)
-    if gateway and (args.provider != "openai" or args.model == "gpt-live-1"):
+    realtime_gateway = gateway and args.provider != "open_model"
+    if realtime_gateway and (args.provider != "openai" or args.model == "gpt-live-1"):
         raise ValueError("ModelHub realtime supports the OpenAI Realtime protocol")
     config = AudioNativeConfig(
-        byted_gateway=gateway,
+        byted_gateway=realtime_gateway,
         provider=args.provider,
         model=resolve_audio_native_model(
             args.provider,
-            args.model or (BYTED_DEFAULT_REALTIME_MODEL if gateway else None),
+            args.model or (BYTED_DEFAULT_REALTIME_MODEL if realtime_gateway else None),
         ),
         tick_duration_seconds=args.tick_duration,
         max_steps_seconds=args.max_seconds or (60 + 75 * len(scenario.event_ids)),
