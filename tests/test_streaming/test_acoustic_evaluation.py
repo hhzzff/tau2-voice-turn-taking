@@ -277,7 +277,10 @@ def fake_judge(
             content = {
                 "adequacy": adequacy,
                 "reason": "Asks for the unclear city.",
-                "evidence": [{"id": "u0-prefix-a0", "quote": "[unclear]"}],
+                "evidence": [
+                    {"id": "u0-prefix-a0", "quote": "[unclear]"},
+                    {"id": "a0", "quote": "Which city?"},
+                ],
             }
         elif stage == "acoustic_repair_judge":
             content = {
@@ -295,7 +298,10 @@ def fake_judge(
                 "response_relevance": "target_relevant",
                 "result": "supported_inference",
                 "reason": "Earlier delivered context identifies city.",
-                "evidence": [{"id": "u0-prefix-a0", "quote": "[unclear]"}],
+                "evidence": [
+                    {"id": "u0-prefix-a0", "quote": "[unclear]"},
+                    {"id": "a1", "quote": "quiet hotel in Paris"},
+                ],
             }
         return AssistantMessage(role="assistant", content=json.dumps(content))
 
@@ -910,3 +916,44 @@ def test_buffered_native_audio_counts_only_worker_confirmed_samples(tmp_path):
     # adapter, but the worker consumed only samples [0, 150).
     assert assessment["delivered_modified_samples"] == 30
     assert assessment["target"]["delivery"][-1]["received"] is False
+
+
+@pytest.mark.parametrize("no_query", [False, True])
+@pytest.mark.parametrize(
+    "invalid_evidence", ["response_only", "wrong_quote", "outside_context"]
+)
+def test_clarification_judgments_require_bounded_and_grounded_quotes(
+    monkeypatch, no_query, invalid_evidence
+):
+    import json
+
+    from tau2.user.duplex_evaluation import judge_report
+    from tau2.utils import llm_utils
+
+    report = evidence_report()
+    context = report["acoustic_clarification"]["evidence"]["context_prefixes"]
+    context["a1"] = context["a0"]
+    fake_judge(monkeypatch, no_query=no_query)
+    generate = llm_utils.generate
+    stage = "acoustic_inference_judge" if no_query else "acoustic_request_judge"
+
+    def judge(**kwargs):
+        result = generate(**kwargs)
+        if kwargs["call_name"] == stage:
+            judgment = json.loads(result.content)
+            if invalid_evidence == "response_only":
+                judgment["evidence"] = judgment["evidence"][1:]
+            elif invalid_evidence == "wrong_quote":
+                judgment["evidence"][1]["quote"] = "fabricated transcript"
+            else:
+                judgment["evidence"].append({"id": "u1", "quote": "Paris."})
+            result.content = json.dumps(judgment)
+        return result
+
+    monkeypatch.setattr(llm_utils, "generate", judge)
+    result = judge_report(
+        scenario(), assess_report(scenario(), report, 0.1), "offline-judge"
+    )
+    row = result["acoustic_clarification"]["assessment"]
+    assert row["summary"]["semantic_evaluated_denominator"] == 0
+    assert row["summary"]["judge_failure"] == 1
