@@ -15,7 +15,8 @@ the SDK. Set `MINICPM_REF_AUDIO` to select a different WAV.
 ```bash
 git clone https://github.com/OpenBMB/MiniCPM-o-Demo.git
 git -C MiniCPM-o-Demo checkout 28b60cfb2a4d7156d045121e9ca2d31cd33f5d5d
-hf download openbmb/MiniCPM-o-4_5 --local-dir MiniCPM-o-4_5
+hf download openbmb/MiniCPM-o-4_5 \
+  --revision 44151b35f1b232a280bda5a87ea1a7575d5433fc --local-dir MiniCPM-o-4_5
 
 export MINICPM_SDK="$PWD/MiniCPM-o-Demo"
 export MINICPM_CHECKPOINT="$PWD/MiniCPM-o-4_5"
@@ -24,7 +25,7 @@ export MINICPM_PYTHON=/absolute/path/to/the/sdk/environment/bin/python
 
 Follow the CUDA installation steps for the selected SDK revision and use its
 interpreter for `MINICPM_PYTHON`. [SDK deployment guide](https://github.com/OpenBMB/MiniCPM-o-Demo/blob/28b60cfb2a4d7156d045121e9ca2d31cd33f5d5d/docs/en/deployment.md)
-and [official model weights](https://huggingface.co/openbmb/MiniCPM-o-4_5).
+and [official model weights](https://huggingface.co/openbmb/MiniCPM-o-4_5/tree/44151b35f1b232a280bda5a87ea1a7575d5433fc).
 
 With the user simulator, TTS and judge configured, select the installed adapter
 in either benchmark entry point.
