@@ -4,6 +4,7 @@ import os
 
 from openai import OpenAI
 
+from tau2.config import OPENAI_API_BASE_URL
 from tau2.data_model.audio import AudioData
 from tau2.data_model.voice import OpenAITTSConfig
 
@@ -14,7 +15,6 @@ def tts_openai(text: str, config: OpenAITTSConfig) -> AudioData:
     if not api_key:
         raise ValueError("OPENAI_API_KEY not found in config or environment")
 
-    client = OpenAI(api_key=api_key)
     kwargs = {
         "model": config.model,
         "voice": config.voice,
@@ -25,8 +25,11 @@ def tts_openai(text: str, config: OpenAITTSConfig) -> AudioData:
     if config.instructions:
         kwargs["instructions"] = config.instructions
 
-    response = client.audio.speech.create(**kwargs)
-    audio_bytes = response.content if hasattr(response, "content") else response.read()
+    with OpenAI(api_key=api_key, base_url=OPENAI_API_BASE_URL) as client:
+        response = client.audio.speech.create(**kwargs)
+        audio_bytes = (
+            response.content if hasattr(response, "content") else response.read()
+        )
     if not audio_bytes:
         raise ValueError("OpenAI TTS returned empty audio")
 

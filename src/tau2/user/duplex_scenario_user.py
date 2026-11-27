@@ -402,11 +402,13 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         primary_voice="nova",
         background_voice="onyx",
         tts_model=None,
+        perception_config=None,
         **kwargs,
     ):
         if primary_voice == background_voice:
             raise ValueError("Primary and background voices must differ")
         self.scenario = scenario
+        self.perception_config = perception_config
         self.output_dir = Path(output_dir)
         self.primary_voice = primary_voice
         self.background_voice = background_voice
@@ -442,7 +444,9 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             from tau2.user.duplex_perception import PlayedAudioPerception
 
             return PlayedAudioPerception(
-                self.scenario.language, model=self.scenario.transcription_model
+                self.scenario.language,
+                model=self.scenario.transcription_model,
+                config=self.perception_config,
             )
         return None
 
@@ -595,21 +599,38 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if not text:
             return np.zeros(0, dtype="<i2")
         voice = self.background_voice if background else self.primary_voice
-        provider_config = VolcengineTTSConfig(
-            resource_id=self.tts_model,
-            speaker=voice,
-        )
-        ssml = None
+        synthesis = self.voice_settings.synthesis_config
+        provider = synthesis.provider
+        provider_config = synthesis.provider_config.model_copy(deep=True)
         if pause_seconds:
             pause_seconds = DEFAULT_DUPLEX_PAUSE_SECONDS
-            ssml = (
-                f'<speak>{text}<break time="{int(pause_seconds * 1000)}ms"/>'
-                f"{continuation}</speak>"
+        if pause_seconds and provider != "volcengine":
+            # Providers without SSML retain the explicit PCM pause path. The
+            # Volcengine path below still synthesizes the entire pause in one call.
+            return np.concatenate(
+                [
+                    self._speech(text, background),
+                    np.zeros(round(pause_seconds * PCM_SAMPLE_RATE), dtype="<i2"),
+                    self._speech(continuation, background),
+                ]
             )
+        ssml = None
+        if provider == "volcengine":
+            provider_config.speaker = voice
+            provider_config.resource_id = self.tts_model
+            if pause_seconds:
+                ssml = (
+                    f'<speak>{text}<break time="{int(pause_seconds * 1000)}ms"/>'
+                    f"{continuation}</speak>"
+                )
+            provider_config.ssml = ssml
+        elif provider == "elevenlabs":
+            provider_config.voice_id = voice
+        elif provider == "openai":
+            provider_config.voice = voice
+            provider_config.model = self.tts_model
         audio = synthesize_voice(
-            text + continuation if ssml else text,
-            "volcengine",
-            provider_config.model_copy(update={"ssml": ssml}),
+            text + continuation if ssml else text, provider, provider_config
         )
         # The script is an intention, not an ASR transcript: TTS can omit words.
         # Preserve its response before any resampling, chunking or audio effects.
@@ -625,7 +646,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "script_text": text,
             "script_is_verified_transcript": False,
             "model": self.tts_model,
-            "provider": "volcengine",
+            "provider": provider,
             "ssml": ssml,
             "voice": voice,
             "audio_file": f"synthesized_audio/{filename}",

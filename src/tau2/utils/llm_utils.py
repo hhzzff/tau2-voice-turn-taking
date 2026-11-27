@@ -5,6 +5,7 @@ import re
 import time
 import uuid
 import warnings
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +22,7 @@ from tau2.config import (
     DEFAULT_LLM_CACHE_TYPE,
     DEFAULT_MAX_RETRIES,
     LLM_CACHE_ENABLED,
+    OPENAI_API_BASE_URL,
     REDIS_CACHE_TTL,
     REDIS_CACHE_VERSION,
     REDIS_HOST,
@@ -59,7 +61,18 @@ llm_log_dir: ContextVar[Optional[Path]] = ContextVar("llm_log_dir", default=None
 # Context variable to store the LLM logging mode ("all" or "latest")
 llm_log_mode: ContextVar[str] = ContextVar("llm_log_mode", default="latest")
 
-# litellm._turn_on_debug()
+_text_route = ContextVar("duplex_text_route", default=None)
+
+
+@contextmanager
+def duplex_text_route(route):
+    """Select the text transport for one benchmark run or offline judge."""
+    token = _text_route.set(route)
+    try:
+        yield
+    finally:
+        _text_route.reset(token)
+
 
 logging.getLogger("LiteLLM").setLevel(logging.WARNING)
 
@@ -376,8 +389,19 @@ def generate(
     Returns: A tuple containing the message and the cost.
     """
     validate_message_history(messages)
+    route = _text_route.get()
+    completion_function = completion
+    if route == "modelhub":
+        from tau2.utils.byted_modelhub import chat_completion
+
+        completion_function = chat_completion
+    elif route == "official" and (
+        kwargs.get("custom_llm_provider") == "openai"
+        or model.startswith(("openai/", "gpt-", "o1", "o3", "o4"))
+    ):
+        kwargs["api_base"] = OPENAI_API_BASE_URL
     if kwargs.get("num_retries") is None:
-        kwargs["num_retries"] = DEFAULT_MAX_RETRIES
+        kwargs["num_retries"] = 0 if route == "modelhub" else DEFAULT_MAX_RETRIES
 
     # Vertex AI Gemini 3 models require VERTEXAI_LOCATION="global"
     if model.startswith("vertex_ai/gemini-3") and not os.environ.get(
@@ -402,11 +426,13 @@ def generate(
             for k, v in kwargs.items()
         },
     }
+    if route:
+        request_data["route"] = route
     request_timestamp = datetime.now().isoformat()
 
     start_time = time.perf_counter()
     try:
-        response = completion(
+        response = completion_function(
             model=model,
             messages=litellm_messages,
             tools=tools_schema,
@@ -417,7 +443,7 @@ def generate(
         logger.error(e)
         raise e
     generation_time_seconds = time.perf_counter() - start_time
-    cost = get_response_cost(response)
+    cost = None if route == "modelhub" else get_response_cost(response)
     usage = get_response_usage(response)
 
     response_choice = response.choices[0]
@@ -455,6 +481,7 @@ def generate(
 
     # Log complete LLM call (request + response)
     response_data = {
+        "model": response.model,
         "timestamp": datetime.now().isoformat(),
         "content": content,
         "tool_calls": [tc.model_dump() for tc in tool_calls] if tool_calls else None,

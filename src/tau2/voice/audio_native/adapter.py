@@ -338,6 +338,7 @@ def create_adapter(
     reasoning_effort: Optional[str] = None,
     audio_format: Optional[AudioFormat] = None,
     cascaded_config: Any = None,
+    byted_gateway: bool = False,
 ) -> Tuple[DiscreteTimeAdapter, str]:
     """Create a discrete-time adapter for the given provider.
 
@@ -361,6 +362,9 @@ def create_adapter(
     Raises:
         ValueError: If the provider is unknown.
     """
+    if byted_gateway and (provider != "openai" or model == "gpt-live-1"):
+        raise ValueError("ModelHub realtime supports the OpenAI Realtime protocol")
+
     # --- Resolve reasoning_effort default ---
     if reasoning_effort is None:
         reasoning_effort = DEFAULT_AUDIO_NATIVE_REASONING_EFFORT.get(provider)
@@ -412,6 +416,7 @@ def create_adapter(
             )
 
             adapter = DiscreteTimeOpenAIAdapter(
+                byted_gateway=byted_gateway,
                 tick_duration_ms=tick_duration_ms,
                 send_audio_instant=send_audio_instant,
                 model=model,

@@ -147,6 +147,17 @@ DEFAULT_AUDIO_NATIVE_MAX_INACTIVE_SECONDS = 40.0  # fixed, stall detection
 # =============================================================================
 DEFAULT_OPENAI_REALTIME_MODEL = "gpt-realtime-1.5"  # overridable
 _LEGACY_OPENAI_REALTIME_MODEL = "gpt-realtime-2025-08-28"
+OPENAI_API_BASE_URL = "https://api.openai.com/v1"
+BYTED_CHAT_ENDPOINT = "https://aidp.bytedance.net/api/modelhub/online/v2/crawl"
+BYTED_CHAT_API_VERSION = "2024-02-01"
+BYTED_ELEVENLABS_BASE_URL = (
+    "https://aidp.bytedance.net/api/modelhub/online/multimodal/crawl/11labs/v1"
+)
+BYTED_REALTIME_BASE_URL = "wss://aidp.bytedance.net/openai/realtime"
+BYTED_DEFAULT_REALTIME_MODEL = "gpt-realtime-2.1"
+BYTED_DEFAULT_TTS_MODEL = "eleven_multilingual_v2"
+DEFAULT_DUPLEX_ELEVENLABS_VOICE = "EXAVITQu4vr4xnSDxMaL"
+DEFAULT_DUPLEX_BACKGROUND_VOICE = "zh_male_dayi_saturn_bigtts"
 DEFAULT_OPENAI_REALTIME_BASE_URL = "wss://api.openai.com/v1/realtime"  # fixed
 DEFAULT_OPENAI_LIVE_BASE_URL = "wss://api.openai.com/v1/live/sessions"
 DEFAULT_OPENAI_LIVE_MODEL = "gpt-live-1"

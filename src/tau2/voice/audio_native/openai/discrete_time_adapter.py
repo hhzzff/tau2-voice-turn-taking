@@ -71,6 +71,7 @@ class DiscreteTimeOpenAIAdapter(DiscreteTimeAdapter):
         reasoning_effort: Optional[str] = None,
         provider: Optional[OpenAIRealtimeProvider] = None,
         audio_format: Optional[AudioFormat] = None,
+        byted_gateway: bool = False,
     ):
         super().__init__(
             tick_duration_ms,
@@ -85,6 +86,7 @@ class DiscreteTimeOpenAIAdapter(DiscreteTimeAdapter):
         if model is not None and provider is not None:
             raise ValueError("model and provider cannot be provided together")
 
+        self.byted_gateway = byted_gateway
         self.model = model
         self.reasoning_effort = reasoning_effort
         self._provider = provider
@@ -98,6 +100,7 @@ class DiscreteTimeOpenAIAdapter(DiscreteTimeAdapter):
         if self._provider is None:
             self._provider = OpenAIRealtimeProvider(
                 model=self.model,
+                byted_gateway=self.byted_gateway,
                 reasoning_effort=self.reasoning_effort,
             )
         return self._provider

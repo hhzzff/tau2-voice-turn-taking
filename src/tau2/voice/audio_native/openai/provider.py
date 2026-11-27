@@ -15,6 +15,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 from tau2.config import (
+    BYTED_REALTIME_BASE_URL,
     DEFAULT_OPENAI_NOISE_REDUCTION,
     DEFAULT_OPENAI_REALTIME_BASE_URL,
     DEFAULT_OPENAI_REALTIME_MODEL,
@@ -118,6 +119,7 @@ class OpenAIRealtimeProvider:
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
+        byted_gateway: bool = False,
     ):
         """Initialize the OpenAI Realtime provider.
 
@@ -131,9 +133,11 @@ class OpenAIRealtimeProvider:
         Raises:
             ValueError: If no API key is provided or found in environment.
         """
-        self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
+        self.byted_gateway = byted_gateway
+        key_name = "TERUMI_BT_AK" if byted_gateway else "OPENAI_API_KEY"
+        self.api_key = api_key or os.environ.get(key_name)
         if not self.api_key:
-            raise ValueError("OpenAI API key not provided. Set OPENAI_API_KEY env var.")
+            raise ValueError(f"Missing realtime credential: {key_name}")
 
         self.model = model or self.DEFAULT_MODEL
         self.reasoning_effort = reasoning_effort
@@ -177,8 +181,13 @@ class OpenAIRealtimeProvider:
         if self.is_connected:
             return
 
-        url = f"{self.BASE_URL}?model={self.model}"
-        headers = {"Authorization": f"Bearer {self.api_key}"}
+        base = BYTED_REALTIME_BASE_URL if self.byted_gateway else self.BASE_URL
+        url = f"{base}?model={self.model}"
+        headers = (
+            {"Api-Key": self.api_key}
+            if self.byted_gateway
+            else {"Authorization": f"Bearer {self.api_key}"}
+        )
 
         self.ws = await websockets.connect(url, additional_headers=headers)
 

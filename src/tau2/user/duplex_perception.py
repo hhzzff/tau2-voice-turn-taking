@@ -26,8 +26,10 @@ class PlayedAudioPerception:
         self,
         language: str,
         model: TranscriptionModel = DEFAULT_DUPLEX_TRANSCRIPTION_MODEL,
+        *,
+        config: TranscriptionConfig | None = None,
     ):
-        self.config = TranscriptionConfig(
+        self.config = config or TranscriptionConfig(
             model=model,
             language="zh" if language == "Chinese" else "en",
         )

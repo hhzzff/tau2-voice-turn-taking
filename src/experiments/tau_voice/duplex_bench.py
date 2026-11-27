@@ -71,8 +71,23 @@ def prepare(args):
     return 0
 
 
+def _default_tts_provider(scenario, gateway):
+    if gateway:
+        return "elevenlabs"
+    if getattr(scenario, "acoustic_clarification", None) is not None:
+        return "openai"
+    return "volcengine"
+
+
 def build_dynamic_user(
-    scenario, output, config, primary_voice, background_voice, tts_model
+    scenario,
+    output,
+    config,
+    primary_voice,
+    background_voice,
+    tts_model,
+    gateway=False,
+    tts_provider=None,
 ):
     """Disable unrelated random effects for attribution to the selected events."""
     from tau2.data_model.audio_effects import (
@@ -81,20 +96,39 @@ def build_dynamic_user(
         SpeechEffectsConfig,
     )
     from tau2.data_model.voice import (
+        ElevenLabsTTSConfig,
+        OpenAITTSConfig,
         SpeechEnvironment,
         SynthesisConfig,
+        TranscriptionConfig,
         VoiceSettings,
         VolcengineTTSConfig,
     )
     from tau2.user.duplex_scenario_user import DuplexUserSimulator
 
+    tts_provider = tts_provider or _default_tts_provider(scenario, gateway)
+    if gateway and tts_provider != "elevenlabs":
+        raise ValueError("--byted-gateway requires ElevenLabs TTS")
+    if tts_provider == "elevenlabs":
+        provider_config = ElevenLabsTTSConfig(
+            model_id=tts_model,
+            voice_id=primary_voice,
+            gateway=gateway,
+            seed=scenario.seed,
+        )
+    elif tts_provider == "openai":
+        provider_config = OpenAITTSConfig(model=tts_model, voice=primary_voice)
+    elif tts_provider == "volcengine":
+        provider_config = VolcengineTTSConfig(
+            resource_id=tts_model, speaker=primary_voice
+        )
+    else:
+        raise ValueError(f"Unsupported user TTS provider: {tts_provider}")
     settings = VoiceSettings(
         transcription_config=None,
         synthesis_config=SynthesisConfig(
-            provider="volcengine",
-            provider_config=VolcengineTTSConfig(
-                resource_id=tts_model, speaker=primary_voice
-            ),
+            provider=tts_provider,
+            provider_config=provider_config,
             channel_effects_config=ChannelEffectsConfig(enable_frame_drops=False),
             source_effects_config=SourceEffectsConfig(
                 enable_background_noise=False, enable_burst_noise=False
@@ -107,7 +141,9 @@ def build_dynamic_user(
             ),
         ),
         speech_environment=SpeechEnvironment(
-            complexity="control", use_llm_backchannel=False
+            complexity="control",
+            use_llm_backchannel=False,
+            telephony_enabled=getattr(scenario, "acoustic_clarification", None) is None,
         ),
     )
     return DuplexUserSimulator(
@@ -116,6 +152,11 @@ def build_dynamic_user(
         primary_voice=primary_voice,
         background_voice=background_voice,
         tts_model=tts_model,
+        perception_config=TranscriptionConfig(
+            model="scribe_v1" if gateway else scenario.transcription_model,
+            language="zh" if scenario.language == "Chinese" else "en",
+            gateway=gateway,
+        ),
         instructions=scenario.user_context,
         tools=[],
         llm=scenario.user_model,
@@ -128,22 +169,66 @@ def build_dynamic_user(
 
 def run(args):
     """Record every topic, runtime and judge request/response for this trial."""
-    from tau2.utils.llm_utils import llm_log_dir, llm_log_mode
+    from tau2.utils.llm_utils import duplex_text_route, llm_log_dir, llm_log_mode
 
     directory_token = llm_log_dir.set(args.output / "llm_calls")
     mode_token = llm_log_mode.set("all")
     try:
-        return _run(args)
+        with duplex_text_route(getattr(args, "route", "official")):
+            return _run(args)
     finally:
         llm_log_mode.reset(mode_token)
         llm_log_dir.reset(directory_token)
+
+
+def _resolve_voice_options(args, scenario, gateway):
+    """Resolve and record the voice IDs and model for the selected TTS service."""
+    from tau2.config import (
+        BYTED_DEFAULT_TTS_MODEL,
+        DEFAULT_DUPLEX_BACKGROUND_VOICE,
+        DEFAULT_DUPLEX_ELEVENLABS_VOICE,
+    )
+    from tau2.data_model.voice import (
+        ElevenLabsTTSConfig,
+        OpenAITTSConfig,
+        VolcengineTTSConfig,
+    )
+
+    args.tts_provider = args.tts_provider or _default_tts_provider(scenario, gateway)
+    if gateway and args.tts_provider != "elevenlabs":
+        raise ValueError("--byted-gateway requires ElevenLabs TTS")
+    if args.tts_provider == "volcengine":
+        defaults = VolcengineTTSConfig()
+        args.primary_voice = args.primary_voice or defaults.speaker
+        args.background_voice = args.background_voice or DEFAULT_DUPLEX_BACKGROUND_VOICE
+        args.tts_model = args.tts_model or defaults.resource_id
+    elif args.tts_provider == "openai":
+        defaults = OpenAITTSConfig()
+        args.primary_voice = args.primary_voice or defaults.voice
+        args.background_voice = args.background_voice or "onyx"
+        args.tts_model = args.tts_model or defaults.model
+    else:
+        args.primary_voice = args.primary_voice or DEFAULT_DUPLEX_ELEVENLABS_VOICE
+        args.tts_model = args.tts_model or (
+            BYTED_DEFAULT_TTS_MODEL if gateway else ElevenLabsTTSConfig().model_id
+        )
+    if (
+        args.tts_provider == "elevenlabs"
+        and not args.background_voice
+        and set(scenario.selected_events)
+        & {"rejection.third_party", "rejection.contextual"}
+    ):
+        raise ValueError(
+            "Provide a distinct available ElevenLabs --background-voice ID for background speaker events"
+        )
+    args.background_voice = args.background_voice or "unused-background"
 
 
 def _run(args):
     """Run the runtime user policy and preserve partial evidence on failure."""
     from dotenv import load_dotenv
 
-    from tau2.config import resolve_audio_native_model
+    from tau2.config import BYTED_DEFAULT_REALTIME_MODEL, resolve_audio_native_model
     from tau2.data_model.simulation import AudioNativeConfig
     from tau2.data_model.tasks import Task, UserScenario
     from tau2.orchestrator.full_duplex_orchestrator import FullDuplexOrchestrator
@@ -177,9 +262,17 @@ def _run(args):
     if args.output.exists() and any(args.output.iterdir()):
         raise FileExistsError("Choose an empty output directory for a new trial")
     args.output.mkdir(parents=True, exist_ok=True)
+    gateway = args.route == "modelhub"
+    _resolve_voice_options(args, scenario, gateway)
+    if gateway and (args.provider != "openai" or args.model == "gpt-live-1"):
+        raise ValueError("ModelHub realtime supports the OpenAI Realtime protocol")
     config = AudioNativeConfig(
+        byted_gateway=gateway,
         provider=args.provider,
-        model=resolve_audio_native_model(args.provider, args.model),
+        model=resolve_audio_native_model(
+            args.provider,
+            args.model or (BYTED_DEFAULT_REALTIME_MODEL if gateway else None),
+        ),
         tick_duration_seconds=args.tick_duration,
         max_steps_seconds=args.max_seconds or (60 + 75 * len(scenario.event_ids)),
     )
@@ -193,6 +286,12 @@ def _run(args):
                 "primary_voice": args.primary_voice,
                 "background_voice": args.background_voice,
                 "tts_model": args.tts_model,
+                "tts_provider": args.tts_provider,
+                "asr_model": "scribe_v1" if gateway else scenario.transcription_model,
+                "route": args.route,
+                "user_model": scenario.user_model,
+                "judge_model": args.judge_model,
+                "judge_route": args.judge_route or args.route,
             },
             indent=2,
         ),
@@ -223,6 +322,8 @@ def _run(args):
                 args.primary_voice,
                 args.background_voice,
                 args.tts_model,
+                gateway=gateway,
+                tts_provider=args.tts_provider,
             )
             agent = build_agent(
                 "discrete_time_audio_native_agent",
@@ -277,7 +378,10 @@ def _run(args):
                 json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"
             )
             if args.judge_model:
-                assessment = judge_report(scenario, assessment, args.judge_model)
+                from tau2.utils.llm_utils import duplex_text_route
+
+                with duplex_text_route(args.judge_route or args.route):
+                    assessment = judge_report(scenario, assessment, args.judge_model)
             (args.output / "assessment.json").write_text(
                 json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"
             )
@@ -302,12 +406,13 @@ def _run(args):
 
 def assess(args):
     """Preserve every reassessment request/response alongside existing evidence."""
-    from tau2.utils.llm_utils import llm_log_dir, llm_log_mode
+    from tau2.utils.llm_utils import duplex_text_route, llm_log_dir, llm_log_mode
 
     directory_token = llm_log_dir.set(args.output / "llm_calls")
     mode_token = llm_log_mode.set("all")
     try:
-        return _assess(args)
+        with duplex_text_route(args.judge_route or "official"):
+            return _assess(args)
     finally:
         llm_log_mode.reset(mode_token)
         llm_log_dir.reset(directory_token)
@@ -420,9 +525,14 @@ def build_parser():
     execution.add_argument(
         "--model", help="Default: configured model for the chosen provider"
     )
-    execution.add_argument("--primary-voice", default="zh_female_vv_uranus_bigtts")
-    execution.add_argument("--background-voice", default="zh_male_dayi_saturn_bigtts")
-    execution.add_argument("--tts-model", default="seed-tts-2.0")
+    execution.add_argument(
+        "--tts-provider", choices=["volcengine", "openai", "elevenlabs"]
+    )
+    execution.add_argument(
+        "--primary-voice", help="Primary speaker ID for this TTS provider"
+    )
+    execution.add_argument("--background-voice", help="Distinct background speaker ID")
+    execution.add_argument("--tts-model", help="TTS model or Volcengine resource ID")
     execution.add_argument(
         "--tick-duration",
         type=float,
@@ -448,10 +558,29 @@ def build_parser():
         const=None,
         help="Save timing evidence without model judging",
     )
+    execution.add_argument(
+        "--route",
+        choices=["official", "modelhub"],
+        default="official",
+        help="Choose the channel for realtime audio, user text, speech and alignment",
+    )
+    execution.add_argument(
+        "--byted-gateway",
+        dest="route",
+        action="store_const",
+        const="modelhub",
+        help="Alias for --route modelhub",
+    )
+    execution.add_argument(
+        "--judge-route",
+        choices=["official", "modelhub"],
+        help="Judge channel, defaults to the run channel",
+    )
     execution.set_defaults(func=run)
     scoring = commands.add_parser("assess", help="Assess an existing run")
     scoring.add_argument("--output", type=Path, required=True)
     scoring.add_argument("--judge-model")
+    scoring.add_argument("--judge-route", choices=["official", "modelhub"])
     scoring.set_defaults(func=assess)
     return parser
 

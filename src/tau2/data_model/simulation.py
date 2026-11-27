@@ -77,6 +77,8 @@ class AudioNativeConfig(BaseModel):
         description="Built-in voice provider or open_model for an installed adapter.",
     )
 
+    byted_gateway: bool = False
+
     # Cascaded config (for livekit provider)
     cascaded_config_name: Optional[str] = Field(
         default=None,

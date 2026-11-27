@@ -37,6 +37,13 @@ def transcribe_audio(
         if conversion_error:
             return TranscriptionResult(transcript="", error=conversion_error)
 
+        if config.gateway and config.model != "scribe_v1":
+            return TranscriptionResult(
+                transcript="", error="ModelHub ASR requires scribe_v1"
+            )
+        if config.model == "scribe_v1":
+            return transcribe_scribe(pcm_audio_data, config)
+
         if config.model in ["nova-2", "nova-3"]:
             return transcribe_deepgram(pcm_audio_data, config)
 
@@ -337,4 +344,48 @@ async def transcribe_gpt4o_realtime(
     except Exception as e:
         return TranscriptionResult(
             transcript="", error=f"OpenAI Realtime transcription failed: {str(e)}"
+        )
+
+
+def transcribe_scribe(
+    audio_data: AudioData, config: TranscriptionConfig
+) -> TranscriptionResult:
+    """Recognize delivered WAV audio using the configured ElevenLabs channel."""
+    from tau2.utils.byted_modelhub import elevenlabs_request
+
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(audio_data.format.sample_rate)
+        wav.writeframes(audio_data.data)
+    data = {"model_id": "scribe_v1"}
+    if config.language:
+        data["language_code"] = config.language.split("-")[0].lower()
+    try:
+        files = {"file": ("delivered.wav", output.getvalue(), "audio/wav")}
+        if config.gateway:
+            response = elevenlabs_request(
+                "/speech-to-text", files=files, data=data
+            ).json()
+        else:
+            key = os.environ.get("ELEVENLABS_API_KEY")
+            if not key:
+                raise ValueError("ELEVENLABS_API_KEY is required")
+            result = requests.post(
+                "https://api.elevenlabs.io/v1/speech-to-text",
+                headers={"xi-api-key": key},
+                files=files,
+                data=data,
+                timeout=120,
+            )
+            result.raise_for_status()
+            response = result.json()
+        text = response.get("text")
+        if not isinstance(text, str):
+            raise ValueError("Missing Scribe transcript")
+        return TranscriptionResult(transcript=text)
+    except Exception as exc:
+        return TranscriptionResult(
+            transcript="", error=f"Scribe transcription failed: {type(exc).__name__}"
         )

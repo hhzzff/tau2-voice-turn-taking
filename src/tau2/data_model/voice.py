@@ -39,6 +39,7 @@ TranscriptionModel = Literal[
     "nova-2",
     "nova-3",
     "whisper-1",
+    "scribe_v1",
     "gpt-4o-transcribe",
     "gpt-4o-mini-transcribe",
     "gemini-3.8-flash",
@@ -49,6 +50,7 @@ class TranscriptionConfig(BaseModel):
     """Configuration for audio transcription."""
 
     model: TranscriptionModel = Field(default=DEFAULT_TRANSCRIPTION_MODEL)
+    gateway: bool = False
     language: Optional[str] = Field(default=None)
     deepgram_punctuate: bool = Field(default=True)
     deepgram_smart_format: bool = Field(default=False)
@@ -85,6 +87,7 @@ DEFAULT_ELEVEN_LAB_AUDIO_FORMAT = AudioFormat(
 class ElevenLabsTTSConfig(BaseModel):
     """Configuration for ElevenLabs TTS."""
 
+    gateway: bool = False
     model_id: str = Field(default="eleven_v3")
     voice_id: Optional[str] = Field(default=None)
     api_key: Optional[str] = Field(default=None)

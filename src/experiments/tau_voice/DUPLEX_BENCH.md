@@ -1,5 +1,31 @@
 # 动态双工事件 bench（实验版）
 
+## 选择渠道和模型
+
+安装语音依赖后，在运行进程的环境变量或仓库根目录的 `.env` 中设置自己的凭据。从一次单事件试验开始。下例仅需有相应模型访问权限的 `OPENAI_API_KEY`，通过 OpenAI 官方接口调用用户模拟器、语义 judge、实时语音、用户 TTS 和 Whisper 转写。
+
+```bash
+uv sync --extra voice
+uv run python -m experiments.tau_voice.duplex_bench run \
+  --provider openai --model gpt-realtime-1.5 \
+  --user-model openai/gpt-4o-mini --judge-model openai/gpt-4o-mini \
+  --tts-provider openai --language English \
+  --events rejection.noise --no-proactive-opportunities
+```
+
+`--route official` 是默认渠道。仅配置 `TERUMI_BT_AK` 或同时配置两类凭据均不会启用 ModelHub。默认用户模型为 `gpt-6.1-terra`，沿用 `reasoning_effort=none`。没有 Terra 访问权限时可像上例一样单独指定用户模型和 judge。普通场景默认用 Volcengine TTS（`VOLCENGINE_TTS_API_KEY`）通过 SSML 合成停顿。也可指定 `--tts-provider elevenlabs` 并设置 `ELEVENLABS_API_KEY`，需要第二位说话人的事件请传入可用的 `--background-voice`。官方声学澄清的词对齐使用 ElevenLabs，需额外配置其凭据。
+
+`--route modelhub`（别名 `--byted-gateway`）显式选择内部渠道。配置 `TERUMI_BT_AK`，使用该凭据有权访问的文本部署名。模型名与渠道分开传入。实时语音支持 OpenAI Realtime 协议，默认音频模型为 `gpt-realtime-2.1`。用户 TTS、Scribe ASR 和声学澄清的词对齐走 ModelHub 的 ElevenLabs 接口。
+
+```bash
+uv run python -m experiments.tau_voice.duplex_bench run \
+  --route modelhub --provider openai \
+  --user-model gpt-5.6-luna --judge-model gpt-5.6-luna \
+  --language English --events rejection.noise --no-proactive-opportunities
+```
+
+在线 judge 默认沿用本次试验的渠道，可用 `--judge-route official|modelhub` 独立覆盖。`assess --judge-model ...` 默认通过官方渠道重评，内部部署需同时传 `--judge-route modelhub`。`run_config.json` 保存渠道和所请求的模型，`llm_calls/` 保存文本服务返回的模型标识。
+
 ## 三模型同顺序、同剧情比较
 
 场景模板 `scenarios/picnic_matched_three_models.json` 用于 Grok、Gemini Live、Doubao Seeduplex。`event_order` 必须是全部覆盖目标（含附和、CTC）的完整排列；控制器拒绝越序触发。`conversation_outline` 给出共同主题阶段，`event_guidance` 约束各事件的语义目标，台词和插入时机仍由用户 LLM 根据实际已播放音频决定。`prepare_event` 可提前建立记忆事实，不推进事件顺序。背景问话固定为向 Jamie 询问门口钥匙；CTC 使用此前共享的 sesame 过敏事实，不能只凭私有计划判断刺激有效。

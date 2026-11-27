@@ -227,6 +227,7 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
         use_xml_prompt: bool = False,
         cascaded_config: Optional["CascadedConfig"] = None,
         audio_taps_dir: Optional[Path] = None,
+        byted_gateway: bool = False,
     ):
         """Initialize the discrete-time audio native agent.
 
@@ -266,6 +267,7 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
         self.send_audio_instant = send_audio_instant
         self.provider = provider
         self.use_xml_prompt = use_xml_prompt
+        self.byted_gateway = byted_gateway
         self.model = model
         self.reasoning_effort = reasoning_effort
         self.max_inactive_seconds = max_inactive_seconds
@@ -384,6 +386,7 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
                 tick_duration_ms=self.tick_duration_ms,
                 send_audio_instant=self.send_audio_instant,
                 model=self.model,
+                byted_gateway=self.byted_gateway,
                 reasoning_effort=self.reasoning_effort,
                 audio_format=self.audio_format,
                 cascaded_config=self.cascaded_config,
@@ -833,6 +836,7 @@ def create_discrete_time_audio_native_agent(tools, domain_policy, **kwargs):
             send_audio_instant=audio_native_config.send_audio_instant,
             provider=audio_native_config.provider,
             model=audio_native_config.model,
+            byted_gateway=audio_native_config.byted_gateway,
             reasoning_effort=audio_native_config.reasoning_effort,
             use_xml_prompt=audio_native_config.use_xml_prompt,
             cascaded_config=getattr(audio_native_config, "cascaded_config", None),
