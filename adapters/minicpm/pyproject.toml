@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tau2-minicpm"
+version = "0.1.0"
+description = "MiniCPM-o 4.5 native duplex adapter for tau2"
+requires-python = ">=3.12"
+dependencies = ["tau2>=1.0.1"]
+
+[project.entry-points."tau2.open_models"]
+minicpm = "tau2_minicpm:create_adapter"

@@ -166,6 +166,11 @@ class TickResult(BaseModel):
         "Used for duration calculations. Default is 8000 (8kHz μ-law).",
     )
 
+    serializable_events: List[dict] = Field(default_factory=list)
+    computation_duration_seconds: float = Field(
+        default=0.0, description="Wall-clock duration of tick processing"
+    )
+
     # --- Timing info ---
     tick_sim_duration_ms: float = Field(
         default=0.0, description="Simulated audio duration for this tick (ms)"

@@ -246,11 +246,16 @@ class DiscreteTimeAdapter(ABC):
         # 11. Enforce minimum tick duration (safety net)
         elapsed = asyncio.get_running_loop().time() - tick_start
         remaining = (self.tick_duration_ms / 1000) - elapsed
-        if remaining > 0:
-            await asyncio.sleep(remaining)
+        result.computation_duration_seconds = elapsed
+        await self._wait_for_tick_end(remaining)
 
         logger.info(f"Tick {tick_number} completed:\n{result.summary()}")
         return result
+
+    async def _wait_for_tick_end(self, remaining: float) -> None:
+        """Wait for a full tick unless a provider owns the simulation clock."""
+        if remaining > 0:
+            await asyncio.sleep(remaining)
 
     @abstractmethod
     async def _execute_tick(
