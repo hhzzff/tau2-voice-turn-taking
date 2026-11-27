@@ -135,6 +135,7 @@ class BaseOrchestrator(ABC, Generic[BaseAgentT, BaseUserT, TrajectoryItemT]):
         self.done: bool = False
         self.termination_reason: Optional[TerminationReason] = None
         self.num_errors: int = 0
+        self._participants_stopped = False
         self._run_start_time: Optional[str] = None
         self._run_start_perf: Optional[float] = None
 
@@ -235,27 +236,29 @@ class BaseOrchestrator(ABC, Generic[BaseAgentT, BaseUserT, TrajectoryItemT]):
                     f"Simulation timed out after {elapsed:.1f}s (timeout={self.timeout}s)"
                 )
 
-    def _cleanup(self) -> None:
-        """Best-effort cleanup of agent and user resources.
-
-        Called from the ``finally`` block of :meth:`run` so that WebSocket
-        connections, background threads, and other resources are released
-        even when ``step()`` raises an unexpected exception.
-
-        On the normal (non-error) path ``_finalize()`` handles cleanup
-        as part of building the result, so this method is a no-op.
-        """
-        try:
-            if hasattr(self, "agent") and self.agent is not None:
-                self.agent.stop(None, getattr(self, "agent_state", None))
-        except Exception as e:
-            logger.warning(f"Error during agent cleanup: {e}")
-
-        try:
-            if hasattr(self, "user") and self.user is not None:
-                self.user.stop(None, getattr(self, "user_state", None))
-        except Exception as e:
-            logger.warning(f"Error during user cleanup: {e}")
+    def _cleanup(
+        self,
+        agent_message=None,
+        user_message=None,
+        *,
+        agent_tools=None,
+        user_tools=None,
+    ) -> None:
+        """Stop both participants once, including sessions that only partly opened."""
+        if self._participants_stopped:
+            return
+        self._participants_stopped = True
+        for participant, message, state, pending in (
+            (self.agent, agent_message, self.agent_state, agent_tools),
+            (self.user, user_message, self.user_state, user_tools),
+        ):
+            try:
+                if pending is None:
+                    participant.stop(message, state)
+                else:
+                    participant.stop(message, state, tool_results=pending)
+            except Exception as exc:
+                logger.warning(f"Error stopping {type(participant).__name__}: {exc}")
 
     def run(self) -> SimulationRun:
         """
@@ -272,23 +275,16 @@ class BaseOrchestrator(ABC, Generic[BaseAgentT, BaseUserT, TrajectoryItemT]):
         """
         self._run_start_time = get_now()
         self._run_start_perf = time.perf_counter()
-        self.initialize()
-
-        finalized = False
+        self._participants_stopped = False
         try:
+            self.initialize()
             while not self.done:
                 self.step()
                 self._check_termination()
-            result = self._finalize()
-            finalized = True
-            return result
-        finally:
-            if not finalized:
-                logger.warning(
-                    "Simulation loop exited with an exception — "
-                    "running emergency cleanup"
-                )
-                self._cleanup()
+            return self._finalize()
+        except BaseException:
+            self._cleanup()
+            raise
 
     def _initialize_environment(
         self,
@@ -775,14 +771,7 @@ class Orchestrator(BaseOrchestrator[AgentT, UserT, Message]):
                 "Environment should not receive the last message. Last message: "
                 + str(self.message)
             )
-        try:
-            self.agent.stop(last_msg_to_agent, self.agent_state)
-        except Exception as e:
-            logger.warning(f"Error stopping agent during finalization: {e}")
-        try:
-            self.user.stop(last_msg_to_user, self.user_state)
-        except Exception as e:
-            logger.warning(f"Error stopping user during finalization: {e}")
+        self._cleanup(last_msg_to_agent, last_msg_to_user)
 
         # Wrap up the simulation
         duration = time.perf_counter() - self._run_start_perf

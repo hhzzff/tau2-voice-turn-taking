@@ -12,6 +12,9 @@ routing path (requestor="user" → use_user_tool) is exercised.
 """
 
 from typing import Callable, List
+from unittest.mock import Mock
+
+import pytest
 
 from tau2.agent.base.streaming import (
     StreamingMixin,
@@ -269,3 +272,31 @@ def test_user_tool_call_flow(
 
     # Simulation completed (user sent [STOP])
     assert orchestrator.done, "Simulation should have completed"
+
+
+@pytest.mark.parametrize("failure", ["connect", "report"])
+def test_failed_duplex_run_closes_each_session_once(
+    failure, get_environment, task_with_user_tools, monkeypatch
+):
+    env = get_environment()
+    agent = SimpleAgent(env.get_tools(), env.get_policy())
+    user = ToolCallingUser(instructions="test")
+    agent_stop, user_stop = Mock(), Mock()
+    monkeypatch.setattr(agent, "stop", agent_stop)
+    monkeypatch.setattr(user, "stop", user_stop)
+    fail = Mock(side_effect=RuntimeError(failure))
+    if failure == "connect":
+        monkeypatch.setattr(agent, "get_init_state", fail)
+    else:
+        monkeypatch.setattr(user, "get_effect_timeline", fail, raising=False)
+    run = FullDuplexOrchestrator(
+        domain="mock",
+        agent=agent,
+        user=user,
+        environment=env,
+        task=task_with_user_tools,
+    )
+    with pytest.raises(RuntimeError, match=failure):
+        run.run()
+    agent_stop.assert_called_once()
+    user_stop.assert_called_once()
