@@ -236,3 +236,6 @@ runs/
 .uv-cache/
 /docs/docs.7z
 /docs/background-speaker-audio.html
+
+# Local output from the audio-native provider suite
+/tests/test_voice/test_audio_native/provider_suite_results.txt

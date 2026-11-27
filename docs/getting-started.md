@@ -5,15 +5,15 @@ This guide walks you through installing τ-bench, configuring API keys, and runn
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) — Python package and project manager
-- Python 3.12+ (uv will download it automatically if not present)
+- Python 3.12 or 3.13 (uv will download it automatically if not present)
 
 ## Installation
 
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/sierra-research/tau2-bench
-cd tau2-bench
+git clone https://github.com/hhzzff/tau2-voice-turn-taking.git
+cd tau2-voice-turn-taking
 ```
 
 ### 2. Install τ-bench
@@ -41,7 +41,7 @@ uv sync --all-extras           # everything
 
 If using voice features (`--extra voice`), install:
 
-**macOS:**
+On Debian/Ubuntu install the PortAudio development headers (`portaudio19-dev`), FFmpeg and a C compiler. On macOS:
 ```bash
 brew install portaudio ffmpeg
 ```
@@ -92,7 +92,7 @@ See the [Voice Persona Setup Guide](voice-personas.md) for step-by-step instruct
 ### Standard text-based evaluation (half-duplex)
 
 ```bash
-tau2 run --domain airline --agent-llm gpt-4.1 --user-llm gpt-4.1 \
+uv run tau2 run --domain airline --agent-llm gpt-4.1 --user-llm gpt-4.1 \
   --num-trials 1 --num-tasks 5
 ```
 
@@ -103,7 +103,7 @@ Results are saved in `data/simulations/`.
 > **Prerequisite:** Voice mode requires custom ElevenLabs voices for the user simulator. You must set these up before running voice evaluations. See the [Voice Persona Setup Guide](voice-personas.md) — the automated script takes care of everything in one command.
 
 ```bash
-tau2 run --domain retail --audio-native --num-tasks 1 --verbose-logs
+uv run tau2 run --domain retail --audio-native --num-tasks 1 --verbose-logs
 ```
 
 See the [Audio Native Documentation](../src/tau2/voice/audio_native/README.md) for provider configuration and all options.
@@ -111,7 +111,7 @@ See the [Audio Native Documentation](../src/tau2/voice/audio_native/README.md) f
 ### Knowledge retrieval evaluation
 
 ```bash
-tau2 run --domain banking_knowledge --retrieval-config bm25 \
+uv run tau2 run --domain banking_knowledge --retrieval-config bm25 \
   --agent-llm gpt-4.1 --user-llm gpt-4.1 --num-tasks 5
 ```
 

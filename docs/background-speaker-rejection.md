@@ -2,10 +2,7 @@
 
 The current live scenario uses English. The user simulator uses the repository's
 LLM generation and TTS interfaces at runtime; it does not play a fixed dialogue
-script. See the [audio and live-run viewer](background-speaker-audio.html).
-
-The earlier Chinese clips in `data/simulations/background_speaker_audio_20261023_003`
-are historical, pre-recorded samples. They are not inputs to the live test.
+script.
 
 Here, **rejection** means not responding to a non-target speaker. This is distinct
 from the existing `denial` interruption condition, where the user pushes back on
@@ -118,8 +115,7 @@ configuration files.
 
 The output directory contains `result.json`, `run_config.json`, `ticks.jsonl`,
 one WAV per generated utterance, and full `input.wav`, `assistant.wav`, and stereo
-`conversation.wav` recordings. The viewer page can load a run directory to play
-these artifacts. No Git commit or GitHub upload is part of this workflow.
+`conversation.wav` recordings. Open the WAV files directly to review the recordings.
 
 ## Result Fields
 
@@ -137,17 +133,3 @@ these artifacts. No Git commit or GitHub upload is part of this workflow.
 `retention_pass` means the assistant recovered after the first mistake and ignored
 the later insert; it does not erase the initial failure. The observation window is
 bounded, so a no-response result only applies to that window.
-
-## 本地实测（retry5）
-
-`data/simulations/background_speaker_gpt_realtime_retry5/` 保存了本轮英语对话。
-首次背景插话在 70.8 秒发生，与助手重叠约 0.4 秒；用户在 80.4 秒打断误答，
-重叠约 0.4 秒。纠正后的两轮正常问答完成后，同一 onyx 音色在 192.2 秒再次
-插话，与助手重叠约 0.8 秒。正常用户跟进的录音内间隔为约 0.6 秒。
-
-原始 `result.json` 的第二次判定与助手转录矛盾：第三方问波士顿景点，助手实际
-继续解释高汤是否影响备餐味道。修正 Judge 上下文与原文证据校验后，用 gpt-4.1
-重评原有记录，另存 `reviewed_result.json`，结果为 `retention_pass`。原始录音
-及原始判定均保留；本轮首次误答仍然计为失败。
-
-播放页 `docs/background-speaker-audio.html` 提供完整录音与两段关键片段。

@@ -79,7 +79,7 @@ all = [
 ]
 [project.urls]
 Homepage = "https://taubench.com/"
-Repository = "https://github.com/sierra-research/tau2-bench"
+Repository = "https://github.com/hhzzff/tau2-voice-turn-taking"
 
 [project.scripts]
 tau2 = "tau2.cli:main"

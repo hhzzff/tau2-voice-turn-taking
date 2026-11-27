@@ -6,13 +6,9 @@
 - 是否应该正常回话
 - 用什么 prompt 参与判断或生成
 
-示例参数来自样本：
-
-`data/simulations/sequence_followup_denial_sample_20260821_002/`
-
 ## 1. 基本时间单位
 
-这次样本的实际配置：
+以下参数用于说明一次决策如何推进：
 
 - `tick_duration_seconds = 0.2s`
 - `interruption_check_interval_seconds = 2.0s`
@@ -43,7 +39,7 @@
 
 ### Force 模式
 
-这次样本使用的是 force 模式：
+示例配置：
 
 ```powershell
 --type-sequence follow_up,denial
@@ -62,11 +58,6 @@
 6. 第一次 interruption 消费 `follow_up`。
 7. 第二次 interruption 消费 `denial`。
 8. 序列消费完后不再触发规范 interruption。
-
-这次样本结果：
-
-- 第 1 次：`follow_up`，发生在 `41.8s`
-- 第 2 次：`denial`，发生在 `55.8s`
 
 ### LLM 判断模式
 
@@ -185,7 +176,7 @@ time_since_last_other_talk > wait_to_respond_threshold_other
 time_since_last_talk > wait_to_respond_threshold_self
 ```
 
-这次样本对应：
+在上述配置中：
 
 ```text
 agent 静默 > 1.0s

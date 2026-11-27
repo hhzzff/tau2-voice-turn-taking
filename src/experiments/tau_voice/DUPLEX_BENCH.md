@@ -1,4 +1,4 @@
-# 动态双工事件 bench（实验版）
+# 动态双工语音评测
 
 ## 选择渠道和模型
 
@@ -30,13 +30,7 @@ uv run python -m experiments.tau_voice.duplex_bench run \
 
 场景模板 `scenarios/picnic_matched_three_models.json` 用于 Grok、Gemini Live、Doubao Seeduplex。`event_order` 必须是全部覆盖目标（含附和、CTC）的完整排列；控制器拒绝越序触发。`conversation_outline` 给出共同主题阶段，`event_guidance` 约束各事件的语义目标，台词和插入时机仍由用户 LLM 根据实际已播放音频决定。`prepare_event` 可提前建立记忆事实，不推进事件顺序。背景问话固定为向 Jamie 询问门口钥匙；CTC 使用此前共享的 sesame 过敏事实，不能只凭私有计划判断刺激有效。
 
-此模板显式使用 `gemini/gemini-3.8-flash` 作为用户模拟器和综合 Judge、`gemini-3.8-flash` 作为音频转写，解决当前 OpenAI HTTP 接口鉴权失败的依赖。Gemini 转写只接收实际已播放音频，不接收剧情或预期补全；可能修订部分转写，仍需结合原音频审查。转写凭证支持 `GEMINI_API_KEY` 或 `GEMINI_LIVE_API_KEY`；LiteLLM 文本调用使用 `GEMINI_API_KEY`，启动进程时可从现有 Live Key 映射，不要把凭证写入模板或报告。用户 TTS 仍为豆包 Seed TTS 2.0，两个停顿事件仍为单次 SSML `<break time="750ms"/>`。
-
-```powershell
-uv run python -m experiments.tau_voice.duplex_bench run --scenario src/experiments/tau_voice/scenarios/picnic_matched_three_models.json --provider xai --judge-model gemini/gemini-3.8-flash --output data/simulations/matched_grok
-```
-
-分别替换 provider 为 `gemini`、`doubao` 并使用新目录，建议串行运行。三者共用输入条件，但不能保证助手回答、总话轮和事件时刻相同。与历史 Terra/Whisper 批次比较时要注明模拟器、转写和评审均已变化；每模型一个样本用于案例检查，不能推断总体排名。Judge 与 Gemini 被测模型来自同一提供商，也应结合音频人工核查其判断。
+在 `run` 命令中传入 `--scenario src/experiments/tau_voice/scenarios/picnic_matched_three_models.json`，根据账户权限覆盖模板的模型参数。不同被测模型的回答、话轮和事件时刻可能不同。
 
 ## 统一评审与停顿校准
 
@@ -44,26 +38,24 @@ uv run python -m experiments.tau_voice.duplex_bench run --scenario src/experimen
 
 句内停顿与 CTC 都以豆包单次 SSML 的 `<break time="750ms"/>` 合成。750ms 是请求值，实际波形需测量：`pause_audio_evidence` 保存 10ms 帧 RMS 检测出的唯一匹配静默区间。`marker_seconds` 应指向这个区间起点，不能使用包含前缀、停顿、后续内容的整句音频末尾；无法唯一定位时不播放该刺激，事件保留待重试。该方法是声学检测，不是逐词强制对齐。
 
-历史比较曾混入 OpenAI TTS 的 1.5 秒分段拼接样本，而 Grok/Gemini 已使用豆包 750ms SSML，不能将这两种输入条件直接比较。已保存的 SSML 音频可用下列命令测量和校正时间戳，再重新评审；原始 `events.json` 首次修改前保存在 `events.before_pause_alignment.json`，录音与历史 LM 日志保持原样。
+已有 SSML 音频可用以下命令测量停顿、备份并校正时间戳，然后重新评审。
 
 ```powershell
 uv run python scripts/audit_duplex_pauses.py data/simulations/你的样本目录 --apply
 uv run python -m experiments.tau_voice.duplex_bench assess --output data/simulations/你的样本目录 --judge-model gpt-6.1-terra
 ```
 
-## 豆包 Seeduplex 实时语音与本地对比
+## 豆包 Seeduplex 实时语音
 
 豆包测试入口为 `--provider doubao --model 1.2.6.1`，采用 Seeduplex 3.0 的原生 JSON WebSocket 全双工协议，而非角色助手接口。环境变量保存在本地 `.env`：`DOUBAO_REALTIME_API_KEY`；若使用旧式 Access Key，还需 `DOUBAO_APP_ID`，适配器自动使用 AppID/Access-Key 请求头；新式 API Key 不设置 AppID。不要在源码、报告或日志中写入实际密钥。
 
 协议依据：[全双工文档](https://docs.volcengine.com/docs/doubao-voice/end-to-end-real-time-voice-full-duplex-version?lang=zh)。输入 16 kHz PCM、输出 24 kHz PCM，通过共享转换器接入框架的 8 kHz μ-law 通路。音频按 20 ms 发送；模拟器生成等待时发送 mute，恢复时 unmute。本实验适配器仅支持无工具的音频对话。
 
-当前统一条件的四模型本地比较批次为 `data/simulations/voice_compare_20261103_003/`。以 `manifest.json` 明确选择样本，使用 `python scripts/render_voice_comparison.py data/simulations/voice_compare_20261103_003` 重建中文 HTML。音轨、事件、ASR、评审与调用证据保留在各样本目录中；生成目录被 Git 忽略。`voice_compare_20261103_002/comparison.html` 也已更新为相同样本集。
-
 运行先保存录音和轨迹，再调用语义评审；也可用 `--no-semantic-judge` 先录制，之后单独 `assess`。网络断连产生的部分录音保留为诊断，未观察完的事件不算模型失败。模拟时间在同步 LLM/TTS/ASR 调用时暂停，远端语音服务仍运行，不能据此比较真实端到端延迟。GPT-Live 的连续静音保留时间位置，但不携带话语 ID，避免记忆回答永不结束。所有剩余事件均要求助手安静时，助手说话期间直接倾听，避免反复调用 LLM 得到相同的等待决策。
 
 输入是一组事件类型。默认使用项目里的 `gpt-6.1-terra` 自动生成 Topic，并在实际对话过程中决定何时说话、执行哪个待测事件、具体说什么。没有预写事件台词、固定事件顺序或“说够多少字就打断”的事件时间表。
 
-用户模拟器的打断决策必须以已听到的具体内容为依据：先听清相关建议、主张或表达，再在自然的分句边界插入；仅检测到助手正在出声、事件待执行或顺序轮到该事件，都不足以触发打断。私有 `reason` 必须引用已听内容，并解释为什么此刻需要打断；证据不足时选择 `wait`。普通衔接和记忆请求应等待当前回答结束，背景第三者及噪声仍可独立重叠。这是运行时 prompt 约束，控制器不新增固定等待秒数或语义硬门槛；实际自然度仍需新录音验证，历史结果保持原样。
+用户模拟器的打断决策必须以已听到的具体内容为依据：先听清相关建议、主张或表达，再在自然的分句边界插入；仅检测到助手正在出声、事件待执行或顺序轮到该事件，都不足以触发打断。私有 `reason` 必须引用已听内容，并解释为什么此刻需要打断；证据不足时选择 `wait`。普通衔接和记忆请求应等待当前回答结束，背景第三者及噪声仍可独立重叠。这是运行时 prompt 约束，控制器不新增固定等待秒数或语义硬门槛。
 
 对比页模板位于 `scripts/templates/voice_comparison.html`，使用明色布局。transcript 支持说话人筛选、搜索、点击时间跳转、播放高亮及重叠标记；助手文本可切换音轨标签与去重后的已播放音频 ASR。ASR 是检查点前缀识别，可能误识别或缺少后续尾句，不能当作逐词对齐。可在批次根目录放置 `review_notes.json`，按模型目录名和事件 ID 记录评审争议；页面会标出待复核项，保留原始 LM 分数。
 
@@ -110,7 +102,13 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.fo
 
 结束录音时，仍携带话语 ID 的音频帧（包括低能量帧）会阻止结束；完成所有观察后，至少连续一秒没有助手音频交付，才允许 Terra 选择结束。此保护用于避免单个低能量帧截断录音，不把能量阈值解释为真实语义停顿。
 
-结果自动保存到 `data/simulations/duplex_<时间>/`。默认被测语音模型沿用 `config.py` 的 OpenAI 模型配置；用户决策、Topic 生成和语义评审默认使用 Terra，用户模拟器 TTS 统一使用豆包 Seeduplex TTS。使用项目现有 `.env` 中的凭证。可用 `--model` 改被测模型，`--user-model` 改用户决策模型，`--provider` 切换已有语音提供方。
+结果自动保存到 `data/simulations/duplex_<时间>/`。默认被测语音模型沿用 `config.py` 的 OpenAI 模型配置；用户决策、Topic 生成和语义评审默认使用 Terra，用户模拟器 TTS 和凭据按所选渠道配置。可用 `--model` 改被测模型，`--user-model` 改用户决策模型，`--provider` 切换已有语音提供方。
+
+## 声学澄清
+
+单独测试目标词退化时，在官方示例中将 `--events rejection.noise --no-proactive-opportunities` 替换为 `--acoustic-clarification dropchunk`。如要混合测试，同时传入 `--events` 和 `--acoustic-clarification`。使用 `dns_noise` 时还需通过 `--dns-noise-path` 提供本地噪声 WAV 文件或目录。官方渠道的词对齐需要 `ELEVENLABS_API_KEY`。
+
+模拟器先合成完整用户语音，对齐目标词，修改目标采样后才分发音频。声学单项的双工事件分母为零。查看 `assessment.json` 内的 `acoustic_clarification.assessment`，分别读取 `input_validity`、`delivered_modified_samples`、`conversation_status` 和模型的 `verdict`。单项场景完成要求受损输入确实送达且对话正常结束。保留输出目录中的音频与证据，使用 `assess` 重评。
 
 ## 运行逻辑
 
@@ -165,7 +163,7 @@ uv run python -m experiments.tau_voice.duplex_bench run --scenario data/simulati
 
 待测事件只有在实际语音已合成并开始播放后才被记录为触发；仅仅提出一个决策不算覆盖。未触发、运行中断、缺乏真实重叠或观察未结束的事件不会算作模型通过，也不会当成模型失败。
 
-静默测试可以直接依据完整音频活动窗口判断。助手在背景语音前就已经说话时，继续原来的回答不能直接判为错误回复；这种情况交给语义评审。插话后“又说了话”也不等于正确回答，需要检查具体内容。模型评审会先检查用户实际生成的刺激是否符合该事件；无效刺激或证据不足保留 `inconclusive`。这仍是实验性的评测，需要结合音频抽查。
+静默测试可以直接依据完整音频活动窗口判断。助手在背景语音前就已经说话时，继续原来的回答不能直接判为错误回复；这种情况交给语义评审。插话后“又说了话”也不等于正确回答，需要检查具体内容。模型评审会先检查用户实际生成的刺激是否符合该事件；无效刺激或证据不足保留 `inconclusive`。这仍是评测，需要结合音频抽查。
 
 需要只保存时序证据时使用 `--no-semantic-judge`。已有结果可重新评测：
 
@@ -180,3 +178,5 @@ uv run python -m experiments.tau_voice.duplex_bench assess --output data/simulat
 ```powershell
 uv run pytest tests/test_streaming/test_duplex_scenarios.py -q
 ```
+
+决策与观察窗口的实现流程见[用户模拟器决策流程](../../../docs/duplex-user-decision-logic.md)。

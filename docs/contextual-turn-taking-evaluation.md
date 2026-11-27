@@ -129,6 +129,7 @@ B prompt 的判断边界：
 .venv\Scripts\python.exe src\experiments\tau_voice\interruption_type_experiment.py run `
   --type-sequence follow_up,denial `
   --samples-per-type 1 `
+  --save-to contextual_discussion `
   --contextual-max-interruptions 2 `
   --topic-source discussion `
   --audio-native-model gpt-realtime
@@ -156,8 +157,8 @@ B prompt 的判断边界：
 
 ```powershell
 .venv\Scripts\python.exe src\experiments\tau_voice\contextual_turn_taking_judge.py `
-  --events-csv data\simulations\contextual_discussion_sample_20260819_001\events.csv `
-  --output data\simulations\contextual_discussion_sample_20260819_001\contextual_judge_dryrun_ab.json `
+  --events-csv data\simulations\contextual_discussion\events.csv `
+  --output data\simulations\contextual_discussion\contextual_judge_dryrun_ab.json `
   --interruption-type topic_switch `
   --max-events 2 `
   --dry-run
@@ -172,8 +173,8 @@ $env:HTTPS_PROXY = "http://127.0.0.1:7890"
 $env:ALL_PROXY = "http://127.0.0.1:7890"
 
 .venv\Scripts\python.exe src\experiments\tau_voice\contextual_turn_taking_judge.py `
-  --events-csv data\simulations\contextual_discussion_sample_20260819_001\events.csv `
-  --output data\simulations\contextual_discussion_sample_20260819_001\contextual_judge_ab.json `
+  --events-csv data\simulations\contextual_discussion\events.csv `
+  --output data\simulations\contextual_discussion\contextual_judge_ab.json `
   --interruption-type topic_switch `
   --max-events 2 `
   --review-model openai/gpt-4.1-mini

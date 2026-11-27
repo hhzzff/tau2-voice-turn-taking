@@ -2,14 +2,14 @@
 
 准备配置（不调用 API）：
 
-```powershell
-.venv\Scripts\python.exe -m experiments.tau_voice.third_party_interference --output data/simulations/third_party_prepared_20261028
+```bash
+uv run python -m experiments.tau_voice.third_party_interference --output data/simulations/third_party_prepared
 ```
 
 正式运行一条：
 
-```powershell
-.venv\Scripts\python.exe -m experiments.tau_voice.third_party_interference --scenario data/simulations/third_party_prepared_20261028/scenario.json --output data/simulations/third_party_prepared_20261028 --run
+```bash
+uv run python -m experiments.tau_voice.third_party_interference --scenario data/simulations/third_party_prepared/scenario.json --output data/simulations/third_party_prepared --run
 ```
 
 在仓库根目录 `.env` 设置 `OPENAI_API_KEY`。本场景的用户生成和语义判断默认用 `gpt-6.1-terra`（`reasoning_effort=none`，不传 temperature），TTS 用 `gpt-4o-mini-tts`，被测模型用 `gpt-realtime`。无需豆包、ElevenLabs 或 Deepgram。正式运行前可编辑 `scenario.json` 中的 topic、音色、两句背景话语、纠正话语和各时间门槛。主用户与第三者音色必须不同；自定义话题时也应同步修改纠正话语。
@@ -39,6 +39,6 @@
 
 离线验证：
 
-```powershell
-.venv\Scripts\python.exe -m pytest tests/test_streaming/test_third_party_simulator.py -q
+```bash
+uv run python -m pytest tests/test_streaming/test_third_party_simulator.py -q
 ```

@@ -18,6 +18,8 @@ The default provider is `openai`. Use `--audio-native-model` to override the def
 
 ## Connect an open model
 
+See the [100 ms scheduling decision](../../../docs/adr/0002-realtime-open-model-scheduling.md) for timing terminology and clock behavior.
+
 For the public MiniCPM-o 4.5 weights and CUDA setup, see the [MiniCPM adapter guide](../../../adapters/minicpm/README.md).
 
 An adapter can live in its own Python package. Register its factory in that
@@ -80,7 +82,7 @@ tau2 run --domain retail --audio-native --speech-complexity regular
 | `--max-steps-seconds` | `600` | Maximum conversation duration |
 | `--verbose-logs` | — | Save audio files, LLM logs, and tick data |
 
-See `tau2 run --help` or the [CLI Reference](../../docs/cli-reference.md) for the full list including turn-taking thresholds and debugging options.
+See `tau2 run --help` or the [CLI Reference](../../../docs/cli-reference.md) for the full list including turn-taking thresholds and debugging options.
 
 ## Programmatic Usage
 
@@ -102,7 +104,7 @@ config = VoiceRunConfig(
 results = run_domain(config)
 ```
 
-See [Running Simulations](../../docs/running_simulations.md) for more examples and instance-level control.
+See [Running Simulations](../../../docs/running_simulations.md) for more examples and instance-level control.
 
 ## Output Structure
 
@@ -157,7 +159,7 @@ TAU2_VOICE_ID_LISA_BRENNER=your_voice_id_here
 
 For a minimal setup, create just the two control personas and use `--speech-complexity control`.
 
-See the [Voice Persona Setup Guide](../../docs/voice-personas.md) for step-by-step instructions on creating matching voices with ElevenLabs Voice Design.
+See the [Voice Persona Setup Guide](../../../docs/voice-personas.md) for step-by-step instructions on creating matching voices with ElevenLabs Voice Design.
 
 ## Environment Variables
 
@@ -168,4 +170,4 @@ See the [Voice Persona Setup Guide](../../docs/voice-personas.md) for step-by-st
 | `XAI_API_KEY` | xAI Grok Voice provider |
 | `ELEVENLABS_API_KEY` | User simulator TTS (synthesis) |
 | `DEEPGRAM_API_KEY` | Transcription (Deepgram nova-2, nova-3) |
-| `TAU2_VOICE_ID_*` | Custom voice ID overrides (see [Voice Persona Setup](../../docs/voice-personas.md)) |
+| `TAU2_VOICE_ID_*` | Custom voice ID overrides (see [Voice Persona Setup](../../../docs/voice-personas.md)) |
