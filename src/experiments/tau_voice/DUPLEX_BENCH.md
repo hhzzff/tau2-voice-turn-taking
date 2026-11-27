@@ -8,7 +8,7 @@
 uv sync --extra voice
 uv run python -m experiments.tau_voice.duplex_bench run \
   --provider openai --model gpt-realtime-1.5 \
-  --user-model openai/gpt-4o-mini --judge-model openai/gpt-4o-mini \
+  --user-model openai/gpt-4.1 --judge-model openai/gpt-4o-mini \
   --tts-provider openai --language English \
   --events rejection.noise --no-proactive-opportunities
 ```
