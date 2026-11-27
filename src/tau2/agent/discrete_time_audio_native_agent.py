@@ -41,7 +41,7 @@ See docs/architecture/discrete_time_audio_native_agent.md for design details.
 import base64
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Literal, Optional, Tuple, Union
+from typing import TYPE_CHECKING, List, Optional, Tuple, Union
 
 from loguru import logger
 
@@ -63,6 +63,7 @@ from tau2.config import (
     DEFAULT_AUDIO_NATIVE_PROVIDER,
     DEFAULT_OPENAI_VAD_THRESHOLD,
     DEFAULT_SEND_AUDIO_INSTANT,
+    AudioNativeProvider,
 )
 from tau2.data_model.audio import TELEPHONY_AUDIO_FORMAT, AudioEncoding, AudioFormat
 from tau2.data_model.message import (
@@ -79,11 +80,6 @@ from tau2.environment.tool import Tool
 from tau2.utils.utils import get_now
 from tau2.voice.audio_native.adapter import DiscreteTimeAdapter, create_adapter
 from tau2.voice.audio_native.tick_result import TickResult
-
-# Provider type alias
-AudioNativeProvider = Literal[
-    "openai", "gemini", "xai", "nova", "qwen", "livekit", "doubao"
-]
 
 # VAD config union type (string annotations for lazy resolution)
 VADConfig = Union[
@@ -314,8 +310,8 @@ class DiscreteTimeAudioNativeAgent(FullDuplexAgent[DiscreteTimeAgentState]):
             )
 
             self.vad_config = LiveKitVADConfig()
-        elif provider == "doubao":
-            self.vad_config = None  # Seeduplex owns turn detection.
+        elif provider in {"doubao", "open_model"}:
+            self.vad_config = None  # The model owns turn detection.
         else:  # nova
             from tau2.voice.audio_native.nova.provider import NovaVADConfig
 

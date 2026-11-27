@@ -143,7 +143,7 @@ def _run(args):
     """Run the runtime user policy and preserve partial evidence on failure."""
     from dotenv import load_dotenv
 
-    from tau2.config import DEFAULT_AUDIO_NATIVE_MODELS
+    from tau2.config import resolve_audio_native_model
     from tau2.data_model.simulation import AudioNativeConfig
     from tau2.data_model.tasks import Task, UserScenario
     from tau2.orchestrator.full_duplex_orchestrator import FullDuplexOrchestrator
@@ -179,7 +179,8 @@ def _run(args):
     args.output.mkdir(parents=True, exist_ok=True)
     config = AudioNativeConfig(
         provider=args.provider,
-        model=args.model or DEFAULT_AUDIO_NATIVE_MODELS[args.provider],
+        model=resolve_audio_native_model(args.provider, args.model),
+        tick_duration_seconds=args.tick_duration,
         max_steps_seconds=args.max_seconds or (60 + 75 * len(scenario.event_ids)),
     )
     (args.output / "scenario.json").write_text(
@@ -344,7 +345,7 @@ def _assess(args):
 
 def build_parser():
     """Expose event selection, preparation, execution and offline assessment."""
-    from tau2.config import DEFAULT_DUPLEX_USER_MODEL
+    from tau2.config import DEFAULT_DUPLEX_USER_MODEL, DEFAULT_TICK_DURATION_SECONDS
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -413,7 +414,7 @@ def build_parser():
     )
     execution.add_argument(
         "--provider",
-        choices=["openai", "gemini", "nova", "xai", "qwen", "doubao"],
+        choices=["openai", "gemini", "nova", "xai", "qwen", "doubao", "open_model"],
         default="openai",
     )
     execution.add_argument(
@@ -422,6 +423,12 @@ def build_parser():
     execution.add_argument("--primary-voice", default="zh_female_vv_uranus_bigtts")
     execution.add_argument("--background-voice", default="zh_male_dayi_saturn_bigtts")
     execution.add_argument("--tts-model", default="seed-tts-2.0")
+    execution.add_argument(
+        "--tick-duration",
+        type=float,
+        default=DEFAULT_TICK_DURATION_SECONDS,
+        help="Simulation tick duration in seconds",
+    )
     execution.add_argument("--max-seconds", type=int)
     execution.add_argument(
         "--proactive-opportunities",

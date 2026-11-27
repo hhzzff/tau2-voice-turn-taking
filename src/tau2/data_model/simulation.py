@@ -48,6 +48,8 @@ from tau2.config import (
     DEFAULT_WAIT_TO_RESPOND_THRESHOLD_SELF_SECONDS,
     DEFAULT_YIELD_THRESHOLD_WHEN_INTERRUPTED_SECONDS,
     DEFAULT_YIELD_THRESHOLD_WHEN_INTERRUPTING_SECONDS,
+    AudioNativeProvider,
+    resolve_audio_native_model,
 )
 from tau2.data_model.audio_effects import EffectTimeline
 from tau2.data_model.message import Message, Tick
@@ -70,11 +72,9 @@ class AudioNativeConfig(BaseModel):
     """
 
     # Provider selection
-    provider: Literal[
-        "openai", "gemini", "xai", "nova", "qwen", "livekit", "doubao"
-    ] = Field(
+    provider: AudioNativeProvider = Field(
         default=DEFAULT_AUDIO_NATIVE_PROVIDER,
-        description="Audio native API provider: 'openai' (OpenAI Realtime), 'gemini' (Gemini Live), 'xai' (xAI Grok Voice Agent), 'nova' (Amazon Nova Sonic), 'qwen' (Alibaba Qwen Omni), or 'livekit' (LiveKit cascaded STT→LLM→TTS)",
+        description="Built-in voice provider or open_model for an installed adapter.",
     )
 
     # Cascaded config (for livekit provider)
@@ -167,6 +167,14 @@ class AudioNativeConfig(BaseModel):
         default=DEFAULT_SEND_AUDIO_INSTANT,
         description="If True, send all audio at once per tick. If False (default), stream audio in 20ms chunks at real-time rate.",
     )
+
+    @model_validator(mode="after")
+    def validate_open_model_selection(self):
+        """Installed adapters always need an explicit model name."""
+        if self.provider == "open_model":
+            name = self.model if "model" in self.model_fields_set else None
+            resolve_audio_native_model(self.provider, name)
+        return self
 
     # Derived properties (computed from seconds and tick_duration)
     @property

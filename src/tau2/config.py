@@ -1,3 +1,5 @@
+from typing import Literal
+
 # =============================================================================
 # SIMULATION DEFAULTS (overridable via CLI)
 # =============================================================================
@@ -215,6 +217,10 @@ DEFAULT_QWEN_OUTPUT_SAMPLE_RATE = 24000  # fixed, API-defined
 # =============================================================================
 # PROVIDER REGISTRY (derived from above)
 # =============================================================================
+AudioNativeProvider = Literal[
+    "openai", "gemini", "xai", "nova", "qwen", "livekit", "doubao", "open_model"
+]
+
 DEFAULT_AUDIO_NATIVE_MODELS = {
     "doubao": DEFAULT_DOUBAO_REALTIME_MODEL,
     "openai": DEFAULT_OPENAI_REALTIME_MODEL,
@@ -224,6 +230,16 @@ DEFAULT_AUDIO_NATIVE_MODELS = {
     "qwen": DEFAULT_QWEN_MODEL,
     "livekit": "dummy",
 }
+
+
+def resolve_audio_native_model(provider: str, model: str | None = None) -> str:
+    """Resolve a built-in default or the installed adapter selected by the caller."""
+    if model and model.strip():
+        return model
+    if provider == "open_model":
+        raise ValueError("Select an installed open-model adapter by name")
+    return DEFAULT_AUDIO_NATIVE_MODELS[provider]
+
 
 DEFAULT_AUDIO_NATIVE_REASONING_EFFORT: dict[str, str | None] = {
     "openai": None,

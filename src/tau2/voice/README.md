@@ -16,6 +16,37 @@ tau2 run --domain retail --audio-native --num-tasks 1 --verbose-logs
 
 The default provider is `openai`. Use `--audio-native-model` to override the default model for a provider.
 
+## Connect an open model
+
+An adapter can live in its own Python package. Register its factory in that
+package's `pyproject.toml`. For example, a locally maintained SALMONN adapter
+could use this entry point:
+
+```toml
+[project.entry-points."tau2.open_models"]
+salmonn = "my_salmonn.adapter:SalmonnAdapter"
+```
+
+Install the adapter package in the same environment as τ-bench. Its factory
+accepts the keyword arguments `tick_duration_ms` and `audio_format` and returns
+a fresh [`DiscreteTimeAdapter`](audio_native/adapter.py) for each conversation.
+Use `connect` to open the model session, `run_tick` to accept the current user
+audio and return a [`TickResult`](audio_native/tick_result.py), and `disconnect`
+to release the session. The adapter owns native block sizes, inference scheduling,
+model-specific controls and checkpoint selection. When native inference takes
+longer than a tick, buffer incoming audio and return the output available at
+that tick's playback deadline. Keep model imports lazy so selecting another
+adapter does not initialize the runtime.
+
+Select the installed name in either entry point:
+
+```bash
+TAU2_DISABLE_DOMAIN_TOOLS=1 tau2 run --domain mock --audio-native --audio-native-provider open_model --audio-native-model salmonn --tick-duration 0.1
+python -m experiments.tau_voice.duplex_bench run --provider open_model --model salmonn --tick-duration 0.1 --events proactive.completion
+```
+
+For a working CPU example, see the [loopback adapter and its round-trip test](../../../tests/test_streaming/test_open_model_extension.py).
+
 ## Speech Complexity
 
 The `--speech-complexity` flag controls the realism of the user simulator's speech environment:

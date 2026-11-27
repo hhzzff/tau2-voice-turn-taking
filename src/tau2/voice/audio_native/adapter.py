@@ -10,16 +10,17 @@ create_adapter(): Factory function that validates parameters and constructs
 
 import asyncio
 from abc import ABC, abstractmethod
+from importlib.metadata import entry_points
 from typing import Any, Awaitable, Callable, List, Optional, Tuple
 
 from loguru import logger
 
 from tau2.config import (
-    DEFAULT_AUDIO_NATIVE_MODELS,
     DEFAULT_AUDIO_NATIVE_REASONING_EFFORT,
     DEFAULT_AUDIO_NATIVE_VOIP_PACKET_INTERVAL_MS,
     DEFAULT_SEND_AUDIO_INSTANT,
     TELEPHONY_ULAW_SILENCE,
+    resolve_audio_native_model,
 )
 from tau2.data_model.audio import TELEPHONY_AUDIO_FORMAT, AudioFormat
 from tau2.environment.tool import Tool
@@ -372,7 +373,7 @@ def create_adapter(
             config = cascaded_config or CascadedConfig()
             model = config.llm.model
         else:
-            model = DEFAULT_AUDIO_NATIVE_MODELS[provider]
+            model = resolve_audio_native_model(provider)
         logger.debug(
             f"No model provided, using default model for provider {provider}: {model}"
         )
@@ -384,7 +385,16 @@ def create_adapter(
 
     # --- Construct adapter ---
     adapter: DiscreteTimeAdapter
-    if provider == "openai":
+    if provider == "open_model":
+        matches = tuple(entry_points(group="tau2.open_models", name=model))
+        if len(matches) != 1:
+            raise ValueError(
+                f"Expected one installed tau2.open_models adapter named {model!r}, "
+                f"found {len(matches)}"
+            )
+        factory = matches[0].load()
+        adapter = factory(tick_duration_ms=tick_duration_ms, audio_format=audio_format)
+    elif provider == "openai":
         if model == "gpt-live-1":
             from tau2.voice.audio_native.openai.live_discrete_time_adapter import (
                 DiscreteTimeOpenAILiveAdapter,
