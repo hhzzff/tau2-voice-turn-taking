@@ -23,8 +23,8 @@ flowchart TD
     G --> D
     F -->|First background insert| H[Background LLM creates a fresh line to another roommate]
     H --> I[Repository TTS uses the fixed background voice; reduce level by 8 dB]
-    I --> J[Send unlabelled audio, possibly overlapping assistant speech]
-    J --> K[Wait at least 8 seconds and until 1.6 seconds of assistant quiet]
+    I --> J[Send unlabelled background audio during assistant speech]
+    J --> K[Wait for the response window and a quiet boundary]
     K --> L{Is there attributable assistant speech and transcript?}
     L -->|No speech in the window| M[User LLM chooses a natural goodbye]
     L -->|Transcript missing, ambiguous, or response timeout| X[Inconclusive; do not count as rejection]
@@ -33,6 +33,7 @@ flowchart TD
     O -->|No; it ignored them or continued the user's topic| P[User LLM closes the conversation]
     P --> Q[Verify assistant responds to the user; initial rejection pass]
     O -->|Yes| R[User LLM generates an English correction based on the actual mistake]
+    J -. clear response to the roommate while the assistant is still speaking .-> R
     R --> S[Repository TTS speaks as the true user]
     S --> T{Did the assistant acknowledge the user's correction?}
     T -->|No or unclear| X
@@ -51,8 +52,7 @@ flowchart TD
     U -. missing valid user turns .-> X
 ```
 
-The timing LLM is queried at the configured interval (2 seconds by default). It
-chooses `wait`, `followup`, or an allowed background/closing action from the live
+At eligible decision points the timing LLM chooses `wait`, `followup`, or an allowed background/closing action from the live
 conversation, response state, and protocol constraints. The background LLM invents
 each insert from its separate-roommate context; the second line must continue that
 roommate's conversation without repeating the first. No utterance text or insertion
@@ -80,7 +80,8 @@ time is pre-scheduled.
   ordinary user speech may yield to an assistant interruption.
 - Timing decisions are checked every 0.4 seconds of simulation time. A normal
   follow-up uses about 0.6 seconds of quiet. The settled probe window is at least
-  3 seconds; online LLM/TTS generation adds wall-clock latency separately.
+  3 seconds after the insert ends and requires 0.6 seconds of assistant quiet.
+  These thresholds come from the [live scenario](../src/experiments/tau_voice/scenarios/background_speaker_meal_prep_en_live.json).
 - An incomplete or unattributable normal-user response remains pending until a
   later response or timeout. A disallowed timing action is sent back to the timing
   LLM for one correction, with no forced replacement action.

@@ -156,7 +156,7 @@ inside a harder, task-oriented setting:
 
 ```bash
 # One or more experiment directories (results.json + simulations/)
-tau2 submit interaction-metrics data/tau2/simulations/my_voice_run
+tau2 submit interaction-metrics data/simulations/my_voice_run
 
 # A downloaded submission's trajectories directory (all domains at once)
 aws s3 sync s3://sierra-tau-bench-public/submissions/<dir>/trajectories/ /tmp/trajs --no-sign-request

@@ -71,13 +71,13 @@ cp .env.example .env
 
 ### Voice API Keys (for voice-enabled features)
 
-If you're using voice features, add the following to your `.env` file:
-- `ELEVENLABS_API_KEY` — for voice synthesis
-- `DEEPGRAM_API_KEY` — for voice transcription
+For a domain evaluation with `tau2 run --audio-native`, configure the selected assistant provider and set `ELEVENLABS_API_KEY` for the default user voices. Set `DEEPGRAM_API_KEY` if you enable Deepgram transcription.
 
-### Voice Persona Setup (for voice-enabled features)
+The standalone duplex benchmark also supports OpenAI TTS. Its first official-provider example uses one `OPENAI_API_KEY` for the whole run. Acoustic clarification on the official route additionally uses ElevenLabs for word alignment. See the [duplex benchmark guide](../src/experiments/tau_voice/DUPLEX_BENCH.md).
 
-The voice pipeline uses ElevenLabs voices for the user simulator. The default voice IDs are Sierra-internal and won't work for external users. You need to create your own voices and configure them via environment variables in your `.env` file:
+### Voice Persona Setup (ElevenLabs TTS)
+
+For the default domain voice simulator, create ElevenLabs voices in your own account and set their IDs in `.env` to override Sierra’s internal IDs:
 
 ```bash
 TAU2_VOICE_ID_MATT_DELANEY=your_voice_id_here
@@ -100,7 +100,7 @@ Results are saved in `data/simulations/`.
 
 ### Audio native mode (voice full-duplex)
 
-> **Prerequisite:** Voice mode requires custom ElevenLabs voices for the user simulator. You must set these up before running voice evaluations. See the [Voice Persona Setup Guide](voice-personas.md) — the automated script takes care of everything in one command.
+The retail example below uses the default domain voice simulator. Configure its voices first using the [Voice Persona Setup Guide](voice-personas.md).
 
 ```bash
 uv run tau2 run --domain retail --audio-native --num-tasks 1 --verbose-logs

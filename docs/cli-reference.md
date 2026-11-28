@@ -66,10 +66,10 @@ tau2 run \
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--audio-native` | `false` | Enable audio native mode |
-| `--audio-native-provider` | `openai` | Provider: `openai`, `gemini`, `xai` |
+| `--audio-native-provider` | `openai` | `openai`, `gemini`, `xai`, `livekit`, or `open_model` for an installed adapter |
 | `--audio-native-model` | *(per-provider)* | Model to use (defaults to provider-specific model if not set) |
 | `--tick-duration` | `0.2` | Tick duration in seconds (simulation timestep) |
-| `--max-steps-seconds` | `600` | Maximum conversation duration in seconds |
+| `--max-steps-seconds` | `1200` | Maximum conversation duration in seconds |
 | `--speech-complexity` | `regular` | Speech complexity: `control`, `regular`, or ablation variants (`control_audio`, `control_accents`, `control_behavior`, `control_audio_accents`, `control_audio_behavior`, `control_accents_behavior`) |
 | `--pcm-sample-rate` | `16000` | User simulator PCM synthesis rate |
 | `--telephony-rate` | `8000` | API/agent telephony rate |
