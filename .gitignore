@@ -199,6 +199,7 @@ data-*-of-*.arrow
 src/experiments/model_training/data/full-v1/*/cache-*.arrow
 src/experiments/model_training/data/full-v1/*/data-*.arrow
 data/.embeddings_cache/
+/data/tau2/domains/telecom/tasks_full.json
 
 # Large JSONL training files
 src/experiments/model_training/data/train_full-v1.jsonl

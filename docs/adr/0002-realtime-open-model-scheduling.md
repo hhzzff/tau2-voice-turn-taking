@@ -1,6 +1,6 @@
 # Use 100 ms asynchronous scheduling for open models
 
-**Status:** Accepted. Supersedes [ADR 0001](0001-frozen-simulation-time-for-open-model-mvp.md).
+**Status:** Accepted.
 
 MiniCPM and the internal SALMONN adapter use 100 ms simulation ticks. The
 session worker consumes the model’s native audio blocks asynchronously and
