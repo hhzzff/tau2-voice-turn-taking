@@ -545,6 +545,39 @@ def _report(event_id, observations):
     }
 
 
+@pytest.mark.parametrize(
+    ("speaking_at", "expected"),
+    [
+        (57.1, "invalid_trigger"),
+        (57.3 - 0.1, "observed"),
+        (58.2 - 0.1, "invalid_trigger"),
+    ],
+)
+def test_interrupt_requires_overlap_in_half_open_playback_window(speaking_at, expected):
+    report = _report(
+        "rejection.backchannel",
+        [
+            {"seconds": speaking_at, "speaking": True, "user_speaking": True},
+            {"seconds": 58.2, "speaking": False, "user_speaking": False},
+        ],
+    )
+    report["events"][0].update(start_seconds=57.2, end_seconds=58.1)
+    result = assess_report(scenario(["rejection.backchannel"]), report, 0.1)
+    assert result["events"][0]["status"] == expected
+
+
+def test_assistant_finishing_during_tts_leading_silence_is_not_an_interruption():
+    report = _report(
+        "interruption.follow_up",
+        [
+            {"seconds": 1.0, "speaking": True, "user_speaking": False},
+            {"seconds": 1.1, "speaking": False, "user_speaking": True},
+        ],
+    )
+    result = assess_report(scenario(["interruption.follow_up"]), report, 0.1)
+    assert result["events"][0]["status"] == "invalid_trigger"
+
+
 def test_response_activity_does_not_count_as_semantic_success():
     observations = [
         {"seconds": 1.0, "speaking": True, "text": "ongoing answer"},
@@ -1386,3 +1419,50 @@ def test_completion_uses_recorded_speech_and_a_delivered_pause(
     ]
     assert heard["prefix"][0]["transcript"] == "So we meet at the"
     assert heard["response"][0]["transcript"] == "library"
+
+
+def test_cut_off_prerequisite_does_not_unlock_a_contextual_event(
+    monkeypatch, tmp_path, fake_tts
+):
+    def decide(**kwargs):
+        payload = json.loads(kwargs["messages"][0].content.splitlines()[-1])
+        action = "prepare_event" if payload["elapsed_seconds"] == 0 else "trigger_event"
+        decision = DuplexDecision(
+            action=action,
+            event_id="rejection.contextual",
+            text="My friend is about to join. Please ignore her questions."
+            if action == "prepare_event"
+            else "Can you help me?",
+            reason="Fixed interruption during the prerequisite.",
+        )
+        return AssistantMessage(role="assistant", content=decision.model_dump_json())
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", decide)
+    plan = DuplexScenario(
+        selected_events=["rejection.contextual", "proactive.clarification"],
+        acoustic_clarification={"mode": "dropchunk"},
+        assistant_observation="proportional",
+    )
+    user = build_dynamic_user(
+        plan,
+        tmp_path,
+        AudioNativeConfig(tick_duration_seconds=0.1),
+        "nova",
+        "onyx",
+        "offline",
+        tts_provider="volcengine",
+    )
+    state = user.get_init_state()
+    for tick in range(40):
+        _, state = user.get_next_chunk(
+            state,
+            AssistantMessage(
+                role="assistant",
+                content="",
+                contains_speech=3 <= tick < 12,
+            ),
+        )
+    report = user.save_report()
+    first = report["acoustic_clarification"]["user_utterances"][0]
+    assert 0 < first["delivered_samples"] < first["sample_count"]
+    assert report["observed_event_order"] == []

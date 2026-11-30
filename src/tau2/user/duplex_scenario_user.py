@@ -204,6 +204,15 @@ class DuplexController:
             self.event_order[completed] if completed < len(self.event_order) else None
         )
 
+    @property
+    def observing_acoustic_clarification(self) -> bool:
+        """Keep dialogue open for the user's answer to a clarification question."""
+        return (
+            self.active is not None
+            and self.active["event_id"] == "proactive.clarification"
+            and self.scenario.acoustic_clarification is not None
+        )
+
     def allowed(
         self,
         decision: DuplexDecision,
@@ -215,9 +224,7 @@ class DuplexController:
             self.active
             and decision.action != "wait"
             and not (
-                self.scenario.acoustic_clarification is not None
-                and decision.action == "speak"
-                and self.active["event_id"] != "turn_taking.handoff"
+                self.observing_acoustic_clarification and decision.action == "speak"
             )
         ):
             reason = "The current event is still being observed; wait before any new user action."
@@ -330,6 +337,28 @@ class DuplexController:
                 }
             self.records.append(self.active)
         return speaker
+
+    def truncate_user_turn(self, now):
+        """Close the played prefix and withdraw any unfinished prerequisite."""
+        turn = next(
+            (entry for entry in reversed(self.history) if entry["role"] == "user"), None
+        )
+        if turn is None:
+            return
+        turn["truncated"] = True
+        if turn["action"] == "prepare_event":
+            event = turn["event_id"]
+            if not any(
+                entry.get("action") == "prepare_event"
+                and entry["event_id"] == event
+                and not entry.get("truncated")
+                for entry in self.history
+            ):
+                self.prepared.discard(event)
+        elif self.active and turn["action"] == "trigger_event":
+            self.active["user_stopped_for_agent"] = True
+            self.active["natural_end_seconds"] = self.active["end_seconds"]
+            self.active["end_seconds"] = now
 
     def observe(
         self, now, speaking, text, item_bearing_audio=False, user_speaking=None
@@ -585,6 +614,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             else None
         )
         self.assistant_speaking = is_audible_chunk(incoming)
+        # The shared yield policy reads speech flags from buffered chunks.
+        if incoming is not None and incoming.contains_speech != self.assistant_speaking:
+            state.input_turn_taking_buffer[-1] = incoming.model_copy(
+                update={"contains_speech": self.assistant_speaking}
+            )
         if self.scenario.acoustic_clarification is not None and incoming is not None:
             observation = {
                 "start_seconds": max(0, now - self.tick_duration_seconds),
@@ -637,13 +671,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             and self.assistant_speaking
             and state.output_streaming_queue
         ):
-            state.output_streaming_queue.clear()
-            c.active["user_stopped_for_agent"] = True
-            c.active["end_seconds"] = now
-            for entry in reversed(c.history):
-                if entry["role"] == "user":
-                    entry["truncated"] = True
-                    break
+            return TurnTakingAction(action="stop_talking")
         if state.output_streaming_queue:
             protected_stimulus = c.active and (
                 self.scenario.has_mixed_clarification
@@ -661,10 +689,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     return action
             return TurnTakingAction(action="keep_talking")
         c.advance_observation(now, False)
-        protected = c.active and (
-            self.scenario.acoustic_clarification is None
-            or c.active["event_id"] == "turn_taking.handoff"
-        )
+        protected = c.active and not c.observing_acoustic_clarification
         if protected or now < self.next_check:
             return TurnTakingAction(action="wait")
         if (
@@ -985,6 +1010,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
     def _perform_turn_taking_action(self, state, action):
         now = state.elapsed_samples / PCM_SAMPLE_RATE
         chunk, state = super()._perform_turn_taking_action(state, action)
+        if action.action == "stop_talking":
+            self.controller.truncate_user_turn(now)
         record = self.acoustic_current
         if record is not None:
             if action.action == "stop_talking":
@@ -995,16 +1022,6 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 ]
                 if record["status"] != "failed":
                     record["status"] = "incomplete"
-                for entry in reversed(self.controller.history):
-                    if entry["role"] == "user":
-                        entry["truncated"] = True
-                        break
-                if self.controller.active is not None:
-                    self.controller.active["user_stopped_for_agent"] = True
-                    self.controller.active["natural_end_seconds"] = (
-                        self.controller.active["end_seconds"]
-                    )
-                    self.controller.active["end_seconds"] = now
                 self.acoustic_current = None
             elif action.action in {"generate_message", "keep_talking"}:
                 start = record["delivered_samples"]
@@ -1088,6 +1105,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             self.perception.save(self.output_dir)
         report = self.controller.report()
         if self.scenario.acoustic_clarification is not None:
+            (self.output_dir / "acoustic_audio").mkdir(exist_ok=True)
             for utterance in self.acoustic_user_utterances:
                 audio = b"".join(self.acoustic_delivery_audio[utterance["id"]])
                 utterance["delivered_sha256"] = hashlib.sha256(audio).hexdigest()

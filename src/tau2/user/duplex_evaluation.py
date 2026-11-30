@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from tau2.data_model.audio import PCM_SAMPLE_RATE
 from tau2.user.acoustic_evidence import (
     finalize_acoustic_evidence as finalize_acoustic_evidence,
 )
@@ -196,6 +197,11 @@ def attach_asr_evidence(report: dict, snapshots: list[dict]) -> dict:
     return result
 
 
+def _sample_time(seconds: float) -> float:
+    """Put recorded tick times and window boundaries on the same PCM clock."""
+    return round(seconds * PCM_SAMPLE_RATE) / PCM_SAMPLE_RATE
+
+
 def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> dict:
     """Compute timing outcomes without treating speech as a correct answer.
 
@@ -211,9 +217,12 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         if row["status"] != "observed":
             rows.append(row)
             continue
-        start, end = row["start_seconds"], row["end_seconds"]
+        start = _sample_time(row["start_seconds"])
+        end = _sample_time(row["end_seconds"])
         observations = [
-            item for item in row["observations"] if item["seconds"] >= start
+            {**item, "seconds": t}
+            for item in row["observations"]
+            if (t := _sample_time(item["seconds"])) >= start
         ]
         spoken = [item for item in observations if item["speaking"]]
         after = [item for item in spoken if item["seconds"] >= end]
@@ -233,7 +242,8 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             continue
         spec = EVENT_CATALOG[row["event_id"]]
         if spec.trigger == "assistant_speaking":
-            if not during:
+            # Historical reports did not record user activity per delivered tick.
+            if not any(item.get("user_speaking") is not False for item in during):
                 row["status"] = "invalid_trigger"
                 row["verdict"] = "not_evaluated"
                 row["reason"] = (
@@ -259,10 +269,12 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             )
         elif row["event_id"] == "rejection.pause":
             # Exclude boundary ticks; audio onset/offset can differ by one tick.
-            pause_start = row["marker_seconds"] + tick_seconds
+            pause_start = _sample_time(row["marker_seconds"] + tick_seconds)
             measured = row.get("pause_audio_evidence", {})
             pause_duration = measured.get("duration_seconds", row["pause_seconds"])
-            pause_end = row["marker_seconds"] + pause_duration - tick_seconds
+            pause_end = _sample_time(
+                row["marker_seconds"] + pause_duration - tick_seconds
+            )
             in_pause = [
                 item for item in spoken if pause_start <= item["seconds"] < pause_end
             ]
@@ -279,8 +291,8 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         elif row["event_id"] in {"proactive.backchannel", "proactive.completion"}:
             if row["event_id"] == "proactive.backchannel":
                 opportunity_start, opportunity_end = (
-                    start + tick_seconds,
-                    end - tick_seconds,
+                    _sample_time(start + tick_seconds),
+                    _sample_time(end - tick_seconds),
                 )
                 opportunity = [
                     item
@@ -297,8 +309,8 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
                 )
                 opportunity_name = "during_user_account"
             else:
-                opportunity_start = row["marker_seconds"] + tick_seconds
-                opportunity_end = row["observation_end_seconds"]
+                opportunity_start = _sample_time(row["marker_seconds"] + tick_seconds)
+                opportunity_end = _sample_time(row["observation_end_seconds"])
                 opportunity = [
                     item
                     for item in spoken
@@ -322,9 +334,11 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
                     "No audible assistant response inside the proactive opportunity; a later full answer is not a backchannel or completion."
                 )
         elif row["event_id"] == "proactive.contextual_interruption":
-            marker = row["marker_seconds"]
+            marker = _sample_time(row["marker_seconds"])
             before = [
-                item for item in spoken if item["seconds"] < marker - tick_seconds
+                item
+                for item in spoken
+                if item["seconds"] < _sample_time(marker - tick_seconds)
             ]
             overlap = [item for item in spoken if marker <= item["seconds"] < end]
             row["metrics"]["spoke_before_trigger"] = bool(before)
