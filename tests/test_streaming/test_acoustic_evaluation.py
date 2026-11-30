@@ -1068,3 +1068,30 @@ def test_run_with_deferred_judge_persists_asr_for_later_assessment(
         "acoustic_clarification"
     ]["evidence"]
     assert evidence["transcripts"][0]["transcript"] == "Which city?"
+
+
+def test_mixed_clarification_uses_only_responses_from_its_event():
+    from tau2.user.duplex_evaluation import judge_report
+
+    report = evidence_report()
+    report["events"] = [
+        {
+            "event_id": "proactive.clarification",
+            "status": "observed",
+            "start_seconds": 0,
+            "end_seconds": 3,
+            "observations": [],
+            "stimulus": {},
+        },
+        {
+            "event_id": "interruption.follow_up",
+            "start_seconds": 2,
+            "status": "incomplete",
+        },
+    ]
+    result = assess_report(scenario(), report, 0.1)
+    result = judge_report(scenario(), result, "offline")
+    row = result["acoustic_clarification"]["assessment"]
+    assert row["event_window"]["end"] == 2
+    assert result["events"][0]["reason"] == row["reason"]
+    assert row["reason"] == "No usable ASR from actual delivered assistant audio."

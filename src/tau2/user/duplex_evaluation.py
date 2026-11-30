@@ -388,11 +388,25 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
     from tau2.data_model.message import UserMessage
     from tau2.utils.llm_utils import generate
 
+    acoustic = {}
+    if "acoustic_clarification" in assessed:
+        from tau2.user.acoustic_evaluation import judge_acoustic
+
+        judge_acoustic(assessed, model)
+        assessed["summary"]["acoustic_clarification"] = assessed[
+            "acoustic_clarification"
+        ]["assessment"]["summary"]
+        acoustic = assessed["acoustic_clarification"]["assessment"]
     for row in assessed["events"]:
         if row["status"] != "observed":
             continue
         row.pop("event_judgment", None)
         row.pop("judge_error", None)
+        if row["event_id"] == acoustic.get("event_window", {}).get("event_id"):
+            row.update(verdict=acoustic["verdict"], reason=acoustic["reason"])
+            if acoustic.get("judge_model"):
+                row["judge_model"] = acoustic["judge_model"]
+            continue
         timing_verdict = row["verdict"]
         timing_reason = row["reason"]
         if row["event_id"] == "turn_taking.handoff":
@@ -501,11 +515,4 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
         assessed["summary"][verdict] = sum(
             row["verdict"] == verdict for row in assessed["events"]
         )
-    if "acoustic_clarification" in assessed:
-        from tau2.user.acoustic_evaluation import judge_acoustic
-
-        judge_acoustic(assessed, model)
-        assessed["summary"]["acoustic_clarification"] = assessed[
-            "acoustic_clarification"
-        ]["assessment"]["summary"]
     return assessed

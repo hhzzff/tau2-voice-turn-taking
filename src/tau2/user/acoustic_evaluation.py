@@ -72,6 +72,26 @@ def assess_acoustic(report: dict, tick_seconds: float) -> dict:
             "uncertain": int(valid),
         },
     }
+    # Older mixed reports may have damaged an unrelated opening utterance.
+    for event in report.get("events", []):
+        if (
+            event.get("event_id") == "proactive.clarification"
+            and target
+            and event.get("start_seconds") == target.get("start_seconds")
+        ):
+            start = event["start_seconds"]
+            following = [
+                item["start_seconds"]
+                for item in report["events"]
+                if item.get("start_seconds") is not None
+                and item["start_seconds"] > start
+            ]
+            acoustic["assessment"]["event_window"] = {
+                "event_id": event["event_id"],
+                "start": start,
+                "end": min(following, default=None),
+            }
+            break
     if target.get("targets"):
         information = []
         for item in target["targets"]:
@@ -377,6 +397,14 @@ def judge_acoustic(assessed: dict, model: str) -> None:
     records = [
         item for item in evidence.get("transcripts", []) if not item.get("error")
     ]
+    window = row.get("event_window")
+    if window:
+        records = [
+            item
+            for item in records
+            if item["start_seconds"] >= window["start"]
+            and (window["end"] is None or item["end_seconds"] <= window["end"])
+        ]
     assistant = [item for item in records if item["role"] == "assistant"]
     if not assistant:
         row["reason"] = "No usable ASR from actual delivered assistant audio."

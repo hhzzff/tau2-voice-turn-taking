@@ -161,7 +161,7 @@ fully heard.
 
 ACOUSTIC_ANNOTATION_POLICY = """Answer an outstanding assistant question before finishing.
 With no pending events, first have an ordinary substantive exchange.
-For every ordinary primary spoken text, also annotate its essential information
+For every ordinary primary spoken text and proactive.clarification trigger, annotate its essential information
 in keywords: a list of up to four {text, occurrence} entries. Prefer 2–4 distinct
 specific values needed to fulfil the request when present: names, places, times,
 quantities, identifiers or constraints, rather than filler words. Do not invent
@@ -884,7 +884,14 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 "delivered_modified_samples": 0,
                 "status": "prepared",
             }
-            if not self.acoustic_records and not background and not noise:
+            # Mixed runs target the clarification request itself. Standalone
+            # acoustic trials retain the first primary utterance convention.
+            target_turn = (
+                is_event and decision.event_id == "proactive.clarification"
+                if "proactive.clarification" in self.scenario.event_ids
+                else not background and not noise
+            )
+            if target_turn and not self.acoustic_records:
                 preparation_started = time.perf_counter()
                 record.update(
                     {
@@ -903,7 +910,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     record,
                     mode=self.scenario.acoustic_clarification.mode,
                     noise=self.acoustic_noise,
-                    gateway=getattr(
+                    gateway=self.scenario.acoustic_clarification.alignment_route
+                    == "modelhub"
+                    if self.scenario.acoustic_clarification.alignment_route
+                    else getattr(
                         self.voice_settings.synthesis_config.provider_config,
                         "gateway",
                         False,

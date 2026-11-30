@@ -22,9 +22,11 @@ from tau2.data_model.simulation import AudioNativeConfig
 from tau2.user.duplex_events import DuplexScenario
 
 
-@pytest.mark.parametrize("gateway", [False, True])
+@pytest.mark.parametrize(
+    "gateway, mixed", [(False, False), (True, False), (False, True)]
+)
 def test_complete_tts_dropchunk_crosses_ticks_without_leaking_annotation(
-    monkeypatch, tmp_path, gateway
+    monkeypatch, tmp_path, gateway, mixed
 ):
     script = "先到南门，再到南门。"
     payloads, alignment_calls = [], []
@@ -42,6 +44,16 @@ def test_complete_tts_dropchunk_crosses_ticks_without_leaking_annotation(
             if len(payloads) == 1
             else {"action": "wait", "reason": "等待实际回答。"}
         )
+        if mixed and len(payloads) == 1:
+            decision = {"action": "speak", "text": "你好。", "reason": "问候。"}
+        elif mixed and len(payloads) == 2:
+            decision = {
+                "action": "trigger_event",
+                "event_id": "proactive.clarification",
+                "text": script,
+                "keywords": [{"text": "南门", "occurrence": 1}],
+                "reason": "说明集合路线。",
+            }
         return AssistantMessage(role="assistant", content=json.dumps(decision))
 
     def align(url, **kwargs):
@@ -72,8 +84,11 @@ def test_complete_tts_dropchunk_crosses_ticks_without_leaking_annotation(
         ),
     )
     config = DuplexScenario(
-        selected_events=[],
-        acoustic_clarification={"mode": "dropchunk"},
+        selected_events=["proactive.clarification"] if mixed else [],
+        acoustic_clarification={
+            "mode": "dropchunk",
+            "alignment_route": "modelhub" if mixed else None,
+        },
         assistant_observation="proportional",
         topic="集合安排",
         user_context="先南门后南门",
@@ -87,6 +102,15 @@ def test_complete_tts_dropchunk_crosses_ticks_without_leaking_annotation(
             state, AssistantMessage(role="assistant", content="", contains_speech=False)
         )
         chunks.append(chunk)
+    if mixed:
+        assert not alignment_calls
+        chunks.clear()
+        for _ in range(round(1 / user.tick_duration_seconds)):
+            chunk, state = user.get_next_chunk(
+                state,
+                AssistantMessage(role="assistant", content="", contains_speech=False),
+            )
+            chunks.append(chunk)
     delivered = np.frombuffer(
         b"".join(c.get_audio_bytes() for c in chunks), dtype="<i2"
     )
@@ -115,7 +139,7 @@ def test_complete_tts_dropchunk_crosses_ticks_without_leaking_annotation(
     assert record["delivered_target_samples"] == int(0.2 * PCM_SAMPLE_RATE)
     assert len(alignment_calls) == 1
     url, request = alignment_calls[0]
-    if gateway:
+    if gateway or mixed:
         assert (
             url
             == "https://aidp.bytedance.net/api/modelhub/online/multimodal/crawl/11labs/v1/forced-alignment"

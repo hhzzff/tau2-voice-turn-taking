@@ -31,6 +31,7 @@ class AcousticClarificationConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     mode: Literal["dropchunk", "dns_noise"] = "dropchunk"
+    alignment_route: Literal["official", "modelhub"] | None = None
     noise_path: str | None = None
 
 

@@ -55,7 +55,9 @@ def _load_scenario(path):
 def _acoustic_config(args, current=None):
     """Apply the same acoustic options and validation for prepare and run."""
     if args.acoustic_clarification:
-        current = AcousticClarificationConfig(mode=args.acoustic_clarification)
+        current = (current or AcousticClarificationConfig()).model_copy(
+            update={"mode": args.acoustic_clarification}
+        )
     if args.dns_noise_path:
         if current is None:
             raise ValueError("--dns-noise-path requires an acoustic task")

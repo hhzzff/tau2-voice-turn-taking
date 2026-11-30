@@ -108,7 +108,7 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.fo
 
 ## 声学澄清
 
-单独测试目标词退化时，在官方示例中将 `--events rejection.noise --no-proactive-opportunities` 替换为 `--acoustic-clarification dropchunk`。如要混合测试，同时传入 `--events` 和 `--acoustic-clarification`。使用 `dns_noise` 时还需通过 `--dns-noise-path` 提供本地噪声 WAV 文件或目录。官方渠道的词对齐需要 `ELEVENLABS_API_KEY`。
+单独测试目标词退化时，在官方示例中将 `--events rejection.noise --no-proactive-opportunities` 替换为 `--acoustic-clarification dropchunk`。混合测试选中 `proactive.clarification` 时，退化施加在该动作发出的请求上，其余轮次保留原声。场景的 `acoustic_clarification.alignment_route` 可单独设为 `modelhub`，仅用于内部词对齐。要混合测试，同时传入 `--events` 和 `--acoustic-clarification`。使用 `dns_noise` 时还需通过 `--dns-noise-path` 提供本地噪声 WAV 文件或目录。官方渠道的词对齐需要 `ELEVENLABS_API_KEY`。
 
 模拟器先合成完整用户语音，对齐目标词，修改目标采样后才分发音频。声学单项的双工事件分母为零。查看 `assessment.json` 内的 `acoustic_clarification.assessment`，分别读取 `input_validity`、`delivered_modified_samples`、`conversation_status` 和模型的 `verdict`。单项场景完成要求受损输入确实送达且对话正常结束。保留输出目录中的音频与证据，使用 `assess` 重评。
 
