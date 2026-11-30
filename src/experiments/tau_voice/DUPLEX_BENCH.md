@@ -2,7 +2,7 @@
 
 ## 选择渠道和模型
 
-安装语音依赖后，在运行进程的环境变量或仓库根目录的 `.env` 中设置自己的凭据。从一次单事件试验开始。下例仅需有相应模型访问权限的 `OPENAI_API_KEY`，通过 OpenAI 官方接口调用用户模拟器、语义 judge、实时语音、用户 TTS 和 Whisper 转写。
+安装语音依赖后，在运行进程的环境变量或仓库根目录的 `.env` 中设置自己的凭据。从一次单事件试验开始。下例仅需有相应模型访问权限的 `OPENAI_API_KEY`，通过 OpenAI 官方接口调用用户模拟器、语义 judge、实时语音、用户 TTS 和 `gpt-4o-mini-transcribe` 文件转写。
 
 ```bash
 uv sync --extra voice

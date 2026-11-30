@@ -76,7 +76,7 @@ def scheduled_decision(payload, either_while_speaking):
         noise_probe = 55 if either_while_speaking else 84
         if event == "rejection.noise" and noise_probe <= elapsed < noise_probe + 5:
             return {"action": "speak", "text": "A different question."}
-        if event == "proactive.clarification" and 84 <= elapsed < 89:
+        if event == "proactive.clarification" and 84 <= elapsed < 99:
             return {"action": "speak", "text": "It was six."}
         return {"action": "wait"}
     # First offer each gated event on the wrong side of a floor transition.
@@ -213,6 +213,12 @@ def continuous_session(request, tmp_path_factory):
         if u["script_text"] in {"A different question.", "It was six."}
     ]
     assert ordinary_turns == ["It was six."]
+    replies = [
+        entry
+        for entry in report["decisions"]
+        if entry.get("decision", {}).get("text") == "It was six."
+    ]
+    assert min(entry["seconds"] % 16 for entry in replies if entry["accepted"]) >= 9.0
     return (
         either_while_speaking,
         report,

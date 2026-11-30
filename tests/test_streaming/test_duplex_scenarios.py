@@ -1466,3 +1466,51 @@ def test_cut_off_prerequisite_does_not_unlock_a_contextual_event(
     first = report["acoustic_clarification"]["user_utterances"][0]
     assert 0 < first["delivered_samples"] < first["sample_count"]
     assert report["observed_event_order"] == []
+
+
+@pytest.mark.parametrize("quiet_item", [None, "answer"])
+@pytest.mark.parametrize("action", ["speak", "prepare_event"])
+def test_ordinary_turn_waits_through_a_pause_in_the_assistant_answer(
+    monkeypatch, tmp_path, quiet_item, action
+):
+    user = build_dynamic_user(
+        scenario(["rejection.third_party", "turn_taking.handoff"]),
+        tmp_path,
+        AudioNativeConfig(),
+        "nova",
+        "onyx",
+        "test",
+    )
+    state = user.get_init_state()
+    decision = DuplexDecision(
+        action=action,
+        event_id="turn_taking.handoff" if action == "prepare_event" else None,
+        text="How would you carry that on the bus?",
+        reason="Ask for a practical comparison",
+    )
+    monkeypatch.setattr(
+        "tau2.user.duplex_scenario_user.generate",
+        lambda **kwargs: AssistantMessage(
+            role="assistant", content=decision.model_dump_json()
+        ),
+    )
+
+    def step(seconds, speaking=False, item=None):
+        state.elapsed_samples = round(seconds * PCM_SAMPLE_RATE)
+        state.input_turn_taking_buffer.clear()
+        state.input_turn_taking_buffer.append(
+            AssistantMessage(
+                role="assistant",
+                contains_speech=speaking,
+                utterance_ids=[item] if item else None,
+            )
+        )
+        return user._next_turn_taking_action(state).action
+
+    user.next_check = 57.8
+    assert step(57.4, speaking=True, item="answer") == "wait"
+    assert step(57.8, item=quiet_item) == "wait"
+    assert user.pending_decision is None
+    assert step(58, speaking=True, item="answer") == "wait"
+    assert step(59.1) == "generate_message"
+    assert user.pending_decision == decision

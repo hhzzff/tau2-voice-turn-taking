@@ -75,6 +75,8 @@ Natural interruption timing is mandatory for primary-user interruptions:
   listening. If you cannot provide both, choose wait.
 Background speech and incidental noise may overlap independently of the
 assistant's meaning; they do not need a semantic reaction to the assistant.
+For ordinary speech and preparation, wait while assistant_turn_open is true.
+Selected interruptions require audible overlap as specified by the event.
 Ordinary bridging turns and recall requests should follow a completed answer
 and a natural turn boundary. Do not abandon a newly asked question mid-answer
 or say "That makes sense" merely to advance to the next event.
@@ -217,6 +219,8 @@ class DuplexController:
         self,
         decision: DuplexDecision,
         assistant_speaking: bool,
+        *,
+        assistant_turn_open: bool = False,
     ) -> bool:
         """Reject impossible/unselected actions; never substitute a scripted one."""
         reason = ""
@@ -253,8 +257,12 @@ class DuplexController:
                 f"Keep the required event order: trigger {self.next_required_event} next; "
                 f"{decision.event_id} is later. Continue naturally or wait for the required opportunity."
             )
-        elif decision.action in {"speak", "prepare_event"} and assistant_speaking:
-            reason = "Ordinary user speech cannot become an unselected interruption; wait or trigger a selected event."
+        elif decision.action in {"speak", "prepare_event"} and (
+            assistant_speaking or assistant_turn_open
+        ):
+            reason = (
+                "The assistant still holds the turn; wait before ordinary user speech."
+            )
         elif decision.action == "trigger_event":
             trigger = EVENT_CATALOG[decision.event_id].trigger
             if trigger == "assistant_speaking" and not assistant_speaking:
@@ -537,7 +545,15 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         """Use actual audio activity for the event's overlap constraint."""
         return is_audible_chunk(chunk)
 
+    def _assistant_turn_open(self, now):
+        return (
+            self.last_assistant_audio_seconds >= 0
+            and now - self.last_assistant_audio_seconds
+            < self.scenario.response_quiet_seconds - 1e-6
+        )
+
     def _decide(self, now):
+        assistant_turn_open = self._assistant_turn_open(now)
         c = self.controller
         perception = getattr(self, "perception", None)
         conversation = (
@@ -560,6 +576,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             ),
             "elapsed_seconds": now,
             "assistant_speaking": self.assistant_speaking,
+            "assistant_turn_open": assistant_turn_open,
             "assistant_text_source": (
                 "asr_of_played_audio"
                 if perception is not None
@@ -592,7 +609,9 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             **terra_llm_args(self.scenario.user_model),
         )
         decision = decision_type.model_validate_json(result.content)
-        accepted = c.allowed(decision, self.assistant_speaking)
+        accepted = c.allowed(
+            decision, self.assistant_speaking, assistant_turn_open=assistant_turn_open
+        )
         c.decisions.append(
             {
                 "seconds": now,
@@ -691,6 +710,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         c.advance_observation(now, False)
         protected = c.active and not c.observing_acoustic_clarification
         if protected or now < self.next_check:
+            return TurnTakingAction(action="wait")
+        if c.observing_acoustic_clarification and self._assistant_turn_open(now):
             return TurnTakingAction(action="wait")
         if (
             self.assistant_speaking
