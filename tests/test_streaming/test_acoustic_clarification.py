@@ -171,6 +171,7 @@ def test_complete_tts_dropchunk_crosses_ticks_without_leaking_annotation(
         (2.2, None, 0.025),
         (0.3, "proactive.clarification", 0.025),
         (0.3, None, 0.3),
+        (0.3, "proactive.clarification", 0.3),
     ],
 )
 def test_agent_question_uses_existing_yield_and_clear_natural_reply(
@@ -231,7 +232,11 @@ def test_agent_question_uses_existing_yield_and_clear_natural_reply(
     monkeypatch.setenv("ELEVENLABS_API", "test")
     monkeypatch.delenv("TERUMI_BT_AK", raising=False)
     scenario = DuplexScenario(
-        selected_events=[event_id] if event_id else [],
+        selected_events=[event_id, "rejection.noise"]
+        if event_id and span_step == 0.3
+        else [event_id]
+        if event_id
+        else [],
         acoustic_clarification={"mode": "dropchunk"},
         assistant_observation="proportional",
         language="Chinese",
@@ -268,7 +273,7 @@ def test_agent_question_uses_existing_yield_and_clear_natural_reply(
     ]
     target = acoustic["utterances"][0]
     assert uttered == scripts
-    if query_at < 2:
+    if query_at < 2 and not scenario.has_mixed_clarification:
         assert target["actual_stop_seconds"] < target["natural_end_seconds"]
         assert target["cancelled_samples"][0] < target["cancelled_samples"][1]
         assert any(
@@ -285,7 +290,7 @@ def test_agent_question_uses_existing_yield_and_clear_natural_reply(
         assert np.all(repaired[:7900] == 1500)
         assert np.all((repaired[7900:8000] >= 0) & (repaired[7900:8000] <= 1500))
         assert np.all(repaired[8000:] == 0)  # Existing final-tick padding.
-    if span_step == 0.3:
+    if span_step == 0.3 and not scenario.has_mixed_clarification:
         assert target["status"] == "incomplete"
         assert (
             target["delivered_modified_samples"]

@@ -255,6 +255,15 @@ class DuplexScenario(BaseModel):
         return self
 
     @property
+    def has_mixed_clarification(self) -> bool:
+        """Preserve scheduled event playback when combining acoustic and dialogue tasks."""
+        return (
+            self.acoustic_clarification is not None
+            and "proactive.clarification" in self.selected_events
+            and len(self.selected_events) > 1
+        )
+
+    @property
     def supplemental_events(self) -> list[str]:
         """Add listening opportunities without replacing or duplicating the selection."""
         if self.acoustic_clarification is not None and not self.selected_events:

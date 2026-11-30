@@ -645,10 +645,14 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     entry["truncated"] = True
                     break
         if state.output_streaming_queue:
-            if self.scenario.acoustic_clarification is not None and not (
-                c.active
-                and c.active["event_id"]
+            protected_stimulus = c.active and (
+                self.scenario.has_mixed_clarification
+                or c.active["event_id"]
                 in {"turn_taking.handoff", "proactive.backchannel"}
+            )
+            if (
+                self.scenario.acoustic_clarification is not None
+                and not protected_stimulus
             ):
                 # Reuse the shared interruption thresholds and stop_talking queue
                 # cancellation instead of adding an acoustic-specific policy.
