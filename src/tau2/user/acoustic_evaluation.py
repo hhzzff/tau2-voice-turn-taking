@@ -403,7 +403,9 @@ def judge_acoustic(assessed: dict, model: str) -> None:
             item
             for item in records
             if item["start_seconds"] >= window["start"]
-            and (window["end"] is None or item["end_seconds"] <= window["end"])
+            # A backchannel can overlap the tail of the same reply.
+            # Attribute the reply by onset; later turns belong to the next event.
+            and (window["end"] is None or item["start_seconds"] < window["end"])
         ]
     assistant = [item for item in records if item["role"] == "assistant"]
     if not assistant:

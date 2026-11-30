@@ -1095,3 +1095,14 @@ def test_mixed_clarification_uses_only_responses_from_its_event():
     assert row["event_window"]["end"] == 2
     assert result["events"][0]["reason"] == row["reason"]
     assert row["reason"] == "No usable ASR from actual delivered assistant audio."
+
+
+def test_question_beginning_before_next_action_remains_in_acoustic_review(monkeypatch):
+    from tau2.user.acoustic_evaluation import judge_acoustic
+
+    result = assess_report(scenario(), evidence_report(), 0.1)
+    row = result["acoustic_clarification"]["assessment"]
+    row["event_window"] = {"start": 0, "end": 2.8}
+    fake_judge(monkeypatch)
+    judge_acoustic(result, "offline")
+    assert row["question"]["presence"] == "present"
