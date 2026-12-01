@@ -285,3 +285,55 @@ class Worker:
     with pytest.raises(TimeoutError, match="disconnect"):
         adapter.disconnect()
     assert not adapter.is_connected
+
+
+def test_native_frames_of_one_reply_share_an_utterance_until_silence(tmp_path):
+    """Played-audio ASR needs whole phrases even for a continuous frame codec."""
+    source = tmp_path / "phrase.py"
+    source.write_text("""
+import base64
+class Worker:
+    def connect(self, config, system_prompt):
+        self.index = 0
+        return {"sample_rate": 16000}
+    def step(self, pcm):
+        samples = [1800, 1850] + [4] * 12 + [1900]
+        value = samples[min(self.index, len(samples)-1)]
+        self.index += 1
+        audio = value.to_bytes(2, "little") * 1600
+        return {"sample_rate": 16000, "audio_pcm16_b64": base64.b64encode(audio).decode()}
+    def disconnect(self):
+        pass
+""")
+    fmt = AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=16000)
+    adapter = NativeRealtimeAdapter(
+        tick_duration_ms=100,
+        audio_format=fmt,
+        native_width_ms=100,
+        command=worker_command(sys.executable, source, "Worker"),
+        config={},
+    )
+    agent = DiscreteTimeAudioNativeAgent(
+        [],
+        "",
+        adapter=adapter,
+        provider="open_model",
+        audio_format=fmt,
+        tick_duration_ms=100,
+    )
+    state = agent.get_init_state()
+    try:
+        frames = {}
+        for _ in range(20):
+            reply, state = agent.get_next_chunk(state)
+            value = int.from_bytes(reply.get_audio_bytes()[:2], "little")
+            frames[value] = reply
+            if value == 1900:
+                break
+        assert frames[1800].utterance_ids == frames[1850].utterance_ids
+        assert frames[1800].utterance_ids
+        assert frames[4].contains_speech is False
+        assert not frames[4].utterance_ids
+        assert frames[1900].utterance_ids != frames[1800].utterance_ids
+    finally:
+        agent.stop(state=state)

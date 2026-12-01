@@ -24,6 +24,11 @@ def audio_activity(chunk: Any, threshold: float = AUDIO_RMS_THRESHOLD) -> bool |
     except (AttributeError, BinasciiError, TypeError, ValueError):
         return None
 
+    return pcm16_is_audible(pcm16, threshold)
+
+
+def pcm16_is_audible(pcm16: bytes, threshold: float = AUDIO_RMS_THRESHOLD) -> bool:
+    """Measure decoded PCM16 activity on the same scale as played speech."""
     samples = np.frombuffer(pcm16, dtype="<i2").astype(np.float64)
     if samples.size == 0:
         return False
