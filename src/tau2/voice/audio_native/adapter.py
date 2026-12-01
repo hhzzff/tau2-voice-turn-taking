@@ -168,6 +168,17 @@ class DiscreteTimeAdapter(ABC):
         self._pending_tool_results.append((call_id, result, request_response, is_error))
         logger.debug(f"Queued tool result for call_id={call_id}")
 
+    def cancel_pending_playback(self, result: TickResult) -> None:
+        """Retire unheard audio before queueing any replacement in this tick."""
+        discarded = result.agent_audio_bytes + sum(
+            len(audio) for audio, _ in self._buffered_agent_audio
+        )
+        result.agent_audio_chunks.clear()
+        self._buffered_agent_audio.clear()
+        result.pending_playback_cancelled = True
+        result.truncated_audio_bytes += discarded
+        result.was_truncated |= bool(discarded)
+
     def clear_buffers(self) -> None:
         """Reset all internal tick state."""
         self._buffered_agent_audio.clear()

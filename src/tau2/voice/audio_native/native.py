@@ -177,13 +177,10 @@ class NativeRealtimeAdapter(DiscreteTimeAdapter):
         pcm = base64.b64decode(event["audio_pcm16_b64"], validate=True)
         if len(pcm) % 2:
             raise ValueError("Incomplete native PCM16 sample")
-        if event.get("cancel_pending") and result.agent_audio_bytes:
-            result.truncated_audio_bytes += result.agent_audio_bytes
-            result.agent_audio_chunks.clear()
-            result.was_truncated = True
-        audio = self.converter.convert_output(pcm)
         if event.get("cancel_pending"):
+            self.cancel_pending_playback(result)
             self._utterance = None
+        audio = self.converter.convert_output(pcm)
         if pcm16_is_audible(pcm):
             self._quiet_ms = 0
             if self._utterance is None:

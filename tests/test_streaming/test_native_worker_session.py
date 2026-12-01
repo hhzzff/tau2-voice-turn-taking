@@ -155,18 +155,25 @@ class Worker:
     assert not adapter.is_connected
 
 
-def test_listen_control_retires_only_unplayed_audio(tmp_path):
+@pytest.mark.parametrize("replacement", [False, True])
+def test_listen_control_retires_only_unplayed_audio(tmp_path, replacement):
     source = tmp_path / "listen.py"
     source.write_text("""
 import base64
 class Worker:
     def connect(self, config, system_prompt):
         self.block = 0
+        self.replace = config["replacement"]
+        self.replaced = False
         return {"sample_rate": 16000}
     def step(self, pcm):
         self.block += 1
         audio = b'\\x12\\x34' * 16000 if self.block == 1 else b''
-        return {"sample_rate": 16000, "audio_pcm16_b64": base64.b64encode(audio).decode(), "cancel_pending": pcm.startswith(b"S")}
+        cancel = pcm.startswith(b"S") and not self.replaced
+        if cancel and self.replace:
+            self.replaced = True
+            audio = b'R!' * 3200
+        return {"sample_rate": 16000, "audio_pcm16_b64": base64.b64encode(audio).decode(), "cancel_pending": cancel}
     def disconnect(self):
         pass
 """)
@@ -176,7 +183,7 @@ class Worker:
         audio_format=fmt,
         native_width_ms=100,
         command=worker_command(sys.executable, source, "Worker"),
-        config={},
+        config={"replacement": replacement},
     )
     agent = DiscreteTimeAudioNativeAgent(
         [],
@@ -201,6 +208,11 @@ class Worker:
             if reply.raw_data["truncated_audio_bytes"]:
                 break
         assert reply.raw_data["truncated_audio_bytes"] > 0
+        if replacement:
+            assert reply.get_audio_bytes() == b"R!" * 1600
+            following, _ = agent.get_next_chunk(state, stop)
+            assert following.get_audio_bytes() == b"R!" * 1600
+            return
         assert reply.get_audio_bytes() == bytes(3200)
         for _ in range(4):
             reply, state = agent.get_next_chunk(state, stop)

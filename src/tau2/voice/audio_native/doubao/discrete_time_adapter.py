@@ -248,16 +248,8 @@ class DiscreteTimeDoubaoAdapter(DiscreteTimeAdapter):
         elif kind == "conversation.item.input_audio_transcription.started":
             result.vad_events.append("speech_started")
             # The official client clears queued playback at this server event.
-            result.truncated_audio_bytes += sum(
-                len(x[0]) for x in result.agent_audio_chunks
-            )
-            result.truncated_audio_bytes += sum(
-                len(x[0]) for x in self._buffered_agent_audio
-            )
-            result.agent_audio_chunks.clear()
-            self._buffered_agent_audio.clear()
+            self.cancel_pending_playback(result)
             result.was_truncated = True
-            result.pending_playback_cancelled = True
             self._current_output_item = None
         elif kind == "conversation.item.input_audio_transcription.completed":
             result.vad_events.append("speech_stopped")
