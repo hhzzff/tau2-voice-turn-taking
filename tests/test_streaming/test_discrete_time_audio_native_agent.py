@@ -701,3 +701,17 @@ class TestConfiguration:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])
+
+
+@pytest.mark.parametrize("sample,speech", [(b"\xfe", False), (b"\x20", True)])
+def test_native_playback_activity_follows_waveform(
+    sample, speech, agent_with_mock_adapter, mock_adapter
+):
+    """A quiet encoded frame advances playback without giving the agent the floor."""
+    audio = sample * 8000
+    mock_adapter.run_tick.return_value = make_mock_tick_result(agent_audio=audio)
+    message, _ = agent_with_mock_adapter.get_next_chunk(
+        agent_with_mock_adapter.get_init_state()
+    )
+    assert message.get_audio_bytes() == audio
+    assert message.contains_speech is speech

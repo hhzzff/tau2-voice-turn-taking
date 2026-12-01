@@ -288,7 +288,8 @@ def _run(args):
     args.output.mkdir(parents=True, exist_ok=True)
     gateway = args.route == "modelhub"
     _resolve_voice_options(args, scenario, gateway)
-    realtime_gateway = gateway and args.provider != "open_model"
+    agent_route = getattr(args, "agent_route", None) or args.route
+    realtime_gateway = agent_route == "modelhub" and args.provider != "open_model"
     if realtime_gateway and (args.provider != "openai" or args.model == "gpt-live-1"):
         raise ValueError("ModelHub realtime supports the OpenAI Realtime protocol")
     config = AudioNativeConfig(
@@ -314,6 +315,9 @@ def _run(args):
                 "tts_provider": args.tts_provider,
                 "asr_model": "scribe_v1" if gateway else scenario.transcription_model,
                 "route": args.route,
+                "agent_route": "native"
+                if args.provider == "open_model"
+                else agent_route,
                 "user_model": scenario.user_model,
                 "judge_model": args.judge_model,
                 "judge_route": args.judge_route or args.route,
@@ -633,6 +637,11 @@ def build_parser():
         choices=["official", "modelhub"],
         default="official",
         help="Choose the channel for realtime audio, user text, speech and alignment",
+    )
+    execution.add_argument(
+        "--agent-route",
+        choices=["official", "modelhub"],
+        help="Override the realtime agent channel independently of the user services",
     )
     execution.add_argument(
         "--byted-gateway",

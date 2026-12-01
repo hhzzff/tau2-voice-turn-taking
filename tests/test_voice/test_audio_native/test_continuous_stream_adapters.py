@@ -185,3 +185,52 @@ def test_doubao_disconnect_resets_state_even_if_close_fails():
     assert adapter._tick_count == 0
     assert adapter._current_output_item is None
     adapter._bg_loop.stop.assert_called_once()
+
+
+def test_doubao_can_play_replacement_across_ticks_after_barge_in(monkeypatch):
+    """Old audio, a VAD start, and a fresh response arrive in one network burst."""
+    import json
+
+    def audio(sample, response):
+        pcm = sample.to_bytes(2, "little", signed=True) * 2400
+        return {
+            "type": "response.output_audio.delta",
+            "response_id": response,
+            "delta": base64.b64encode(pcm).decode(),
+        }
+
+    class Socket:
+        def __init__(self):
+            self.closing = asyncio.Event()
+
+        def __aiter__(self):
+            return self.messages()
+
+        async def messages(self):
+            yield json.dumps({"type": "session.created", "session": {"id": "one"}})
+            for item in [
+                audio(500, "old"),
+                {"type": "conversation.item.input_audio_transcription.started"},
+                audio(2000, "new"),
+            ]:
+                yield json.dumps(item)
+            await self.closing.wait()
+            yield json.dumps({"type": "session.closed"})
+
+        async def send(self, raw):
+            if json.loads(raw)["type"] == "session.close":
+                self.closing.set()
+
+        close = AsyncMock()
+
+    monkeypatch.setenv("DOUBAO_REALTIME_API_KEY", "fixture")
+    monkeypatch.setattr("websockets.connect", AsyncMock(return_value=Socket()))
+    adapter = DiscreteTimeDoubaoAdapter(20)
+    adapter.connect("Speak naturally", [], {})
+    try:
+        first, second = [adapter.run_tick(b"\xff" * 160, tick) for tick in range(2)]
+        assert first.truncated_audio_bytes == 800
+        assert first.item_ids == second.item_ids == ["new"]
+        assert second.agent_audio_bytes == 160
+    finally:
+        adapter.disconnect()

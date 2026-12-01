@@ -257,6 +257,7 @@ class DiscreteTimeDoubaoAdapter(DiscreteTimeAdapter):
             result.agent_audio_chunks.clear()
             self._buffered_agent_audio.clear()
             result.was_truncated = True
+            result.pending_playback_cancelled = True
             self._current_output_item = None
         elif kind == "conversation.item.input_audio_transcription.completed":
             result.vad_events.append("speech_stopped")
