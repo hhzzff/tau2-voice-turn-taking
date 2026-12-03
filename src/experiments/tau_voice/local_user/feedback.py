@@ -14,14 +14,21 @@ class FeedbackPool:
 
     def __init__(self, cfg):
         self.cfg = cfg
-        self.root = SCENE_DIR / "feedback"
-        manifest = json.loads((self.root / "manifest.json").read_text())
+        path = cfg.backchannel.manifest_path or SCENE_DIR / "feedback" / "manifest.json"
+        self.root = path.parent
+        manifest = json.loads(path.read_text())
+        if manifest.get("language", "Chinese") != cfg.language:
+            raise ValueError("Feedback pool does not match the active language")
         if (
             manifest["speaker"] != cfg.tts.speaker
             or manifest["reference_sha256"] != cfg.tts.reference_sha256
         ):
             raise ValueError("Feedback pool does not match the active TTS reference")
-        self.rows = {r["id"]: dict(r) for r in manifest["clips"]}
+        self.rows = {r["id"]: dict(r, uses=0, last_used=0) for r in manifest["clips"]}
+        if not self.rows.keys() - set(cfg.backchannel.excluded_clip_ids):
+            raise ValueError("Feedback pool has no enabled clips")
+        if len(self.rows) != len(manifest["clips"]):
+            raise ValueError("Duplicate clip IDs in feedback pool")
         self._cache = {}
         for ident in self.rows:
             self._cache[ident] = self.read(ident)
@@ -45,7 +52,7 @@ class FeedbackPool:
         ]
 
         def rank(row):
-            previous = grams(row["context"])
+            previous = grams(row.get("context", ""))
             overlap = len(query & previous) / max(1, len(query | previous))
             return (-overlap, row["uses"], row["last_used"], row["id"])
 
@@ -64,7 +71,10 @@ class FeedbackPool:
         if ident in self._cache:
             return self._cache[ident]
         row = self.rows[ident]
-        with wave.open(str(self.root / row["file"]), "rb") as audio:
+        path = (self.root / row["file"]).resolve()
+        if not path.is_relative_to(self.root.resolve()):
+            raise ValueError(f"Feedback clip outside its pool: {ident}")
+        with wave.open(str(path), "rb") as audio:
             if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (
                 16000,
                 1,
@@ -74,6 +84,12 @@ class FeedbackPool:
             pcm = audio.readframes(audio.getnframes())
         if hashlib.sha256(pcm).hexdigest() != row["pcm_sha256"]:
             raise ValueError("Feedback hash mismatch")
+        duration_ms = len(pcm) / 32
+        if not 0 < duration_ms <= self.cfg.backchannel.max_audio_ms:
+            raise ValueError(
+                f"Feedback clip duration out of range: {ident} ({duration_ms:g} ms)"
+            )
+        row["duration_ms"] = duration_ms
         return {**row, "pcm": pcm}
 
     def used(self, ident):

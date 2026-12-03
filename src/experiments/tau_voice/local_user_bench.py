@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 from experiments.tau_voice.local_user.config import LocalUserConfig
 from experiments.tau_voice.local_user.driver import ContinuousVoiceDriver
+from experiments.tau_voice.local_user.feedback import FeedbackPool
 from experiments.tau_voice.local_user.participant import LocalStreamingUser
 from experiments.tau_voice.local_user.recording import Recorder, now
 from experiments.tau_voice.local_user.scenario import ScenarioRuntime
@@ -27,7 +28,10 @@ from experiments.tau_voice.local_user.scenarios import (
     load_scenes,
 )
 from experiments.tau_voice.local_user.target import ContinuousOpenAITarget
-from tau2.config import DEFAULT_LOCAL_USER_TARGET_OUTPUT_TOKENS
+from tau2.config import (
+    DEFAULT_LOCAL_USER_REFERENCE_SHA256,
+    DEFAULT_LOCAL_USER_TARGET_OUTPUT_TOKENS,
+)
 from tau2.voice.audio_native.openai.provider import OpenAIRealtimeProvider
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -73,6 +77,9 @@ def provenance(cfg: LocalUserConfig, case: dict, model: str) -> dict:
         "config": cfg.model_dump(mode="json"),
         "config_sha256": digest(cfg.model_dump(mode="json")),
         "target_model": model,
+        "persona_file": str(cfg.persona_file),
+        "persona_sha256": hashlib.sha256(cfg.persona_markdown.encode()).hexdigest(),
+        "persona_markdown": cfg.persona_markdown,
         "event_type": SCENE_EVENTS[case["id"]],
         "dependencies": {
             name: importlib.metadata.version(name)
@@ -263,17 +270,74 @@ async def run_case(cfg: LocalUserConfig, case: dict, output: Path, model: str) -
     return summary
 
 
+# These frozen cases use generated dialogue and language-independent checks.
+ENGLISH_SCENES = {"I02", "I03", "I04", "I05", "I07", "I08", "R01"}
+ENGLISH_TARGET = (
+    "You are a friendly English-speaking voice assistant. Respond to what the user "
+    "actually says. Ask for clarification when needed. You have no tools to search, "
+    "book, buy, or operate devices. Explain uncertainty about live information."
+)
+
+
+def configured_scenes(cfg, scene_ids):
+    """Select runnable cases before starting services or creating recording files."""
+    requested = (
+        {value.strip() for value in scene_ids.split(",")} if scene_ids else set()
+    )
+    if unknown := requested - set(SCENE_EVENTS):
+        raise ValueError(f"Unknown scene IDs: {sorted(unknown)}")
+    cases = []
+    for case in load_scenes():
+        ident = case["id"]
+        if requested and ident not in requested:
+            continue
+        stages = case["scenario_runtime"]["stages"]
+        reason = None
+        if cfg.language == "English" and ident not in ENGLISH_SCENES:
+            reason = "requires localized fixed stimuli or semantic guards"
+        elif not cfg.backchannel.enabled and any(
+            s["kind"] == "feedback" for s in stages
+        ):
+            reason = "requires an enabled backchannel pool"
+        elif cfg.tts.reference_sha256 != DEFAULT_LOCAL_USER_REFERENCE_SHA256 and any(
+            s["kind"] in {"held_speech", "side_speech"} for s in stages
+        ):
+            reason = "contains main-user recordings in the original voice"
+        if reason:
+            if requested:
+                raise ValueError(f"{ident}: {reason}")
+            continue
+        if cfg.language == "English":
+            case["target_instructions"] = ENGLISH_TARGET
+        cases.append(case)
+    return cases
+
+
 async def run_suite(args: argparse.Namespace) -> int:
     """Sequential trials avoid contention between B/TTS latency measurements."""
     from experiments.tau_voice.local_user.participant import register_local_user
     from experiments.tau_voice.local_user_cli import load_config
 
-    register_local_user()
-    load_dotenv(args.env_file)
     cfg = load_config(args)
-    selected = set(args.scenes.split(",")) if args.scenes else set(SCENE_EVENTS)
-    if unknown := selected - set(SCENE_EVENTS):
-        raise ValueError(f"Unknown scene IDs: {sorted(unknown)}")
+    cases = configured_scenes(cfg, args.scenes)
+    pool = FeedbackPool(cfg) if cfg.backchannel.enabled else None
+    preview = {
+        "persona_file": str(cfg.persona_file),
+        "persona_markdown": cfg.persona_markdown,
+        "persona_sha256": hashlib.sha256(cfg.persona_markdown.encode()).hexdigest(),
+        "language": cfg.language,
+        "speaker": cfg.tts.speaker,
+        "reference_sha256": cfg.tts.reference_sha256,
+        "backchannels": sorted(set(pool.rows) - set(cfg.backchannel.excluded_clip_ids))
+        if pool
+        else [],
+        "scenes": [c["id"] for c in cases],
+    }
+    if args.preview:
+        print(json.dumps(preview, ensure_ascii=False, indent=2))
+        return 0
+    if args.output is None:
+        raise ValueError("--output is required for a live run")
     if args.max_seconds is not None and args.max_seconds <= 0:
         raise ValueError("--max-seconds must be positive")
     if args.target_max_output_tokens is not None and args.target_max_output_tokens <= 0:
@@ -282,14 +346,24 @@ async def run_suite(args: argparse.Namespace) -> int:
         raise FileExistsError(
             "Use a new output directory; trials are never overwritten"
         )
-    args.output.mkdir(parents=True)
+    register_local_user()
+    load_dotenv(args.env_file)
     async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
         models = await client.get(cfg.llm.base_url + "/models")
         models.raise_for_status()
         health = await client.get(cfg.tts.url.rsplit("/", 1)[0] + "/health")
         health.raise_for_status()
-        if health.json().get("reference_sha256") != cfg.tts.reference_sha256:
+        info = health.json()
+        if (
+            info.get("reference_sha256") != cfg.tts.reference_sha256
+            or info.get("speaker", cfg.tts.speaker) != cfg.tts.speaker
+        ):
             raise ValueError("TTS is not using the pinned reference speaker")
+        if cfg.language != info.get("language", "Chinese") and cfg.language not in (
+            info.get("supported_languages") or []
+        ):
+            raise ValueError(f"TTS health must advertise support for {cfg.language}")
+        args.output.mkdir(parents=True)
         (args.output / "services.json").write_text(
             json.dumps(
                 {"llm": models.json(), "tts": health.json()},
@@ -298,9 +372,7 @@ async def run_suite(args: argparse.Namespace) -> int:
             )
         )
     results = []
-    for case in load_scenes():
-        if case["id"] not in selected:
-            continue
+    for case in cases:
         if args.max_seconds is not None:
             case["max_seconds"] = args.max_seconds
         if args.target_max_output_tokens is not None:

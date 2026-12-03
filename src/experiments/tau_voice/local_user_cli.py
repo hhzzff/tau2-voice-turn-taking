@@ -17,6 +17,14 @@ def load_config(args: argparse.Namespace) -> "LocalUserConfig":
     from experiments.tau_voice.local_user.config import LocalUserConfig
 
     values = json.loads(args.config.read_text()) if args.config else {}
+    if args.config:
+        if "persona_file" in values:
+            values["persona_file"] = args.config.parent / values["persona_file"]
+        feedback = values.get("backchannel", {})
+        if feedback.get("manifest_path"):
+            feedback["manifest_path"] = args.config.parent / feedback["manifest_path"]
+    if getattr(args, "persona", None):
+        values["persona_file"] = args.persona
     if args.asr_model_path is not None:
         values.setdefault("asr", {})["model_path"] = args.asr_model_path
     return LocalUserConfig.model_validate(values)
@@ -33,8 +41,23 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     parser = commands.add_parser(
         "local", help="Run controlled local-user scenes on continuous real clocks"
     )
-    parser.add_argument("--scenes", help="Comma-separated IDs; default all 19")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--scenes",
+        help="Comma-separated IDs; defaults to scenes compatible with the configured voice, language and feedback",
+    )
+    parser.add_argument(
+        "--persona",
+        type=Path,
+        help="UTF-8 Markdown card (overrides config.persona_file)",
+    )
+    parser.add_argument(
+        "--preview",
+        action="store_true",
+        help="Inspect the effective persona, voice and scenes offline",
+    )
+    parser.add_argument(
+        "--output", type=Path, help="New trial directory (required for live runs)"
+    )
     parser.add_argument(
         "--config",
         type=Path,

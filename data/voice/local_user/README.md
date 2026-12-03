@@ -32,6 +32,18 @@ under CC BY-NC 3.0. Its source URL, original hash, crop and gain are retained in
 the manifest. This material retains its own license, independently of the
 repository's MIT code license. Source: https://github.com/karolpiczak/ESC-50 .
 
+### 英文参考人声
+
+英文配置选用 VCTK p294，录音 7.13 秒。参考文件取自原语料
+`wav48_silence_trimmed/p294/p294_006_mic1.flac`，按原采样率 48 kHz 保留样本
+`[0, 342240)`，裁去句尾静音并导出单声道 PCM16 WAV。原 FLAC SHA-256 为
+`a91245ddda90ddf48de2ff04aebe5b2faf190c1f533db0beb28e11047b1addec`。
+[参考 WAV](speakers/en-p294.wav) · [对应转写](speakers/en-p294.txt)
+
+C. Veaux, J. Yamagishi, K. MacDonald, *CSTR VCTK Corpus v0.92*, University of
+Edinburgh, 2019。该参考录音沿用 CC BY 4.0。
+[语料与作者](https://doi.org/10.7488/ds/2645) · [许可证](https://creativecommons.org/licenses/by/4.0/)
+
 ## Local calibration after initial live trials
 
 R05 now says the computer runs Windows. In the first integrated trial the

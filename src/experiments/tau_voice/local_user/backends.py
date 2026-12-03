@@ -41,7 +41,7 @@ class QwenTTS:
         body = {
             "text": normalized,
             "speaker": self.cfg.tts.speaker,
-            "language": "Chinese",
+            "language": self.cfg.language,
             "chunk_size": self.cfg.tts.stream_chunk_tokens,
             "seed": self.cfg.tts.seed,
             "reference_sha256": self.cfg.tts.reference_sha256,

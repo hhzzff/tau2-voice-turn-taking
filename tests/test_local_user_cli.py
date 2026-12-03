@@ -93,3 +93,37 @@ def test_local_config_rejects_unknown_fields_and_missing_asr(tmp_path):
     path.write_text(json.dumps({"asr": {"model_path": "/models"}, "llmm": {}}))
     with pytest.raises(ValidationError, match="Extra inputs"):
         load_config(Namespace(config=path, asr_model_path=None))
+
+
+def test_persona_and_feedback_paths_follow_the_config_with_cli_override(
+    tmp_path, monkeypatch
+):
+    conf = tmp_path / "settings"
+    conf.mkdir()
+    card = conf / "user.md"
+    card.write_text("# 先听完\n")
+    path = conf / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "asr": {"model_path": "weights"},
+                "persona_file": "user.md",
+                "backchannel": {"manifest_path": "clips/manifest.json"},
+            }
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+    args = Namespace(config=path, asr_model_path=None, persona=None)
+    cfg = load_config(args)
+    assert cfg.persona_markdown == "# 先听完\n"
+    assert cfg.backchannel.manifest_path == conf / "clips" / "manifest.json"
+    card.write_text("# 修改\n")
+    assert (
+        cfg.persona_markdown == "# 先听完\n"
+    )  # Snapshot for all stages of the same run.
+    args.persona = tmp_path / "override.md"
+    args.persona.write_text(" ")
+    with pytest.raises(ValueError, match="Empty persona"):
+        _ = load_config(args).persona_markdown
+    args.persona.write_text("先说需求")
+    assert load_config(args).persona_markdown == "先说需求"

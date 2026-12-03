@@ -1,5 +1,6 @@
 """Small, explicit configuration for local-user trials; no credential fields."""
 
+from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
@@ -72,10 +73,11 @@ class FeedbackConfig(Strict):
     """Frozen feedback retrieval limits and audible-opportunity guards."""
 
     enabled: bool = True
+    manifest_path: Path | None = None
     excluded_clip_ids: list[str] = Field(default_factory=list)
-    retrieval_limit: int = 4
-    recent_avoid: int = 3
-    max_audio_ms: int = 2200
+    retrieval_limit: int = Field(4, ge=1)
+    recent_avoid: int = Field(3, ge=0)
+    max_audio_ms: int = Field(2200, gt=0)
     min_interval_ms: int = 7000
     min_played_ms: int = 1200
     max_silence_ms: int = 160
@@ -91,6 +93,17 @@ class AgendaConfig(Strict):
 
 class LocalUserConfig(Strict):
     """Runtime options; model assets may be external, runtime source may not."""
+
+    persona_file: Path = Path(__file__).with_name("personas") / "normal.md"
+    language: Literal["Chinese", "English"] = "Chinese"
+
+    @cached_property
+    def persona_markdown(self) -> str:
+        """Freeze the exact card for all prompts and trial provenance in this run."""
+        text = self.persona_file.read_bytes().decode("utf-8")
+        if not text.strip():
+            raise ValueError(f"Empty persona Markdown: {self.persona_file}")
+        return text
 
     audio: AudioConfig = Field(default_factory=AudioConfig)
     asr: ASRConfig

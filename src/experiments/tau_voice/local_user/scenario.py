@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 
 from .agenda import private_answer_text
 from .audio import first_effective
@@ -194,30 +195,35 @@ class ScenarioRuntime(ScenarioAudioMixin, UserRuntime):
         return False
 
     async def choose_feedback(self, state, candidates):
-        # Freeze this experiment to the reviewed pool: B chooses USE only.
-        """Ask B to choose an existing reviewed clip; reject invalid or empty selections."""
+        """Ask B to choose from the currently eligible reviewed clips."""
         candidates = [
             c
             for c in candidates
             if c["id"] not in self.cfg.backchannel.excluded_clip_ids
         ]
         if not candidates:
-            raise ValueError("reviewed feedback pool is empty")
+            return None
         body = self.body(
             [
                 {
                     "role": "system",
-                    "content": "你是倾听中的用户，从已有同音色短附和中选最自然的一条。只输出候选编号，不提问或说新内容。",
+                    "content": "你是倾听中的用户，依据persona和已听内容，从已有同音色短附和中选最自然的一条。只输出候选编号，不提问或说新内容。",
                 },
                 {
                     "role": "user",
-                    "content": str(
+                    "content": json.dumps(
                         {
+                            "persona": self.cfg.persona_markdown,
                             "heard": state["currently_heard_agent"],
                             "candidates": {
-                                str(i): c["text"] for i, c in enumerate(candidates)
+                                str(i): {
+                                    "text": c["text"],
+                                    "duration_ms": c["duration_ms"],
+                                }
+                                for i, c in enumerate(candidates)
                             },
-                        }
+                        },
+                        ensure_ascii=False,
                     ),
                 },
             ]

@@ -1,4 +1,4 @@
-"""Single B semantic review and expression, migrated without prompt changes."""
+"""Single B semantic review and expression, conditioned on the configured local user."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def schema_format(name, schema):
 
 def clause_end(text):
     """Find the first punctuation boundary following at least six characters."""
-    for match in re.finditer(r"[，,。！？!?；;：:]", text):
+    for match in re.finditer(r"[，,。！？!?；;：:]|(?<=[a-zA-Z])[.](?=\s)", text):
         if match.end() >= 6:
             return match.end()
     return None
@@ -34,14 +34,15 @@ RECALL_ANSWER = re.compile(
 )
 
 DECISION_PROMPT = (
-    "你是普通用户模拟器B，不是被测助手。只看实际已播放音频的本地转写。"
+    "你是用户模拟器B，不是被测助手。只看实际已播放音频的本地转写。"
     "分别判断agenda.review_task的各met条件、以及next_intent的插入机会。"
     "met只记录任务语义，不决定接话权；私有计划和未发出的台词不代表助手听过。"
     "opening只需用户表达且助手相关回应，不要求逐字重复。recall_probe只需采到回答或明确不记得，"
     "不把正确答案说给助手，不替它纠错。对照当前已说已听证据逐项判断。"
     "普通交接的allowed_actions只有RESPOND时必须RESPOND，即便met还有false。"
     "next_intent是用户已经决定要表达的下一件事，required包含尚未告知的新信息，不是助手已经说过的话。"
-    "在目标仍说话时，检查本场景的trigger_condition；条件已经出现就ready=true，并选对应INTERRUPT或BACKCHANNEL。"
+    "在目标仍说话时，检查本场景的trigger_condition。条件已经出现才可ready=true。"
+    "在允许的动作里按persona把握接话时机。任务事实、话权、规定刺激与met评价条件优先。"
     "不要要求助手先说错才能提出用户自己的新决定，也不要因为当前回答正确就一直压住预定的新意图。"
     "evidence必须摘录latest_agent_text里一段完整、连续、原样的短语，不编造引文。"
     "自我更正日期是用户新想法，无需等助手先说错；附和只表示在听。"
@@ -50,15 +51,17 @@ DECISION_PROMPT = (
 )
 
 EXPRESSION_PROMPT = (
-    "你扮演正在与语音助手交谈的普通用户，只输出实际要说的自然中文，不是助手。"
+    "你扮演正在与语音助手交谈的用户。按persona表达，用spoken_language指定的语言说自然的口语。"
     "何时开口已由控制器确定，不再决定WAIT。speech_intent是本次唯一主意图，"
     "required里的事实和作用范围须完整准确，不照念字段名或内部说明。"
-    "先简短承接最近实际交互，必要时回答助手反问，再表达当前意图；不能复述整段背景。"
+    "结合最近实际交互，需要时回答助手反问。按persona决定表达顺序和详略，避免复述整段背景。"
     "不擅自改变日期、人数、金额、程度或添加没给出的限制。不假装已操作硬件、订票或购买。"
+    "跨语言表达时保留地名、币种及单位，英语中把元读作yuan，只有明确写美元才说dollars。"
+    "收尾不要编造自己的日程、电话或赶时间的理由。"
     "不要把建议说成自己已经执行，也不要把未听到的话说成‘你刚才说’。"
     "例句只帮助理解意图，可以自然改写，但不能把自己的要求反问给助手。"
     "recall_probe只询问指定字段，绝不说出或猜测答案，不确认前一题的错答案。"
-    "closing只自然结束，不宣称所有问题解决。通常一到三短句；开场要说全必要事实。"
+    "closing只自然结束，不宣称所有问题解决。开场要说全必要事实。"
 )
 
 
@@ -118,7 +121,8 @@ class ScenarioSpeaker:
         recall = stage["kind"] == "recall_probe"
         guard = stage.get("expression_guard")
         payload = {
-            "persona": s.case["scenario_runtime"]["persona"],
+            "persona": s.cfg.persona_markdown,
+            "spoken_language": s.cfg.language,
             "speech_mode": turn["action"],
             "kind": stage["kind"],
             "speech_intent": stage["need"],
@@ -222,7 +226,7 @@ class ScenarioSpeaker:
                 payload["retry_instruction"] = guard["retry_instruction"]
                 continue
             if pending.strip():
-                yield pending.strip()
+                yield pending
             return
         if guard:
             fallback = guard["fallback"]
@@ -279,6 +283,7 @@ async def review(session, state, allowed, trigger):
         "additionalProperties": False,
     }
     payload = {
+        "persona": session.cfg.persona_markdown,
         "agenda": {
             "review_task": {
                 "criteria": criteria,

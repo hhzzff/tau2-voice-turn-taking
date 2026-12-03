@@ -1,6 +1,7 @@
 """Streaming, observation and delivery contracts for the migrated user."""
 
 import asyncio
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,16 +11,96 @@ import pytest
 pytest.importorskip("soundfile", reason="requires the local-user extra")
 
 from experiments.tau_voice.local_user.config import LocalUserConfig
+from experiments.tau_voice.local_user.llm import ScenarioSpeaker, review
 from experiments.tau_voice.local_user.local_asr import XASR
 from experiments.tau_voice.local_user.observation import HeardItem
 from experiments.tau_voice.local_user.recording import Recorder, Track, now
 from experiments.tau_voice.local_user.scenario import ScenarioRuntime
 from experiments.tau_voice.local_user.scenarios import load_scenes
 from experiments.tau_voice.local_user.streaming import SpeechStream
+from experiments.tau_voice.local_user_bench import configured_scenes
 
 
 def config():
     return LocalUserConfig(asr={"model_path": Path("unused-in-unit-tests")})
+
+
+@pytest.mark.asyncio
+async def test_persona_reaches_each_local_model_role(tmp_path):
+    card = tmp_path / "custom.md"
+    card.write_text("# Prefer a brief pause\n")
+    cfg = LocalUserConfig(
+        asr={"model_path": tmp_path},
+        persona_file=card,
+        language="English",
+        backchannel={"enabled": False},
+    )
+    case = configured_scenes(cfg, "I02")[0]
+    assert card.read_text() not in case["target_instructions"]
+    rec = Recorder(tmp_path / "requests")
+    received = []
+
+    def respond(request):
+        body = json.loads(request.content)
+        received.append(json.loads(body["messages"][-1]["content"]))
+        if body.get("stream"):
+            return httpx.Response(
+                200,
+                text='data: {"choices":[{"delta":{"content":"Please wait. One moment."},"finish_reason":"stop"}]}\n\n',
+            )
+        answer = (
+            "0"
+            if "regex" in body
+            else json.dumps(
+                {"action": "RESPOND", "met": {}, "ready": True, "evidence": ""}
+            )
+        )
+        return httpx.Response(200, json={"choices": [{"message": {"content": answer}}]})
+
+    try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            runtime = ScenarioRuntime(cfg, case, rec, client)
+            state = runtime.snapshot()
+            await review(runtime, state, ["RESPOND"], "handoff")
+            speaker = ScenarioSpeaker(
+                runtime, {"index": 1, "marks": {}, "action": "RESPOND"}, state
+            )
+            assert (
+                "".join([part async for part in speaker.segments()])
+                == "Please wait. One moment."
+            )
+            clip = {"id": "ok", "text": "Mm-hm.", "duration_ms": 350}
+            assert (await runtime.choose_feedback(state, [clip]))["id"] == "ok"
+    finally:
+        await rec.close()
+    assert [row["persona"] for row in received] == [card.read_text()] * 3
+    assert received[1]["spoken_language"] == "English"
+    assert received[2]["candidates"]["0"]["duration_ms"] == 350
+
+
+def test_scene_preview_filters_incompatible_recordings_and_feedback():
+    cfg = config()
+    assert len(configured_scenes(cfg, None)) == 19
+    cfg.language = "English"
+    cfg.backchannel.enabled = False
+    assert {c["id"] for c in configured_scenes(cfg, None)} == {
+        "I02",
+        "I03",
+        "I04",
+        "I05",
+        "I07",
+        "I08",
+    }
+    with pytest.raises(ValueError, match="R01.*backchannel"):
+        configured_scenes(cfg, "R01")
+    with pytest.raises(ValueError, match="P01.*localized"):
+        configured_scenes(cfg, "P01")
+    cfg.backchannel.enabled = True
+    assert configured_scenes(cfg, "R01")[0]["id"] == "R01"
+    cfg.language = "Chinese"
+    cfg.tts.reference_sha256 = "another-voice"
+    with pytest.raises(ValueError, match="P01.*recordings"):
+        configured_scenes(cfg, "P01")
 
 
 @pytest.mark.asyncio

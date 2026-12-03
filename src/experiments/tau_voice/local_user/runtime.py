@@ -255,9 +255,10 @@ class UserRuntime:
             await self.user_queue.put((turn, clip["pcm"][offset : offset + 640]))
         await self.user_queue.put((turn, None))
         await turn["done"].wait()
-        self.feedback_recent = [*self.feedback_recent, clip["text"]][
-            -self.cfg.backchannel.recent_avoid :
-        ]
+        if self.cfg.backchannel.recent_avoid:
+            self.feedback_recent = [*self.feedback_recent, clip["text"]][
+                -self.cfg.backchannel.recent_avoid :
+            ]
         self.feedback_library.used(clip["id"])
         self.save_sent_audio(turn)
 
@@ -464,12 +465,10 @@ class UserRuntime:
             if self.playback.last_voice_ns
             else 0,
         }
-        if self.case.get("persona"):
+        if (progress := getattr(self, "progress", None)) is not None:
             # Only completed user speech releases the next private intention.
-            progress = getattr(self, "progress", None)
             facts, pending = progress.state()
-            if progress:
-                state["settled_exchanges"] = len(progress.exchanges)
+            state["settled_exchanges"] = len(progress.exchanges)
             state.update(private_facts=facts, pending_intent=pending)
             if hasattr(progress, "view"):
                 state["agenda"] = progress.view()
