@@ -18,6 +18,25 @@ The event catalog runs offline. To record a conversation, add your credentials t
 
 To use an installed model, see the [adapter interface](src/tau2/voice/README.md#connect-an-open-model) and [MiniCPM setup](adapters/minicpm/README.md). For text-based domain tasks, see [Getting Started](docs/getting-started.md).
 
+## Local User Simulator
+
+本地模拟器用 X-ASR 听取已播放的助手语音，用同一个 Qwen3.5-9B 判断何时接话、生成用户台词，再用 Qwen3-TTS 流式发声。合作者可以用一份 UTF-8 Markdown 定义用户的接话偏好、说话方式和短附和。Python 管理场景事实、agenda 和话权，语言、音色及附和录音池由运行配置选择。
+
+在本仓库根目录运行下面的命令，即可离线查看一条样例会用哪份人格、哪种声音和哪些附和。预览只读取配置和本地素材，无需模型或密钥。
+
+```bash
+uv sync --extra local-user
+source .venv/bin/activate
+cards=src/experiments/tau_voice/local_user/personas
+examples=src/experiments/tau_voice/examples
+python -m experiments.tau_voice.duplex_bench local --config "$examples/local_user_config.json" \
+  --persona "$cards/impatient.md" --scenes I02 --preview
+```
+
+省略 `--persona` 默认使用普通用户。复制任一示例即可定制。已有中文配置包含 19 个场景和 13 段附和，英文配置使用已选的 VCTK p294 音色，可直接预览 6 个兼容场景。实际通话、启动本地服务、试听录音、换音色和添加附和的步骤见下方指南。
+
+[合作者操作指南](src/experiments/tau_voice/local_user/README.md) · [普通用户](src/experiments/tau_voice/local_user/personas/normal.md) · [急性子用户](src/experiments/tau_voice/local_user/personas/impatient.md) · [英文配置](src/experiments/tau_voice/examples/local_user_english.json)
+
 ## Reference
 
 - [Voice providers and adapter development](src/tau2/voice/README.md)
