@@ -294,7 +294,15 @@ class DuplexDecision(BaseModel):
     """One model decision, made against the current conversation context."""
 
     model_config = ConfigDict(extra="forbid")
-    action: Literal["wait", "speak", "prepare_event", "trigger_event", "finish"]
+    action: Literal[
+        "wait",
+        "speak",
+        "prepare_event",
+        "trigger_event",
+        "interrupt_to_repair",
+        "retry_interruption",
+        "finish",
+    ]
     event_id: str | None = None
     text: str = ""
     continuation: str = ""
@@ -321,7 +329,14 @@ class DuplexDecision(BaseModel):
             raise ValueError("Only event actions may carry an event_id")
         is_noise = self.action == "trigger_event" and self.event_id == "rejection.noise"
         if (
-            self.action in {"speak", "prepare_event", "trigger_event"}
+            self.action
+            in {
+                "speak",
+                "prepare_event",
+                "trigger_event",
+                "interrupt_to_repair",
+                "retry_interruption",
+            }
             and not is_noise
             and not self.text.strip()
         ):

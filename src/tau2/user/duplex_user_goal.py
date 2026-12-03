@@ -78,7 +78,12 @@ class CurrentUserGoal(BaseModel):
 
     def action_feedback(self, action: str) -> str:
         """Keep identified conversation problems ahead of test progression."""
-        if self.status == "needs_repair" and action not in {"wait", "speak"}:
+        if self.status == "needs_repair" and action not in {
+            "wait",
+            "speak",
+            "interrupt_to_repair",
+            "retry_interruption",
+        }:
             return "The current user goal needs repair. Clarify or recover the unanswered request with ordinary speech, or listen; keep test events pending."
         if (
             self.status in {"awaiting_answer", "answer_in_progress"}
@@ -86,3 +91,10 @@ class CurrentUserGoal(BaseModel):
         ):
             return "The current user goal still awaits an answer; observation completion is not goal satisfaction."
         return ""
+
+    @property
+    def has_assistant_repair_evidence(self) -> bool:
+        """Return whether a repair cites an observed assistant utterance."""
+        return self.status == "needs_repair" and any(
+            item.speaker == "assistant" for item in self.evidence
+        )

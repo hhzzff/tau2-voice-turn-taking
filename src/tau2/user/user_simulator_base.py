@@ -180,6 +180,9 @@ class FullDuplexUser(
         self.instructions = instructions
         self.tools = tools
 
+    def on_user_audio_submitted(self, chunk: UserMessage) -> None:
+        """Observe a user audio chunk after the agent has processed its tick."""
+
     def stop(
         self,
         participant_chunk: Optional[Message] = None,

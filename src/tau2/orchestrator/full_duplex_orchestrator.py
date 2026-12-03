@@ -360,6 +360,12 @@ class FullDuplexOrchestrator(BaseOrchestrator[StreamingAgentT, StreamingUserT, T
             is_agent=True,
             pending_tool_results=self.pending_agent_tool_results,
         )
+        if (
+            isinstance(self.user, FullDuplexUser)
+            and isinstance(incoming_for_agent, UserMessage)
+            and incoming_for_agent.is_audio
+        ):
+            self.user.on_user_audio_submitted(incoming_for_agent)
         tick.agent_chunk = deepcopy(agent_chunk)
         tick.agent_tool_calls = [deepcopy(tc) for tc in agent_tool_calls]
         tick.agent_tool_results = [deepcopy(r) for r in agent_tool_results]

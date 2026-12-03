@@ -109,6 +109,7 @@ DEFAULT_DUPLEX_TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe"
 # Protect recall answers from later test stimuli; these are simulation seconds.
 DEFAULT_DUPLEX_MEMORY_RESPONSE_TIMEOUT_SECONDS = 120.0
 DEFAULT_DUPLEX_RESPONSE_QUIET_SECONDS = 1.0
+DEFAULT_DUPLEX_INTERRUPTION_RETRY_LIMIT = 3
 DEFAULT_DUPLEX_BACKCHANNEL_MIN_SPEECH_SECONDS = 8.0
 # Deliberate within-turn pauses are kept identical across duplex trials.
 DEFAULT_DUPLEX_PAUSE_SECONDS = 0.75

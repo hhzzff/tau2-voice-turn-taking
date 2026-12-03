@@ -24,6 +24,7 @@ from tau2.user.duplex_events import (
     DuplexScenario,
     terra_llm_args,
 )
+from tau2.user.duplex_irritation import DuplexIrritation
 from tau2.user.duplex_user_goal import CurrentUserGoal
 from tau2.user.user_simulator_streaming import VoiceStreamingUserSimulator
 from tau2.utils.llm_utils import generate
@@ -70,10 +71,12 @@ Having to reclaim an answer abandoned for somebody else's conversation is a
 concrete inconvenience: a direct concerned or mildly frustrated response is
 appropriate; do not always smooth it over with cheerful agreement. Do not
 force anger or rude wording when a brief firm correction is enough.
-For needs_repair, choose ordinary speak at a quiet boundary, or wait while the
-assistant is still speaking. Repair is not a new test event and leaves the
-required event pending. Once the issue is actually resolved, re-evaluate event
-opportunities. Satisfied goals have no unresolved_issues and pending_request="".
+For needs_repair, use speak at a quiet boundary for the actual repair only.
+If the assistant is audibly continuing a concrete mistake (for example,
+answering a bystander), use interrupt_to_repair when a real user would
+interrupt to correct it. Otherwise wait. Leave required events pending until
+the issue is resolved. Satisfied goals have no unresolved_issues and
+pending_request="".
 Quote exact available
 words with their speaker (primary/background/assistant) and entry seconds in
 evidence; ASR hypotheses can change. Quotes ground the assessment but do not
@@ -122,6 +125,13 @@ Use assistant_turn_open to avoid ordinary speech in a pause within an answer.
 It stays true while delivered audio still belongs to an assistant utterance
 or the quiet interval is too short. Use assistant_speaking for tests that
 require audible overlap.
+When interruption_retry is present, the assistant kept its original floor
+after your attempt. Choose retry_interruption at a natural opportunity or
+wait. Repeat the original request, using your own wording, and do not turn
+the retry into a new event or ask a different question. Keep the ordinary
+current_goal as it was before the interruption. If the retry limit
+was reached, drop that test request and continue the conversation or the
+next pending event. Keep unrelated ordinary conversation goals.
 Ordinary bridging turns and recall requests should follow a completed answer
 and a natural turn boundary. Do not abandon a newly asked question mid-answer
 or say "That makes sense" merely to advance to the next event.
@@ -131,6 +141,10 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
 - wait: listen; do not speak. Choose this if the current content is insufficient.
 - speak: an ordinary user turn (no event_id), only when the assistant is quiet.
   Keep the discussion concrete and elicit substantive advice when useful.
+- interrupt_to_repair: an audible interruption to correct a grounded problem
+  identified by current_goal, with no event_id.
+- retry_interruption: repeat the specified failed interruption while the
+  assistant is audibly speaking, with no event_id.
 - prepare_event: say a natural prerequisite for the named pending event without
   executing it yet. For contextual rejection, establish which person NOT to
   answer, or that your own clearly addressed asides to another person should not
@@ -227,6 +241,7 @@ class DuplexController:
     def __init__(self, scenario: DuplexScenario, dt: float):
         self.scenario = scenario
         self.dt = dt
+        self.irritation = DuplexIrritation(dt, scenario.response_quiet_seconds)
         self.pending = set(scenario.event_ids)
         self.event_order = list(scenario.event_order or scenario.event_ids)
         self.prepared = set()
@@ -279,6 +294,21 @@ class DuplexController:
             and decision.event_id not in self.pending
         ):
             reason = "That event is not pending; choose a selected, unexecuted event."
+        elif self.irritation.retry_context and decision.action not in {
+            "retry_interruption",
+            "wait",
+        }:
+            reason = "Retry the same interruption at a natural boundary, or wait."
+        elif decision.action == "retry_interruption" and not (
+            self.irritation.retry_context and assistant_speaking
+        ):
+            reason = (
+                "A retry needs a confirmed failed interruption and audible overlap."
+            )
+        elif decision.action == "interrupt_to_repair" and not (
+            assistant_speaking and self.current_goal.has_assistant_repair_evidence
+        ):
+            reason = "A repair interruption needs ongoing assistant speech and evidence of the problem."
         elif (
             decision.action == "finish"
             and self.scenario.acoustic_clarification is not None
@@ -290,6 +320,10 @@ class DuplexController:
             reason = "Have an ordinary exchange with the assistant before finishing."
         elif decision.action == "finish" and (self.pending or self.active):
             reason = "Pending events or an unfinished observation remain."
+        elif decision.action == "finish" and (
+            assistant_speaking or assistant_turn_open
+        ):
+            reason = "Let the assistant finish its turn before ending the conversation."
         elif (
             decision.action == "trigger_event"
             and self.scenario.event_order is not None
@@ -324,6 +358,7 @@ class DuplexController:
 
     def begin(self, decision, now, duration, marker, assistant_speaking):
         """Commit an event only when its actual audio is ready for playback."""
+        self.irritation.queue(decision, now, duration, self.current_goal)
         speaker = (
             {
                 "rejection.third_party": "background",
@@ -484,6 +519,7 @@ class DuplexController:
             ),
             "decisions": self.decisions,
             "current_goal": self.current_goal.model_dump(),
+            **self.irritation.report(),
             "timing_note": "Assistant observations belong to the previous output tick; timing resolution is one tick. Speech activity alone does not prove semantic correctness.",
         }
 
@@ -575,6 +611,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
 
     def _decide(self, now):
         c = self.controller
+        retry = c.irritation.retry_context
         assistant_turn_open = (
             self.last_assistant_audio_seconds >= 0
             and now - self.last_assistant_audio_seconds
@@ -610,6 +647,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "supplemental_events": self.scenario.supplemental_events,
             "required_event_order": self.scenario.event_order,
             "required_next_event": c.next_required_event,
+            "interruption_retry": retry,
+            "skipped_tasks": c.irritation.skipped_tasks,
             "backchannel_min_speech_seconds": self.scenario.backchannel_min_speech_seconds,
             "prepared_events": sorted(c.prepared),
             "executed_events": [row["event_id"] for row in c.records],
@@ -633,10 +672,15 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         )
         runtime_decision = DuplexRuntimeDecision.model_validate_json(result.content)
         runtime_decision.current_goal.validate_evidence(conversation)
-        if c.current_goal.status == "needs_repair" and (
-            runtime_decision.current_goal.status != "needs_repair"
-            or not set(c.current_goal.unresolved_issues).issubset(
-                runtime_decision.current_goal.unresolved_issues
+        proposed_goal = runtime_decision.current_goal
+        if (
+            retry is None
+            and c.current_goal.status == "needs_repair"
+            and (
+                proposed_goal.status != "needs_repair"
+                or not set(c.current_goal.unresolved_issues).issubset(
+                    proposed_goal.unresolved_issues
+                )
             )
         ):
             # Issuing our own repair is not evidence that the assistant repaired
@@ -650,14 +694,15 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     > c.goal_assessed_at
                     for row in conversation
                 )
-                for evidence in runtime_decision.current_goal.evidence
+                for evidence in proposed_goal.evidence
             ):
                 raise ValueError(
                     "Clearing an unresolved goal requires evidence from a newly heard assistant reply"
                 )
         previous_goal = c.current_goal.model_dump()
-        c.current_goal = runtime_decision.current_goal
-        c.goal_assessed_at = now
+        if retry is None:
+            c.current_goal = proposed_goal
+            c.goal_assessed_at = now
         # Goal assessment stays private; only the speech/action enters execution.
         decision = DuplexDecision.model_validate(
             runtime_decision.model_dump(exclude={"current_goal"})
@@ -728,6 +773,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if self.perception is not None:
             self.perception.observe(incoming, max(0, now - self.tick_duration_seconds))
         c = self.controller
+        c.irritation.observe(
+            now,
+            self.assistant_speaking,
+            (incoming.utterance_ids or []) if incoming else [],
+        )
         c.observe(
             now,
             self.assistant_speaking,
@@ -768,22 +818,30 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         )
         if protected or now < self.next_check:
             return TurnTakingAction(action="wait")
+        retry = c.irritation.retry_context
+        if c.irritation.interruption is not None and retry is None:
+            return TurnTakingAction(action="wait")
         if (
             self.assistant_speaking
-            and c.pending
-            and all(
-                EVENT_CATALOG[key].trigger == "assistant_silent" for key in c.pending
+            and self.scenario.acoustic_clarification is not None
+            and retry is None
+            and not c.current_goal.has_assistant_repair_evidence
+        ):
+            return TurnTakingAction(action="wait")
+        repair_possible = self.assistant_speaking and any(
+            row["role"] == "user" and row.get("source", "primary") == "primary"
+            for row in c.history
+        )
+        if not repair_possible and (
+            (not c.pending and now - self.last_assistant_audio_seconds < 1.0)
+            or (
+                self.assistant_speaking
+                and all(
+                    EVENT_CATALOG[key].trigger == "assistant_silent"
+                    for key in c.pending
+                )
             )
         ):
-            # No pending event can run while the assistant speaks, and ordinary
-            # user turns cannot interrupt. Keep listening without repeatedly
-            # freezing the audio clock for identical LLM/ASR wait decisions.
-            return TurnTakingAction(action="wait")
-        if self.assistant_speaking:
-            # Ordinary repairs are chosen after listening, using the same model.
-            if self.scenario.acoustic_clarification is not None:
-                return TurnTakingAction(action="wait")
-        if not c.pending and now - self.last_assistant_audio_seconds < 1.0:
             return TurnTakingAction(action="wait")
         self.next_check = now + self.scenario.decision_interval_seconds
         try:
@@ -1067,6 +1125,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
 
     def _perform_turn_taking_action(self, state, action):
         now = state.elapsed_samples / PCM_SAMPLE_RATE
+        if action.action == "generate_message":
+            # The decision already used played-audio history. The parent only
+            # needs one input chunk here, and the buffer can mix the text-only
+            # initialization message with later native audio.
+            state.input_turn_taking_buffer = state.input_turn_taking_buffer[-1:]
         chunk, state = super()._perform_turn_taking_action(state, action)
         record = self.acoustic_current
         if record is not None:
@@ -1149,7 +1212,17 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.last_user_speaking = (
             is_audible_chunk(chunk) and self.active_speaker != "noise"
         )
+        if action.action == "generate_message":
+            self.controller.irritation.bind(chunk)
         return chunk, state
+
+    def on_user_audio_submitted(self, chunk: UserMessage) -> None:
+        """Count the delivered action and release a task at its retry limit."""
+        controller = self.controller
+        if controller.irritation.submitted(chunk):
+            controller.feedback = (
+                "The interruption retry limit was reached. Move on from that request."
+            )
 
     @staticmethod
     def _audible_seconds(samples):
