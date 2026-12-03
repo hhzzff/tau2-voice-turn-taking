@@ -505,10 +505,12 @@ def _assess(args):
 
 def build_parser():
     """Expose event selection, preparation, execution and offline assessment."""
+    from experiments.tau_voice.local_user_cli import add_parser as add_local_user_parser
     from tau2.config import DEFAULT_DUPLEX_USER_MODEL, DEFAULT_TICK_DURATION_SECONDS
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    add_local_user_parser(commands)
     listing = commands.add_parser("list", help="List supported event IDs")
     listing.set_defaults(
         func=lambda args: print(
