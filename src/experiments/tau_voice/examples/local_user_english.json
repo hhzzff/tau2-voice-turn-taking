@@ -1,0 +1,14 @@
+{
+  "language": "English",
+  "asr": {
+    "model_path": "/path/to/x-asr-160ms"
+  },
+  "tts": {
+    "speaker": "en-p294",
+    "reference_sha256": "ed09d60e4ae319d0297ae0daf08094a19547a3ea1cdcdff70abc2532142df640",
+    "url": "http://127.0.0.1:8797/synthesize"
+  },
+  "backchannel": {
+    "enabled": false
+  }
+}
