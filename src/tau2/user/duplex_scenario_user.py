@@ -595,8 +595,9 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     "React angrily to the specific mistake you just heard. Blurt out "
                     "the correction, question the wrong detail in disbelief, or snap "
                     "at the assistant to stop. Pick whichever fits the moment. "
-                    "Be blunt and rude about the mistake in everyday speech. "
-                    "Keep it short. No name-calling, rehearsed insults or recaps "
+                    "You're furious. Swear briefly about the mistake in everyday "
+                    "language and demand a fix. Keep it short. "
+                    "No name-calling, rehearsed insults or recaps "
                     "of details the assistant got right."
                 )
             else:
