@@ -46,7 +46,8 @@ from experiments.tau_voice.duplex_bench import build_dynamic_user
 from tau2.user.duplex_events import DuplexScenario, UserPersonality
 
 plan = DuplexScenario(
-    user_context="我要订周六晚上七点的两人桌。",
+    language="English",
+    user_context="I asked for a table for two on Saturday at 7 p.m.",
     personality=UserPersonality(assertiveness="low", emotional_volatility="high"),
 )
 user = build_dynamic_user(
@@ -60,19 +61,21 @@ for assistant_chunk, known_mistake in assistant_chunks:
     user_chunk, state = user.get_next_chunk(state, assistant_chunk)
 ```
 
-`known_mistake` 由调用方在错误已发生后提供，例如“助手把周六订成了周五”。每次错误只通知一次。系统不检测错误，也不会因设置性格自动生气。通知保留到用户可以发言，已在播放的用户语音和受保护的评测事件仍优先。已有待处理通知时重复调用会报错。开始新会话会清除待处理通知。
+`known_mistake` 由调用方在错误已发生后提供，例如“The assistant booked Friday instead of Saturday.”。每次错误只通知一次。系统不检测错误，也不会因设置性格自动生气。通知保留到用户可以发言，已在播放的用户语音和受保护的评测事件仍优先。已有待处理通知时重复调用会报错。开始新会话会清除待处理通知。
 
 这句纠错使用已听见的对话和用户事实生成，不占用 `interruption.correction` 等评测事件。之后恢复常规决策，保留对话历史。情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
 
-### 复现订位错答试听
+### 复现英文订位错答试听
 
-准备一段单声道、16 kHz 的 PCM16 WAV，内容为“好的，我帮您订了周五晚上七点的两人桌。稍后您会收到短信，里面有餐厅地址和预订的信息。”下例在播放到 7.6 秒时手动注入已知错误。换录音时按实际长度调整 `--notify-at`，确保用户已经听到错误日期。
+此示例使用 API 版 `DuplexUserSimulator`，用户台词由文本模型生成，语音由 Eleven v3 合成。独立的 `local_user` 实验使用另一套本地服务，未接入此功能。
+
+准备一段单声道、16 kHz 的 PCM16 WAV，内容为 “You're all set. I've booked a table for two for Friday at seven p.m. You'll get a text with the restaurant address and your confirmation number in a few minutes.” 下例在播放到 5.2 秒时手动注入已知错误。换录音时按实际长度调整 `--notify-at`，确保用户已经听到错误日期。
 
 ```bash
 uv run python -m experiments.tau_voice.personality_demo \
-  --assistant data/simulations/user-personality-demo/assistant.wav \
+  --assistant data/simulations/user-personality-en/assistant.wav \
   --output data/simulations/personality-new \
-  --voice FGY2WhTYpPnrIDTdsKH5 --notify-at 7.6
+  --voice FGY2WhTYpPnrIDTdsKH5 --notify-at 5.2
 ```
 
 文本默认使用官方接口和 `OPENAI_API_KEY`，可通过 `--user-model` 调整模型。语音默认用 `ELEVENLABS_API_KEY`。加 `--voice-route modelhub` 可单独把 Eleven v3 和 Scribe v1 切到内部语音渠道，使用 `TERUMI_BT_AK`。

@@ -1,19 +1,22 @@
 """Exercise user reactions through the live duplex simulator and provider requests."""
 
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from experiments.tau_voice.duplex_bench import build_dynamic_user
+from experiments.tau_voice.personality_demo import collect
 from tau2.data_model.audio import AudioData
 from tau2.data_model.message import AssistantMessage
 from tau2.data_model.simulation import AudioNativeConfig
-from tau2.user.duplex_events import DuplexScenario
+from tau2.user.duplex_events import DuplexScenario, UserPersonality
 
 
 @pytest.fixture
-def requests_to_providers(monkeypatch):
+def requests_to_providers(monkeypatch, request):
+    reply = getattr(request, "param", "周六才对。")
     prompts, speech = [], []
 
     def generate(*, messages, **kwargs):
@@ -21,7 +24,7 @@ def requests_to_providers(monkeypatch):
         return AssistantMessage(
             role="assistant",
             content=json.dumps(
-                {"action": "speak", "text": "周六才对。", "reason": "纠正日期"}
+                {"action": "speak", "text": reply, "reason": "Correct the day"}
             ),
         )
 
@@ -163,3 +166,29 @@ def test_correction_without_benchmark_events_and_session_reset(
     assert "本次的错误" in prompts[0]
     assert "上一次的错误" not in prompts[0]
     assert user.save_report()["events"] == []
+
+
+@pytest.mark.parametrize("requests_to_providers", ["Saturday, please."], indirect=True)
+def test_booking_demo_requests_english_correction_and_transcription(
+    tmp_path, monkeypatch, requests_to_providers
+):
+    prompts, speech = requests_to_providers
+
+    def transcribe(audio, config):
+        assert config.language == "en"
+        return SimpleNamespace(error=None, transcript="Saturday, please.")
+
+    monkeypatch.setattr(
+        "experiments.tau_voice.personality_demo.transcribe_scribe", transcribe
+    )
+    args = SimpleNamespace(
+        output=tmp_path,
+        user_model="gpt-6.1-terra",
+        voice_route="official",
+        voice="primary",
+        notify_at=0,
+    )
+    collect(args, b"", UserPersonality(assertiveness="low", emotional_volatility="low"))
+    assert '"language": "English"' in prompts[0]
+    assert "Saturday" in prompts[0] and "Friday" in prompts[0]
+    assert speech[0][0] == "[calm] Saturday, please."

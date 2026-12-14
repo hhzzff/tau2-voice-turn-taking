@@ -27,7 +27,7 @@ from tau2.utils.llm_utils import duplex_text_route
 from tau2.voice.transcription.transcribe import transcribe_scribe
 from tau2.voice.utils.audio_preprocessing import convert_to_pcm16
 
-MISTAKE = "助手把我要求的周六晚七点两人桌订成了周五，时间和人数没错。"
+MISTAKE = "The assistant booked Friday instead of Saturday. The time and party size are correct."
 FORMAT = AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=PCM_SAMPLE_RATE)
 
 
@@ -39,8 +39,12 @@ def collect(args, assistant, personality):
     directory.mkdir(parents=True, exist_ok=False)
     plan = DuplexScenario(
         personality=personality,
-        topic="餐厅订位",
-        user_context="刚才我明确让助手订周六晚上七点的两人桌，希望它更正并确认日期。",
+        language="English",
+        topic="Restaurant reservation",
+        user_context=(
+            "I asked for a table for two on Saturday at 7 p.m. "
+            "I want the assistant to fix the booking and confirm the day."
+        ),
         user_model=args.user_model,
         transcription_model="scribe_v1",
     )
@@ -90,7 +94,7 @@ def collect(args, assistant, personality):
         pcm_wav(np.frombuffer(delivery.data, dtype="<i2"), delivery.format.sample_rate)
     )
     result = transcribe_scribe(
-        delivery, TranscriptionConfig(model="scribe_v1", language="zh", gateway=gateway)
+        delivery, TranscriptionConfig(model="scribe_v1", language="en", gateway=gateway)
     )
     if result.error or not result.transcript:
         raise RuntimeError(result.error or "Empty user transcript")
@@ -119,7 +123,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assistant", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--notify-at", type=float, default=7.6)
+    parser.add_argument("--notify-at", type=float, default=5.2)
     parser.add_argument(
         "--voice-route", choices=["official", "modelhub"], default="official"
     )
