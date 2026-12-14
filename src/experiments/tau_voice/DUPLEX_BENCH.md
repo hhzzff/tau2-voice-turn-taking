@@ -34,7 +34,7 @@ uv run python -m experiments.tau_voice.duplex_bench run \
 
 | assertiveness | emotional_volatility | 收到错误通知后的反应 |
 | --- | --- | --- |
-| high | high | 可以在助手说话时插话，愤怒斥责并要求纠正 |
+| high | high | 可以在助手说话时插话，直接纠正、反问或喝止助手，用愤怒的口语针对具体错误，避免人身攻击 |
 | high | low | 可以插话，平静、礼貌地纠正 |
 | low | high | 等助手说完再发火 |
 | low | low | 等助手说完再平静纠正 |

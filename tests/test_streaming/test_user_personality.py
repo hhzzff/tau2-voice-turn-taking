@@ -192,3 +192,41 @@ def test_booking_demo_requests_english_correction_and_transcription(
     assert '"language": "English"' in prompts[0]
     assert "Saturday" in prompts[0] and "Friday" in prompts[0]
     assert speech[0][0] == "[calm] Saturday, please."
+
+
+@pytest.mark.parametrize(
+    "requests_to_providers", ["Friday? I said Saturday!"], indirect=True
+)
+def test_angry_interruption_targets_the_mistake_without_name_calling(
+    tmp_path, requests_to_providers
+):
+    prompts, speech = requests_to_providers
+    user = build_dynamic_user(
+        DuplexScenario(
+            language="English",
+            assistant_observation="proportional",
+            user_context="I asked for Saturday.",
+            personality=UserPersonality(
+                assertiveness="high", emotional_volatility="high"
+            ),
+        ),
+        tmp_path,
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+    state = user.get_init_state()
+    user.notify_anomaly("Booked Friday instead of Saturday.")
+    _, state = user.get_next_chunk(
+        state,
+        AssistantMessage(
+            role="assistant", content="Booked for Friday", contains_speech=True
+        ),
+    )
+    assert "No name-calling" in prompts[0]
+    assert "scathing rebuke" not in prompts[0]
+    assert speech[0][0] == "[furious][shouts] Friday? I said Saturday!"
+    next_utterance(user, state)
+    assert "No name-calling" not in prompts[1]

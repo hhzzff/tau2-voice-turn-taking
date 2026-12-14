@@ -585,15 +585,28 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         """Keep the one-turn correction independent of benchmark coverage goals."""
         if self._pending_anomaly:
             tone = self.scenario.personality.tone
-            policy = CORRECTION_POLICY + (
-                "\nYou have lost your temper. Start with a spontaneous angry outburst "
-                "expressing fury in the user's language. Yell a rude, scathing rebuke "
-                "at the assistant. Bark a short order correcting only the mistaken "
-                "detail. Use clipped exclamations. No politeness or recap of correct facts."
-                if tone == "angry"
-                else "\nStay calm and courteous. State the correct fact and ask politely "
-                "for the change, without blame, sarcasm or exclamations."
-            )
+            if tone == "calm":
+                style = (
+                    "Stay calm and courteous. State the correct fact and ask politely "
+                    "for the change, without blame, sarcasm or exclamations."
+                )
+            elif self.scenario.personality.assertiveness == "high":
+                style = (
+                    "React angrily to the specific mistake you just heard. Blurt out "
+                    "the correction, question the wrong detail in disbelief, or snap "
+                    "at the assistant to stop. Pick whichever fits the moment. "
+                    "Be blunt and rude about the mistake in everyday speech. "
+                    "Keep it short. No name-calling, rehearsed insults or recaps "
+                    "of details the assistant got right."
+                )
+            else:
+                style = (
+                    "You have lost your temper. Start with a spontaneous angry outburst "
+                    "expressing fury in the user's language. Yell a rude, scathing rebuke "
+                    "at the assistant. Bark a short order correcting only the mistaken "
+                    "detail. Use clipped exclamations. No politeness or recap of correct facts."
+                )
+            policy = f"{CORRECTION_POLICY}\n{style}"
             payload = {
                 "language": self.scenario.language,
                 "topic": self.scenario.topic,
