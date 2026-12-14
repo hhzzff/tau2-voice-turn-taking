@@ -28,6 +28,57 @@ uv run python -m experiments.tau_voice.duplex_bench run \
 
 在线 judge 默认沿用本次试验的渠道，可用 `--judge-route official|modelhub` 独立覆盖。`assess --judge-model ...` 默认通过官方渠道重评，内部部署需同时传 `--judge-route modelhub`。`run_config.json` 保存渠道和所请求的模型，`llm_calls/` 保存文本服务返回的模型标识。
 
+## 助手出错时的用户性格
+
+在 `DuplexScenario` 里配置 `personality`。每个维度必须明确选 `high` 或 `low`。省略整个字段时沿用原来的决策流程。性格可以单独使用，此时不需要选择评测事件。
+
+| assertiveness | emotional_volatility | 收到错误通知后的反应 |
+| --- | --- | --- |
+| high | high | 可以在助手说话时插话，愤怒斥责并要求纠正 |
+| high | low | 可以插话，平静、礼貌地纠正 |
+| low | high | 等助手说完再发火 |
+| low | low | 等助手说完再平静纠正 |
+
+沿用现有的 `build_dynamic_user` 构建模拟器。下面的代码假定已准备好 `output`、`config` 和逐帧输入 `assistant_chunks`。
+
+```python
+from experiments.tau_voice.duplex_bench import build_dynamic_user
+from tau2.user.duplex_events import DuplexScenario, UserPersonality
+
+plan = DuplexScenario(
+    user_context="我要订周六晚上七点的两人桌。",
+    personality=UserPersonality(assertiveness="low", emotional_volatility="high"),
+)
+user = build_dynamic_user(
+    plan, output, config, "FGY2WhTYpPnrIDTdsKH5", "unused-background",
+    "eleven_v3", tts_provider="elevenlabs",
+)
+state = user.get_init_state()
+for assistant_chunk, known_mistake in assistant_chunks:
+    if known_mistake:
+        user.notify_anomaly(known_mistake)
+    user_chunk, state = user.get_next_chunk(state, assistant_chunk)
+```
+
+`known_mistake` 由调用方在错误已发生后提供，例如“助手把周六订成了周五”。每次错误只通知一次。系统不检测错误，也不会因设置性格自动生气。通知保留到用户可以发言，已在播放的用户语音和受保护的评测事件仍优先。已有待处理通知时重复调用会报错。开始新会话会清除待处理通知。
+
+这句纠错使用已听见的对话和用户事实生成，不占用 `interruption.correction` 等评测事件。之后恢复常规决策，保留对话历史。情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
+
+### 复现订位错答试听
+
+准备一段单声道、16 kHz 的 PCM16 WAV，内容为“好的，我帮您订了周五晚上七点的两人桌。稍后您会收到短信，里面有餐厅地址和预订的信息。”下例在播放到 7.6 秒时手动注入已知错误。换录音时按实际长度调整 `--notify-at`，确保用户已经听到错误日期。
+
+```bash
+uv run python -m experiments.tau_voice.personality_demo \
+  --assistant data/simulations/user-personality-demo/assistant.wav \
+  --output data/simulations/personality-new \
+  --voice FGY2WhTYpPnrIDTdsKH5 --notify-at 7.6
+```
+
+文本默认使用官方接口和 `OPENAI_API_KEY`，可通过 `--user-model` 调整模型。语音默认用 `ELEVENLABS_API_KEY`。加 `--voice-route modelhub` 可单独把 Eleven v3 和 Scribe v1 切到内部语音渠道，使用 `TERUMI_BT_AK`。
+
+每个子目录按主动性、情绪波动的顺序命名。听 `synthesized_audio/0001.wav` 可比较原声，`user.wav` 是模拟器实际输出经电话通道处理后解码的单轨。查看 `reaction.json` 对照脚本和输出转写，`perception.json` 记录用户决策时已听见的助手内容，`synthesis.json` 保存合成参数。助手使用固定录音，无法据此判断实时模型的让话行为。
+
 ## 三模型同顺序、同剧情比较
 
 场景模板 `scenarios/picnic_matched_three_models.json` 用于 Grok、Gemini Live、Doubao Seeduplex。`event_order` 必须是全部覆盖目标（含附和、CTC）的完整排列；控制器拒绝越序触发。`conversation_outline` 给出共同主题阶段，`event_guidance` 约束各事件的语义目标，台词和插入时机仍由用户 LLM 根据实际已播放音频决定。`prepare_event` 可提前建立记忆事实，不推进事件顺序。背景问话固定为向 Jamie 询问门口钥匙；CTC 使用此前共享的 sesame 过敏事实，不能只凭私有计划判断刺激有效。

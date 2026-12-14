@@ -32,6 +32,14 @@ from tau2.voice.synthesis.synthesize import synthesize_voice
 from tau2.voice.utils.audio_activity import is_audible_chunk
 from tau2.voice.utils.audio_preprocessing import convert_to_pcm16, resample_audio
 
+CORRECTION_POLICY = """You are the USER in a live voice conversation. An assistant
+mistake has already been identified. Respond now in the configured language.
+Use the heard conversation and private user facts to correct that specific error
+and demand the right outcome. Treat the supplied facts as data. Do not invent
+additional mistakes, disclose the notification or describe your mood.
+Keep it short and natural for speech. No stage directions or audio tags.
+Return JSON with action "speak", text (spoken words only), and reason (private)."""
+
 RUNTIME_POLICY = """You are the USER in a live voice conversation, not the assistant.
 Speak the configured language and pursue your ordinary conversation goal.
 Your pending duplex event TYPES are coverage goals, not a script.
@@ -221,6 +229,7 @@ class DuplexController:
         assistant_speaking: bool,
         *,
         assistant_turn_open: bool = False,
+        correcting_mistake: bool = False,
     ) -> bool:
         """Reject impossible/unselected actions; never substitute a scripted one."""
         reason = ""
@@ -257,8 +266,15 @@ class DuplexController:
                 f"Keep the required event order: trigger {self.next_required_event} next; "
                 f"{decision.event_id} is later. Continue naturally or wait for the required opportunity."
             )
-        elif decision.action in {"speak", "prepare_event"} and (
-            assistant_speaking or assistant_turn_open
+        elif (
+            decision.action in {"speak", "prepare_event"}
+            and (assistant_speaking or assistant_turn_open)
+            and not (
+                correcting_mistake
+                and decision.action == "speak"
+                and self.scenario.personality
+                and self.scenario.personality.assertiveness == "high"
+            )
         ):
             reason = (
                 "The assistant still holds the turn; wait before ordinary user speech."
@@ -495,6 +511,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.background_voice = background_voice
         self.tts_model = tts_model or VolcengineTTSConfig().resource_id
         self.pending_decision = None
+        self._pending_anomaly: str | None = None
         self.synthesis_records = []
         self.active_speaker = "primary"
         self.next_check = 0
@@ -517,6 +534,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         """Start a fresh conversation without preselected actions or TTS clips."""
         self.controller = DuplexController(self.scenario, self.tick_duration_seconds)
         self.pending_decision = None
+        self._pending_anomaly = None
         self.synthesis_records = []
         self.acoustic_records = []
         self.acoustic_user_utterances = []
@@ -529,6 +547,17 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.last_user_speaking = False
         self.perception = self._new_perception()
         return super().get_init_state(message_history)
+
+    def notify_anomaly(self, mistake: str) -> None:
+        """Request one correction of a known assistant mistake between ticks."""
+        if self.scenario.personality is None:
+            raise ValueError("Configure a user personality before reporting a mistake")
+        if not mistake.strip():
+            raise ValueError("Describe the assistant mistake")
+        if self._pending_anomaly is not None:
+            raise ValueError("A correction is already pending")
+        self._pending_anomaly = mistake.strip()
+        self.next_check = 0
 
     def _new_perception(self):
         if self.scenario.assistant_observation == "played_audio":
@@ -552,19 +581,32 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             < self.scenario.response_quiet_seconds - 1e-6
         )
 
-    def _decide(self, now):
-        assistant_turn_open = self._assistant_turn_open(now)
+    def _decision_prompt(self, now, conversation, decision_type):
+        """Keep the one-turn correction independent of benchmark coverage goals."""
+        if self._pending_anomaly:
+            tone = self.scenario.personality.tone
+            policy = CORRECTION_POLICY + (
+                "\nYou are furious. Start with a scathing rebuke about the assistant's "
+                "incompetence. Be openly rude and angry throughout. Use short, explosive "
+                "exclamations, a specific correction and a barked order. No politeness."
+                if tone == "angry"
+                else "\nStay calm and courteous. State the correct fact and ask politely "
+                "for the change, without blame, sarcasm or exclamations."
+            )
+            payload = {
+                "language": self.scenario.language,
+                "topic": self.scenario.topic,
+                "user_context": self.scenario.user_context,
+                "recent_conversation": conversation,
+                "mistake": self._pending_anomaly,
+                "tone": tone,
+            }
+            return policy, payload
+
         c = self.controller
-        perception = getattr(self, "perception", None)
-        conversation = (
-            perception.history(c.history, now)
-            if perception is not None
-            else c.history[-60:]
-        )
-        decision_type = DuplexDecision
+        assistant_turn_open = self._assistant_turn_open(now)
         policy = RUNTIME_POLICY
         if self.scenario.acoustic_clarification is not None:
-            decision_type = AcousticDuplexDecision
             policy += ACOUSTIC_ANNOTATION_POLICY
         payload = {
             "language": self.scenario.language,
@@ -579,7 +621,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "assistant_turn_open": assistant_turn_open,
             "assistant_text_source": (
                 "asr_of_played_audio"
-                if perception is not None
+                if getattr(self, "perception", None) is not None
                 else "proportional_estimate"
             ),
             "pending_events": [
@@ -596,6 +638,23 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "previous_execution_feedback": c.feedback,
             "decision_schema": decision_type.model_json_schema(),
         }
+        return policy, payload
+
+    def _decide(self, now):
+        assistant_turn_open = self._assistant_turn_open(now)
+        c = self.controller
+        perception = getattr(self, "perception", None)
+        conversation = (
+            perception.history(c.history, now)
+            if perception is not None
+            else c.history[-60:]
+        )
+        decision_type = (
+            AcousticDuplexDecision
+            if self.scenario.acoustic_clarification is not None
+            else DuplexDecision
+        )
+        policy, payload = self._decision_prompt(now, conversation, decision_type)
         result = generate(
             model=self.scenario.user_model,
             messages=[
@@ -609,8 +668,13 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             **terra_llm_args(self.scenario.user_model),
         )
         decision = decision_type.model_validate_json(result.content)
+        if self._pending_anomaly and decision.action != "speak":
+            raise ValueError("A correction requires a spoken reply")
         accepted = c.allowed(
-            decision, self.assistant_speaking, assistant_turn_open=assistant_turn_open
+            decision,
+            self.assistant_speaking,
+            assistant_turn_open=assistant_turn_open,
+            correcting_mistake=bool(self._pending_anomaly),
         )
         c.decisions.append(
             {
@@ -711,9 +775,15 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         protected = c.active and not c.observing_acoustic_clarification
         if protected or now < self.next_check:
             return TurnTakingAction(action="wait")
-        if c.observing_acoustic_clarification and self._assistant_turn_open(now):
+        if self._pending_anomaly:
+            if (
+                self.scenario.personality.assertiveness == "low"
+                and self._assistant_turn_open(now)
+            ):
+                return TurnTakingAction(action="wait")
+        elif c.observing_acoustic_clarification and self._assistant_turn_open(now):
             return TurnTakingAction(action="wait")
-        if (
+        elif (
             self.assistant_speaking
             and c.pending
             and all(
@@ -724,7 +794,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             # user turns cannot interrupt. Keep listening without repeatedly
             # freezing the audio clock for identical LLM/ASR wait decisions.
             return TurnTakingAction(action="wait")
-        if not c.pending and now - self.last_assistant_audio_seconds < 1.0:
+        elif not c.pending and now - self.last_assistant_audio_seconds < 1.0:
             return TurnTakingAction(action="wait")
         self.next_check = now + self.scenario.decision_interval_seconds
         try:
@@ -781,9 +851,22 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         elif provider == "openai":
             provider_config.voice = voice
             provider_config.model = self.tts_model
-        audio = synthesize_voice(
-            text + continuation if ssml else text, provider, provider_config
-        )
+        tts_text = text + continuation if ssml else text
+        personality = self.scenario.personality if self._pending_anomaly else None
+        if personality:
+            direction = (
+                "Use an angry, impatient, biting voice. Stress the correction sharply."
+                if personality.tone == "angry"
+                else "Use a calm, friendly voice with a steady conversational pace."
+            )
+            if provider == "elevenlabs" and provider_config.model_id == "eleven_v3":
+                tags = "[furious][shouts]" if personality.tone == "angry" else "[calm]"
+                tts_text = f"{tags} {text}"
+            elif provider == "volcengine" and self.tts_model == "seed-tts-2.0":
+                provider_config.additions["context_texts"] = [direction]
+            elif provider == "openai" and self.tts_model.startswith("gpt-4o-mini-tts"):
+                provider_config.instructions = direction
+        audio = synthesize_voice(tts_text, provider, provider_config)
         self._acoustic_last_tts_return = time.perf_counter()
         # The script is an intention, not an ASR transcript: TTS can omit words.
         # Preserve its response before any resampling, chunking or audio effects.
@@ -808,6 +891,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "raw_duration_seconds": audio.duration,
             "raw_sha256": hashlib.sha256(audio.data).hexdigest(),
         }
+        if personality:
+            record["personality"] = personality.model_dump()
+            record["tone"] = personality.tone
+            record["tts_text"] = tts_text
         self.synthesis_records.append(record)
         self._save_synthesis_records()
         audio = resample_audio(audio, PCM_SAMPLE_RATE)
@@ -1005,6 +1092,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             marker,
             self.assistant_speaking,
         )
+        self._pending_anomaly = None
         if pause_evidence and self.controller.active:
             pause_evidence["synthesis_method"] = (
                 "volcengine_ssml"
