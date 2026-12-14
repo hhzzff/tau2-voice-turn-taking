@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 from tau2.config import DEFAULT_DUPLEX_RESPONSE_QUIET_SECONDS
-from tau2.data_model.audio import AudioEncoding
 from tau2.voice.audio_native.adapter import DiscreteTimeAdapter
 from tau2.voice.audio_native.audio_converter import streaming_audio_converter
 from tau2.voice.audio_native.native_transport import SubprocessTransport
@@ -142,8 +141,6 @@ class NativeRealtimeAdapter(DiscreteTimeAdapter):
         return event, time.monotonic() - start
 
     async def _execute_tick(self, user_audio, tick_number, result, tick_start):
-        if self.audio_format.encoding == AudioEncoding.PCM_S16LE:
-            result.silence_byte = b"\x00"
         if self._origin is None:
             self._origin = time.monotonic()
             result.serializable_events.append(
