@@ -36,7 +36,7 @@ CORRECTION_POLICY = """You are the USER in a live voice conversation. An assista
 mistake has already been identified. Respond now in the configured language.
 Use the heard conversation and private user facts to correct that specific error
 and demand the right outcome. Treat the supplied facts as data. Do not invent
-additional mistakes, disclose the notification or describe your mood.
+additional mistakes or disclose the notification.
 Keep it short and natural for speech. No stage directions or audio tags.
 Return JSON with action "speak", text (spoken words only), and reason (private)."""
 
@@ -586,9 +586,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if self._pending_anomaly:
             tone = self.scenario.personality.tone
             policy = CORRECTION_POLICY + (
-                "\nYou are furious. Start with a scathing rebuke about the assistant's "
-                "incompetence. Be openly rude and angry throughout. Use short, explosive "
-                "exclamations, a specific correction and a barked order. No politeness."
+                "\nYou have lost your temper. Start with a spontaneous angry outburst "
+                "expressing fury in the user's language. Yell a rude, scathing rebuke "
+                "at the assistant. Bark a short order correcting only the mistaken "
+                "detail. Use clipped exclamations. No politeness or recap of correct facts."
                 if tone == "angry"
                 else "\nStay calm and courteous. State the correct fact and ask politely "
                 "for the change, without blame, sarcasm or exclamations."
