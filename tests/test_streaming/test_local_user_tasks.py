@@ -167,6 +167,10 @@ def test_budget_keeps_exact_evidence():
             dict(role="agent", content=answer),
         ],
     )
+    payload["floor"] = {"kind": "LISTEN"}
+    compact_review(payload)
+    assert len(payload["recent_exchanges"]) == 3
+    payload["floor"] = {"kind": "RESPOND"}
     compact_review(payload)
     assert payload["latest_agent_text"] == answer
     assert str(payload).count(answer) == 1

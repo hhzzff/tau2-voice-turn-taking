@@ -197,6 +197,10 @@ def reaction(session, state, wire):
 
 def compact_review(payload):
     """Retain current evidence verbatim once and bound older task history."""
+    # Preserve the live insertion context: prefix-only decisions are sensitive
+    # to which words are repeated in the current observation.
+    if payload.get("floor", {}).get("kind") == "LISTEN":
+        return
     review = payload["agenda"]["review_task"]
     known = {
         review["heard_reply"],
