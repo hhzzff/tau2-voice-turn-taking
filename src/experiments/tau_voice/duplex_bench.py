@@ -510,7 +510,10 @@ def _assess(args):
 def build_parser():
     """Expose event selection, preparation, execution and offline assessment."""
     from experiments.tau_voice.local_user_cli import add_parser as add_local_user_parser
-    from tau2.config import DEFAULT_DUPLEX_USER_MODEL, DEFAULT_TICK_DURATION_SECONDS
+    from tau2.config import (
+        DEFAULT_DUPLEX_TICK_DURATION_SECONDS,
+        DEFAULT_DUPLEX_USER_MODEL,
+    )
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -612,8 +615,8 @@ def build_parser():
     execution.add_argument(
         "--tick-duration",
         type=float,
-        default=DEFAULT_TICK_DURATION_SECONDS,
-        help="Simulation tick duration in seconds",
+        default=DEFAULT_DUPLEX_TICK_DURATION_SECONDS,
+        help="Simulation tick duration in seconds (default: %(default)s)",
     )
     execution.add_argument("--max-seconds", type=int)
     execution.add_argument(
