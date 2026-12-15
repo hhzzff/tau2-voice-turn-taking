@@ -15,8 +15,16 @@ A clock policy in which simulation time waits for the current step's computation
 **Tick computation time**:
 The elapsed wall-clock time required to complete one simulation step. It is recorded separately from conversation audio time.
 
-**Acoustic clarification task**:
-A conversation task in which selected words in user speech are acoustically degraded and the agent can request clarification. The user simulator knows its intended meaning but is unaware of the degradation; the evaluator knows the targeted words and applied degradation.
+**User correction（用户纠错）**:
+The user points out a specific mistake the assistant has made and supplies the correct information or asks the assistant to fix it. The user may interrupt or wait for the assistant to finish.
+_Avoid_: correction without naming the speaker
+
+**Assistant clarification（助手澄清）**:
+The assistant asks the user a targeted question to resolve something it could not hear clearly or interpret unambiguously. The assistant can ask before making any mistake.
+_Avoid_: clarification without naming the speaker
+
+**Acoustic clarification task（声学澄清任务）**:
+A task that evaluates **Assistant clarification** when selected words in the user's speech are hard to hear. The user simulator knows what it meant to say but is unaware of the degradation, while the evaluator knows which words were affected and how.
 
 **Dynamic user simulation**:
 A conversation in which the user's next action and speech can respond to the agent output actually received during that run.

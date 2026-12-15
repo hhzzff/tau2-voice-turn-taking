@@ -65,7 +65,16 @@ for assistant_chunk, known_mistake in assistant_chunks:
 
 `known_mistake` 由调用方在错误已发生后提供，例如“The assistant booked Friday instead of Saturday.”。每次错误只通知一次。系统不检测错误，也不会因设置性格自动生气。通知保留到用户可以发言，已在播放的用户语音和受保护的评测事件仍优先。已有待处理通知时重复调用会报错。开始新会话会清除待处理通知。
 
-这句纠错使用已听见的对话和用户事实生成，不占用 `interruption.correction` 等评测事件。之后恢复常规决策，保留对话历史。情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
+**用户纠错**指用户指出助手已经犯的错误。Personality 触发的用户纠错是临时插入的动作，不占用预设的 `interruption.correction` 事件。模拟器根据已听见的对话和用户事实生成纠错语句，之后保留对话历史，恢复常规决策。
+
+以用户要求订两人桌为例，区分以下两种情况。
+
+| 助手说 | 用户说 | 对话中发生了什么 |
+| --- | --- | --- |
+| “How many people was that?” | “Two.” | **助手澄清**。助手没听清人数，用户回答问题。 |
+| “I’ve booked a table for three.” | “I said a table for two!” | **用户纠错**。助手订错了人数，用户指出错误。 |
+
+情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
 
 ### 复现英文订位错答试听
 
@@ -163,6 +172,10 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.fo
 结果自动保存到 `data/simulations/duplex_<时间>/`。默认被测语音模型沿用 `config.py` 的 OpenAI 模型配置；用户决策、Topic 生成和语义评审默认使用 Terra，用户模拟器 TTS 和凭据按所选渠道配置。可用 `--model` 改被测模型，`--user-model` 改用户决策模型，`--provider` 切换已有语音提供方。
 
 ## 声学澄清
+
+**声学澄清任务**通过遮挡用户语音中的关键词，观察助手是否会针对没听清的信息追问。**助手澄清**也可能发生在语音清晰但意思有歧义时。预设事件 `proactive.clarification` 评测助手向用户追问，`interruption.clarification` 则是用户打断助手，请助手解释刚才的话。
+
+单独做声学澄清任务时，模拟器会跳过临时插入的用户纠错，把干扰加在第一句常规用户发言上。仅有用户纠错时，声学任务仍未完成。
 
 单独测试目标词退化时，在官方示例中将 `--events rejection.noise --no-proactive-opportunities` 替换为 `--acoustic-clarification dropchunk`。混合测试选中 `proactive.clarification` 时，退化施加在该动作发出的请求上，其余轮次保留原声。场景的 `acoustic_clarification.alignment_route` 可单独设为 `modelhub`，仅用于内部词对齐。要混合测试，同时传入 `--events` 和 `--acoustic-clarification`。使用 `dns_noise` 时还需通过 `--dns-noise-path` 提供本地噪声 WAV 文件或目录。官方渠道的词对齐需要 `ELEVENLABS_API_KEY`。
 

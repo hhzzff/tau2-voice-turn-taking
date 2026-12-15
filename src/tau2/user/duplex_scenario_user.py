@@ -200,6 +200,7 @@ class DuplexController:
         self.records = []
         self.decisions = []
         self.history = []
+        self.has_task_turn = False
         self.active = None
         self.observing_until = None
         self.finished = False
@@ -251,10 +252,7 @@ class DuplexController:
         elif (
             decision.action == "finish"
             and self.scenario.acoustic_clarification is not None
-            and not (
-                any(row["role"] == "user" for row in self.history)
-                and self.heard_assistant_audio
-            )
+            and not (self.has_task_turn and self.heard_assistant_audio)
         ):
             reason = "Have an ordinary exchange with the assistant before finishing."
         elif decision.action == "finish" and (self.pending or self.active):
@@ -304,7 +302,16 @@ class DuplexController:
         self.feedback = reason
         return not reason
 
-    def begin(self, decision, now, duration, marker, assistant_speaking):
+    def begin(
+        self,
+        decision,
+        now,
+        duration,
+        marker,
+        assistant_speaking,
+        *,
+        correcting_mistake=False,
+    ):
         """Commit an event only when its actual audio is ready for playback."""
         speaker = (
             {
@@ -333,6 +340,8 @@ class DuplexController:
                 "noise": decision.noise if speaker == "noise" else None,
             }
         )
+        if not correcting_mistake:
+            self.has_task_turn = True
         if decision.action == "prepare_event":
             self.prepared.add(decision.event_id)
         if decision.action == "trigger_event":
@@ -1025,6 +1034,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 return UserMessage(role="user", content=""), state
             marker = pause_evidence["start_seconds"]
         now = state.elapsed_samples / PCM_SAMPLE_RATE
+        correcting_mistake = self._pending_anomaly is not None
         if self.scenario.acoustic_clarification is not None:
             record = {
                 "id": f"user-{len(self.acoustic_user_utterances) + 1:04d}",
@@ -1042,12 +1052,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 "delivered_modified_samples": 0,
                 "status": "prepared",
             }
-            # Mixed runs target the clarification request itself. Standalone
-            # acoustic trials retain the first primary utterance convention.
+            # A user correction must leave the acoustic task for the intended request.
             target_turn = (
                 is_event and decision.event_id == "proactive.clarification"
                 if "proactive.clarification" in self.scenario.event_ids
-                else not background and not noise
+                else not background and not noise and not correcting_mistake
             )
             if target_turn and not self.acoustic_records:
                 preparation_started = time.perf_counter()
@@ -1112,6 +1121,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             len(samples) / PCM_SAMPLE_RATE,
             marker,
             self.assistant_speaking,
+            correcting_mistake=correcting_mistake,
         )
         self._pending_anomaly = None
         if pause_evidence and self.controller.active:
