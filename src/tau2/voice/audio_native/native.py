@@ -8,11 +8,12 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
-from tau2.data_model.audio import AudioEncoding
+from tau2.config import DEFAULT_DUPLEX_RESPONSE_QUIET_SECONDS
 from tau2.voice.audio_native.adapter import DiscreteTimeAdapter
 from tau2.voice.audio_native.audio_converter import streaming_audio_converter
 from tau2.voice.audio_native.native_transport import SubprocessTransport
 from tau2.voice.audio_native.tick_result import UtteranceTranscript
+from tau2.voice.utils.audio_activity import pcm16_is_audible
 
 
 def worker_command(python, source, worker_class):
@@ -81,6 +82,8 @@ class NativeRealtimeAdapter(DiscreteTimeAdapter):
         self._ticks = self._submitted = self._completed = 0
         self._cumulative_user_audio_ms = 0
         self._origin = None
+        self._utterance = None
+        self._quiet_ms = 0
 
     def disconnect(self):
         """Cancel queued input and reap the session process, including in-flight inference."""
@@ -138,8 +141,6 @@ class NativeRealtimeAdapter(DiscreteTimeAdapter):
         return event, time.monotonic() - start
 
     async def _execute_tick(self, user_audio, tick_number, result, tick_start):
-        if self.audio_format.encoding == AudioEncoding.PCM_S16LE:
-            result.silence_byte = b"\x00"
         if self._origin is None:
             self._origin = time.monotonic()
             result.serializable_events.append(
@@ -173,19 +174,30 @@ class NativeRealtimeAdapter(DiscreteTimeAdapter):
         pcm = base64.b64decode(event["audio_pcm16_b64"], validate=True)
         if len(pcm) % 2:
             raise ValueError("Incomplete native PCM16 sample")
-        if event.get("cancel_pending") and result.agent_audio_bytes:
-            result.truncated_audio_bytes += result.agent_audio_bytes
-            result.agent_audio_chunks.clear()
-            result.was_truncated = True
+        if event.get("cancel_pending"):
+            self.cancel_pending_playback(result)
+            self._utterance = None
         audio = self.converter.convert_output(pcm)
-        item = f"native-{self._completed}"
-        if audio and any(pcm):
-            self._utterance_transcripts[item] = UtteranceTranscript(
-                item_id=item,
-                audio_bytes_received=len(audio),
-                transcript_received=event.get("text", ""),
-            )
+        if pcm16_is_audible(pcm):
+            self._quiet_ms = 0
+            if self._utterance is None:
+                self._utterance = UtteranceTranscript(
+                    item_id=f"native-{self._completed}"
+                )
+                self._utterance_transcripts[self._utterance.item_id] = self._utterance
+        else:
+            self._quiet_ms += self.native_width_ms
+            if self._quiet_ms >= 1000 * DEFAULT_DUPLEX_RESPONSE_QUIET_SECONDS:
+                self._utterance = None
+        if audio:
+            item = None
+            if self._utterance is not None:
+                item = self._utterance.item_id
+                self._utterance.add_audio(len(audio))
+                self._utterance.add_transcript(event.get("text", ""))
             result.agent_audio_chunks.append((audio, item))
+        if event.get("end_of_turn"):
+            self._utterance = None
         record = {
             "type": "native_generation",
             "native_block": self._completed,

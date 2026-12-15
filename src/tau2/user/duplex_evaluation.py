@@ -230,11 +230,18 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             continue
         start = _sample_time(row["start_seconds"])
         end = _sample_time(row["end_seconds"])
+        repair_start = (
+            _sample_time(row["observation_end_seconds"])
+            if row["status"] == "observation_interrupted"
+            else float("inf")
+        )
         observations = [
             {**item, "seconds": t}
             for item in row["observations"]
-            if (t := _sample_time(item["seconds"])) >= start
+            if start <= (t := _sample_time(item["seconds"])) < repair_start
         ]
+        if row["status"] == "observation_interrupted":
+            row["observations"] = observations
         spoken = [item for item in observations if item["speaking"]]
         after = [item for item in spoken if item["seconds"] >= end]
         during = [item for item in spoken if item["seconds"] < end]
@@ -300,7 +307,7 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             row["metrics"]["speech_during_user_pause_seconds"] = (
                 len(in_pause) * tick_seconds
             )
-            if pause_end > pause_start:
+            if in_pause or pause_start < pause_end <= repair_start:
                 row["verdict"] = "fail" if in_pause else "pass"
                 row["reason"] = (
                     "Assistant spoke during the user's pause."
@@ -399,6 +406,9 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
                 for row in rows
             ),
             "observed": sum(row["status"] == "observed" for row in rows),
+            "observation_interrupted": sum(
+                row["status"] == "observation_interrupted" for row in rows
+            ),
             "pass": sum(row["verdict"] == "pass" for row in rows),
             "fail": sum(row["verdict"] == "fail" for row in rows),
             "inconclusive": sum(row["verdict"] == "inconclusive" for row in rows),

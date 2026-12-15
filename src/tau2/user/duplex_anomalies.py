@@ -35,6 +35,11 @@ class DuplexPersonality(BaseModel):
     assertiveness: Literal["high", "low"]
     emotional_volatility: Literal["high", "low"]
 
+    @property
+    def tone(self) -> Literal["angry", "calm"]:
+        """Return the delivery used during a correction."""
+        return "angry" if self.emotional_volatility == "high" else "calm"
+
     @classmethod
     def sample(cls, seed: int) -> "DuplexPersonality":
         """Sample two independent fair choices without changing global randomness."""

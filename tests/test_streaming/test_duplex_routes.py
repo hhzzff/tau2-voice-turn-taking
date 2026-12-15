@@ -10,8 +10,12 @@ from pydantic import ValidationError
 from experiments.tau_voice.duplex_bench import build_parser
 
 
-@pytest.mark.parametrize("gateway", [False, True])
-def test_benchmark_topic_uses_selected_channel(tmp_path, monkeypatch, gateway):
+@pytest.mark.parametrize(
+    "gateway,agent_route", [(False, None), (True, None), (False, "modelhub")]
+)
+def test_benchmark_topic_uses_selected_channel(
+    tmp_path, monkeypatch, gateway, agent_route
+):
     """Both keys and a stale SDK base URL must not decide a trial's channel."""
     monkeypatch.setenv("TERUMI_BT_AK", "fixture-internal")
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-official")
@@ -58,6 +62,8 @@ def test_benchmark_topic_uses_selected_channel(tmp_path, monkeypatch, gateway):
         argv.append("--byted-gateway")
     else:
         argv.extend(["--user-model", "openai/gpt-4o-mini"])
+    if agent_route:
+        argv.extend(["--agent-route", agent_route])
     args = build_parser().parse_args(argv)
     # The deliberately incomplete topic response ends the trial before synthesis.
     with pytest.raises(ValidationError):
@@ -75,6 +81,9 @@ def test_benchmark_topic_uses_selected_channel(tmp_path, monkeypatch, gateway):
         assert req.url.host == "api.openai.com"
         assert req.headers["authorization"] == "Bearer fixture-official"
         assert saved["route"] == "official"
+    assert saved["audio_native_config"]["byted_gateway"] is (
+        gateway or agent_route == "modelhub"
+    )
     assert saved["judge_model"] == "gpt-4.1-mini"
     assert all("fixture-" not in f.read_text() for f in tmp_path.rglob("*.json"))
 

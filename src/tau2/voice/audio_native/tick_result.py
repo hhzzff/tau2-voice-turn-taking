@@ -138,6 +138,10 @@ class TickResult(BaseModel):
     was_truncated: bool = Field(
         default=False, description="True if agent was interrupted this tick"
     )
+    pending_playback_cancelled: bool = Field(
+        default=False,
+        description="Audio queued before interruption was already removed",
+    )
     truncated_audio_bytes: int = Field(
         default=0, description="Bytes of agent audio discarded due to interruption"
     )
@@ -407,11 +411,11 @@ def buffer_excess_audio(
     ``result.agent_audio_chunks``) and an "excess" portion that is returned
     for the caller to buffer until the next tick.
 
-    When ``result.was_truncated`` is True the excess is discarded instead
+    If truncation is pending, the excess is discarded instead
     (byte count added to ``result.truncated_audio_bytes``) and an empty list
     is returned.
     """
-    if result.was_truncated:
+    if result.was_truncated and not result.pending_playback_cancelled:
         total_bytes = 0
         keep_chunks: List[Tuple[bytes, Optional[str]]] = []
         discarded_bytes = 0

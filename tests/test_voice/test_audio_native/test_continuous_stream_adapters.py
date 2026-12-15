@@ -8,9 +8,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tau2.data_model.audio import AudioEncoding, AudioFormat
 from tau2.voice.audio_native.doubao.discrete_time_adapter import (
     DiscreteTimeDoubaoAdapter,
 )
+from tau2.voice.audio_native.openai.discrete_time_adapter import (
+    DiscreteTimeOpenAIAdapter,
+)
+from tau2.voice.audio_native.openai.events import AudioDeltaEvent
 from tau2.voice.audio_native.openai.live_discrete_time_adapter import (
     DiscreteTimeOpenAILiveAdapter,
 )
@@ -185,3 +190,89 @@ def test_doubao_disconnect_resets_state_even_if_close_fails():
     assert adapter._tick_count == 0
     assert adapter._current_output_item is None
     adapter._bg_loop.stop.assert_called_once()
+
+
+def test_doubao_can_play_replacement_across_ticks_after_barge_in(monkeypatch):
+    """Old audio, a VAD start, and a fresh response arrive in one network burst."""
+    import json
+
+    def audio(sample, response):
+        pcm = sample.to_bytes(2, "little", signed=True) * 2400
+        return {
+            "type": "response.output_audio.delta",
+            "response_id": response,
+            "delta": base64.b64encode(pcm).decode(),
+        }
+
+    class Socket:
+        def __init__(self):
+            self.closing = asyncio.Event()
+
+        def __aiter__(self):
+            return self.messages()
+
+        async def messages(self):
+            yield json.dumps({"type": "session.created", "session": {"id": "one"}})
+            for item in [
+                audio(500, "old"),
+                {"type": "conversation.item.input_audio_transcription.started"},
+                audio(2000, "new"),
+            ]:
+                yield json.dumps(item)
+            await self.closing.wait()
+            yield json.dumps({"type": "session.closed"})
+
+        async def send(self, raw):
+            if json.loads(raw)["type"] == "session.close":
+                self.closing.set()
+
+        close = AsyncMock()
+
+    monkeypatch.setenv("DOUBAO_REALTIME_API_KEY", "fixture")
+    monkeypatch.setattr("websockets.connect", AsyncMock(return_value=Socket()))
+    adapter = DiscreteTimeDoubaoAdapter(20)
+    adapter.connect("Speak naturally", [], {})
+    try:
+        first, second = [adapter.run_tick(b"\xff" * 160, tick) for tick in range(2)]
+        assert first.truncated_audio_bytes == 800
+        assert first.item_ids == second.item_ids == ["new"]
+        assert second.agent_audio_bytes == 160
+    finally:
+        adapter.disconnect()
+
+
+@pytest.mark.parametrize(
+    "encoding,rate,silence",
+    [
+        (AudioEncoding.PCM_S16LE, 24000, bytes(960)),
+        (AudioEncoding.ULAW, 8000, b"\x7f" * 160),
+    ],
+)
+@pytest.mark.parametrize("parts", [0, 1, 2], ids=["empty", "half", "full"])
+def test_playback_pads_only_missing_audio_with_encoded_silence(
+    encoding, rate, silence, parts
+):
+    """A 20 ms tick preserves provider audio and fills only the silent tail."""
+    audio = b"\x12\x34" * (len(silence) // 4 * parts)
+    provider = AsyncMock()
+    provider.receive_events_for_duration.return_value = (
+        [
+            AudioDeltaEvent(
+                type="response.output_audio.delta",
+                delta=base64.b64encode(audio).decode(),
+            )
+        ]
+        if audio
+        else []
+    )
+    adapter = DiscreteTimeOpenAIAdapter(
+        20,
+        provider=provider,
+        audio_format=AudioFormat(encoding=encoding, sample_rate=rate),
+    )
+    adapter.connect("", [])
+    try:
+        result = adapter.run_tick(silence)
+        assert result.get_played_agent_audio() == audio + silence[len(audio) :]
+    finally:
+        adapter.disconnect()

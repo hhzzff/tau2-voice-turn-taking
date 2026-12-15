@@ -955,7 +955,7 @@ def test_ambiguous_ssml_pause_does_not_create_false_timing_evidence(
     monkeypatch.setattr(
         user,
         "_speech",
-        lambda *args: np.concatenate([speech, pause, speech, pause, speech]),
+        lambda *args, **kwargs: np.concatenate([speech, pause, speech, pause, speech]),
     )
     user.pending_decision = DuplexDecision(
         action="trigger_event",
@@ -987,7 +987,7 @@ def test_short_backchannel_stimulus_stays_pending(monkeypatch, tmp_path):
             np.zeros(PCM_SAMPLE_RATE * 10, dtype="<i2"),
         ]
     )
-    monkeypatch.setattr(user, "_speech", lambda *args: samples)
+    monkeypatch.setattr(user, "_speech", lambda *args, **kwargs: samples)
     user.pending_decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
@@ -1475,12 +1475,19 @@ def test_cut_off_prerequisite_does_not_unlock_a_contextual_event(
 
 
 @pytest.mark.parametrize("quiet_item", [None, "answer"])
-@pytest.mark.parametrize("action", ["speak", "prepare_event"])
-def test_ordinary_turn_waits_through_a_pause_in_the_assistant_answer(
-    monkeypatch, tmp_path, quiet_item, action
+@pytest.mark.parametrize(
+    "action,event_id",
+    [
+        ("speak", None),
+        ("prepare_event", "turn_taking.handoff"),
+        ("trigger_event", "rejection.pause"),
+    ],
+)
+def test_user_turn_waits_through_a_pause_in_the_assistant_answer(
+    monkeypatch, tmp_path, quiet_item, action, event_id
 ):
     user = build_dynamic_user(
-        scenario(["rejection.third_party", "turn_taking.handoff"]),
+        scenario(["rejection.third_party", event_id or "turn_taking.handoff"]),
         tmp_path,
         AudioNativeConfig(),
         "nova",
@@ -1488,10 +1495,15 @@ def test_ordinary_turn_waits_through_a_pause_in_the_assistant_answer(
         "test",
     )
     state = user.get_init_state()
+    is_pause = event_id == "rejection.pause"
     decision = DuplexDecision(
         action=action,
-        event_id="turn_taking.handoff" if action == "prepare_event" else None,
-        text="How would you carry that on the bus?",
+        event_id=event_id,
+        text="How would you carry that"
+        if is_pause
+        else "How would you carry that on the bus?",
+        pause_seconds=0.75 if is_pause else 0,
+        continuation="on the bus?" if is_pause else "",
         reason="Ask for a practical comparison",
     )
     monkeypatch.setattr(
@@ -1665,6 +1677,22 @@ def test_task_anomaly_requires_trigger_and_reviews_evidence_before_repair(monkey
     assert report["third_party_retest_pending"]
     assert not c.allowed(DuplexDecision(action="finish", reason="Finish"), False)
 
+    heard_before_repair = {
+        "segment_id": 1,
+        "audio_end_seconds": 3.2,
+        "decision_seconds": 3.2,
+        "transcript": "Try the counter.",
+    }
+    report = attach_asr_evidence(
+        report,
+        [
+            heard_before_repair,
+            {**heard_before_repair, "audio_end_seconds": 3.3},
+            {**heard_before_repair, "decision_seconds": 3.3},
+        ],
+    )
+    assert report["events"][0]["asr_observations"] == [heard_before_repair]
+
     def generate(**kwargs):
         assert "evidence_before_user_repair" in kwargs["messages"][0].content
         return AssistantMessage(
@@ -1674,6 +1702,107 @@ def test_task_anomaly_requires_trigger_and_reviews_evidence_before_repair(monkey
 
     monkeypatch.setattr("tau2.utils.llm_utils.generate", generate)
     assert judge_report(plan, report, "test-judge")["events"][0]["verdict"] == "fail"
+
+
+@pytest.mark.parametrize("replies_again", [False, True])
+def test_third_party_retest_runs_once_after_repair(
+    monkeypatch, tmp_path, fake_tts, replies_again
+):
+    plan = scenario(["rejection.third_party"])
+    plan.personality_seed = next(
+        seed
+        for seed in range(100)
+        if DuplexPersonality.sample(seed).assertiveness == "high"
+    )
+    plan.response_timeout_seconds = 3
+    user = build_dynamic_user(
+        plan, tmp_path, AudioNativeConfig(), "nova", "onyx", "test"
+    )
+    state = user.get_init_state()
+    question = "Jamie, have you seen the keys?"
+    unwanted_reply = "Look on the counter."
+    stimulus = DuplexRuntimeDecision(
+        action="trigger_event",
+        event_id="rejection.third_party",
+        text=question,
+        reason="Ask Jamie.",
+    )
+
+    def generate(**kwargs):
+        payload = json.loads(kwargs["messages"][0].content[len(RUNTIME_POLICY) + 1 :])
+        event = payload["assessable_event"]
+        answer = payload["recent_conversation"][-1:]
+        if not user.controller.records:
+            decision = stimulus
+        elif event and answer and answer[0]["text"] == unwanted_reply:
+            decision = DuplexRuntimeDecision(
+                action="repair",
+                text="That question was for Jamie. Can we continue?",
+                reason="Get back to the original conversation.",
+                expects_response=True,
+                anomaly={
+                    "event_id": stimulus.event_id,
+                    "reason": "The assistant answered the background speaker.",
+                    "evidence": [
+                        {
+                            "speaker": "assistant",
+                            "seconds": answer[0]["seconds"],
+                            "quote": unwanted_reply,
+                        }
+                    ],
+                },
+            )
+        else:
+            decision = DuplexRuntimeDecision(action="wait", reason="Give them time.")
+        return AssistantMessage(role="assistant", content=decision.model_dump_json())
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", generate)
+
+    def step(seconds=None, text=""):
+        nonlocal state
+        if seconds is not None:
+            state.elapsed_samples = round(seconds * PCM_SAMPLE_RATE)
+        chunk, state = user.get_next_chunk(
+            state,
+            AssistantMessage(
+                role="assistant", content=text, contains_speech=bool(text)
+            ),
+        )
+        return chunk
+
+    def drain():
+        while state.output_streaming_queue:
+            step()
+
+    assert step(0).source == "background"
+    drain()
+    assert step(11, unwanted_reply).source == "primary"
+    drain()
+    assert step(22).source != "background"
+    assert step(23, "Of course.").source != "background"
+    assert step(23.2).source != "background"
+    assert step(24.5).source == "background"
+    drain()
+    if replies_again:
+        assert step(35, unwanted_reply).source == "primary"
+        drain()
+    for now in (47, 50, 53):
+        assert step(now).source != "background"
+
+    report = assess_report(plan, user.save_report(), user.controller.dt)
+    (original,) = report["events"]
+    (retest,) = report["third_party_retests"]
+    assert original["status"] == "observation_interrupted"
+    assert original["verdict"] == "fail"
+    assert retest["retest_of_start_seconds"] == original["start_seconds"]
+    assert retest["verdict"] == ("fail" if replies_again else "pass")
+    assert not report["third_party_retest_pending"]
+    assert report["summary"]["total"] == 1
+    assert report["summary"]["fail"] == 1
+    assert [call[:2] for call in fake_tts if call[1] == "onyx"] == [
+        (question, "onyx"),
+        (question, "onyx"),
+    ]
 
 
 def test_timeout_uses_the_end_of_the_user_request_and_first_reply():

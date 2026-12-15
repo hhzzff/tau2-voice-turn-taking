@@ -212,11 +212,25 @@ def select_events(event_ids: list[str]) -> list[str]:
     return selected
 
 
+class UserPersonality(BaseModel):
+    """How a user responds to an externally reported assistant mistake."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    assertiveness: Literal["high", "low"]
+    emotional_volatility: Literal["high", "low"]
+
+    @property
+    def tone(self) -> Literal["angry", "calm"]:
+        """Return the delivery for this correction only."""
+        return "angry" if self.emotional_volatility == "high" else "calm"
+
+
 class DuplexScenario(BaseModel):
     """Event selection and runtime options, with no scheduled actions or lines."""
 
     model_config = ConfigDict(extra="forbid")
     version: Literal[1] = 1
+    personality: UserPersonality | None = None
     selected_events: list[str] = Field(default_factory=list)
     acoustic_clarification: AcousticClarificationConfig | None = None
     event_order: list[str] | None = None
@@ -248,7 +262,9 @@ class DuplexScenario(BaseModel):
     @model_validator(mode="after")
     def canonical_events(self):
         """Normalize coverage and validate an optional execution order."""
-        if self.selected_events or self.acoustic_clarification is None:
+        if self.selected_events or (
+            self.acoustic_clarification is None and self.personality is None
+        ):
             self.selected_events = select_events(self.selected_events)
         if set(self.event_guidance) - set(self.event_ids):
             raise ValueError("event_guidance keys must be selected event IDs")
@@ -272,7 +288,7 @@ class DuplexScenario(BaseModel):
     @property
     def supplemental_events(self) -> list[str]:
         """Add listening opportunities without replacing or duplicating the selection."""
-        if self.acoustic_clarification is not None and not self.selected_events:
+        if not self.selected_events:
             return []
         return [
             key

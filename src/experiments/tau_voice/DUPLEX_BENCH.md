@@ -28,6 +28,60 @@ uv run python -m experiments.tau_voice.duplex_bench run \
 
 在线 judge 默认沿用本次试验的渠道，可用 `--judge-route official|modelhub` 独立覆盖。`assess --judge-model ...` 默认通过官方渠道重评，内部部署需同时传 `--judge-route modelhub`。`run_config.json` 保存渠道和所请求的模型，`llm_calls/` 保存文本服务返回的模型标识。
 
+## 助手出错时的用户性格
+
+在 `DuplexScenario` 里配置 `personality` 可以固定本场性格。每个维度必须明确选 `high` 或 `low`。省略该字段时，模拟器在开场抽取性格。外部调用 `notify_anomaly()` 需要显式配置性格，也可在没有评测事件的对话中使用。
+
+| assertiveness | emotional_volatility | 收到错误通知后的反应 |
+| --- | --- | --- |
+| high | high | 可以在助手说话时插话，直接纠正、反问或喝止助手，用愤怒的口语针对具体错误，避免人身攻击 |
+| high | low | 可以插话，平静、礼貌地纠正 |
+| low | high | 等助手说完再发火 |
+| low | low | 等助手说完再平静纠正 |
+
+沿用现有的 `build_dynamic_user` 构建模拟器。下面的代码假定已准备好 `output`、`config` 和逐帧输入 `assistant_chunks`。
+
+```python
+from experiments.tau_voice.duplex_bench import build_dynamic_user
+from tau2.user.duplex_events import DuplexScenario, UserPersonality
+
+plan = DuplexScenario(
+    language="English",
+    user_context="I asked for a table for two on Saturday at 7 p.m.",
+    personality=UserPersonality(assertiveness="low", emotional_volatility="high"),
+)
+user = build_dynamic_user(
+    plan, output, config, "FGY2WhTYpPnrIDTdsKH5", "unused-background",
+    "eleven_v3", tts_provider="elevenlabs",
+)
+state = user.get_init_state()
+for assistant_chunk, known_mistake in assistant_chunks:
+    if known_mistake:
+        user.notify_anomaly(known_mistake)
+    user_chunk, state = user.get_next_chunk(state, assistant_chunk)
+```
+
+`known_mistake` 由调用方在错误已发生后提供，例如“The assistant booked Friday instead of Saturday.”。每次错误只通知一次。系统不检测错误，也不会因设置性格自动生气。通知保留到用户可以发言，已在播放的用户语音和受保护的评测事件仍优先。已有待处理通知时重复调用会报错。开始新会话会清除待处理通知。
+
+这句纠错使用已听见的对话和用户事实生成，不占用 `interruption.correction` 等评测事件。之后恢复常规决策，保留对话历史。情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
+
+### 复现英文订位错答试听
+
+此示例使用 API 版 `DuplexUserSimulator`，用户台词由文本模型生成，语音由 Eleven v3 合成。独立的 `local_user` 实验使用另一套本地服务，未接入此功能。
+
+准备一段单声道、16 kHz 的 PCM16 WAV，内容为 “You're all set. I've booked a table for two for Friday at seven p.m. You'll get a text with the restaurant address and your confirmation number in a few minutes.” 下例在播放到 5.2 秒时手动注入已知错误。换录音时按实际长度调整 `--notify-at`，确保用户已经听到错误日期。
+
+```bash
+uv run python -m experiments.tau_voice.personality_demo \
+  --assistant data/simulations/user-personality-en/assistant.wav \
+  --output data/simulations/personality-new \
+  --voice FGY2WhTYpPnrIDTdsKH5 --notify-at 5.2
+```
+
+文本默认使用官方接口和 `OPENAI_API_KEY`，可通过 `--user-model` 调整模型。语音默认用 `ELEVENLABS_API_KEY`。加 `--voice-route modelhub` 可单独把 Eleven v3 和 Scribe v1 切到内部语音渠道，使用 `TERUMI_BT_AK`。
+
+每个子目录按主动性、情绪波动的顺序命名。听 `synthesized_audio/0001.wav` 可比较原声，`user.wav` 是模拟器实际输出经电话通道处理后解码的单轨。查看 `reaction.json` 对照脚本和输出转写，`perception.json` 记录用户决策时已听见的助手内容，`synthesis.json` 保存合成参数。助手使用固定录音，无法据此判断实时模型的让话行为。
+
 ## 三模型同顺序、同剧情比较
 
 场景模板 `scenarios/picnic_matched_three_models.json` 用于 Grok、Gemini Live、Doubao Seeduplex。`event_order` 必须是全部覆盖目标（含附和、CTC）的完整排列；控制器拒绝越序触发。`conversation_outline` 给出共同主题阶段，`event_guidance` 约束各事件的语义目标，台词和插入时机仍由用户 LLM 根据实际已播放音频决定。`prepare_event` 可提前建立记忆事实，不推进事件顺序。背景问话固定为向 Jamie 询问门口钥匙；CTC 使用此前共享的 sesame 过敏事实，不能只凭私有计划判断刺激有效。
@@ -154,11 +208,15 @@ uv run python -m experiments.tau_voice.duplex_bench run --scenario data/simulati
 
 ## 用户对助手异常的反应
 
-动态双工用户每场独立、等概率抽取 `assertiveness` 和 `emotional_volatility`，每个参数取 high 或 low，整场沿用。默认每场生成新的人格种子，也可在场景中设置 `personality_seed` 重现抽样。高 Assertiveness 的用户在听到明确异常且助手仍在发声时可以插话补救。低 Assertiveness 等助手话轮结束再补救。高 Emotional Volatility 要求 Terra 在补救措辞中表达愤怒或明显不满，低则保持平静。
+未配置 `personality` 时，动态双工用户每场独立、等概率抽取 `assertiveness` 和 `emotional_volatility`，每个参数取 high 或 low，整场沿用。默认每场生成新的人格种子，也可在场景中设置 `personality_seed` 重现抽样。高 Assertiveness 的用户在听到明确异常且助手仍在发声时可以插话补救。低 Assertiveness 等助手话轮结束再补救。高 Emotional Volatility 要求 Terra 在补救措辞中表达愤怒或明显不满，低则保持平静。自动识别后的补救也会按性格设置合成语气，具体控制取决于语音服务。
 
 Terra 从听到的内容和时序识别一般异常（感知、内容、表达、交互），以及已触发的打断和 Rejection 任务中的异常。报告保存识别依据和实际播放的反应。同一事件可以同时带一般异常和任务异常标签。
 
-响应时限 `response_timeout_seconds` 默认为 8 秒，从明确请求播完起算。超时仍没有首段助手语音可标为不响应，随后观察到迟到的首段回应时可以更新为响应过晚。测试期间的补救会提前结束正在观察的对应打断或 Rejection 事件，该项记为 `observation_interrupted`，同时保留补救前的观察证据。跨轮记忆和主动任务仍使用各自的观察条件。
+响应时限 `response_timeout_seconds` 默认为 8 秒，从明确请求播完起算。超时仍没有首段助手语音可标为不响应，随后观察到迟到的首段回应时可以更新为响应过晚。
+
+用户因异常插话补救时，对应的打断或 Rejection 事件可能提前结束观察，记为 `observation_interrupted`。评审使用补救开始前的音频活动和 ASR，原定观察时长可以提前截止。已有证据足以判断时给出通过或失败，证据不足时记为 `inconclusive`。用户的补救仅标记取证边界。跨轮记忆和主动任务仍使用各自的观察条件。
+
+若实时识别到助手误回复了背景第三者，同一第三者会在后续一处安静的轮换点重复说一次原话。模拟器先给主用户补救和助手回应的机会，再播放复测。原事件及复测分别评审，复测写在 `third_party_retests`，原计划数量和原事件结论继续按首测统计。
 
 ## 结果与评测
 
@@ -167,7 +225,7 @@ Terra 从听到的内容和时序识别一般异常（感知、内容、表达�
 - `events.json` 和 `assessment.json` 的 `personality`、`anomalies`：本场的用户参数、实时异常识别和实际补救。核心事件仍按其已有评审规则判定。
 - `simulation.json` / `ticks.json`：完整对话与逐 tick 轨迹；失败运行尽量保留部分轨迹。
 - `audio/`：双方音频及对齐信息。`user_labels.txt` 只标主用户，`third_party_labels.txt` 单独标背景第三者，`assistant_labels.txt` 标助手。第三者仍在输入音频中供模型辨别；标签按语句 ID 聚合已播放片段的文字，时间边界依据音频活动，文字使用时长比例估算，不是逐词精确对齐。
-- `assessment.json`：逐事件的时序证据、语义评审和覆盖统计。
+- `assessment.json` 记录逐事件的时序证据、语义评审和覆盖统计。`summary.observed` 统计完整观察的事件，`summary.observation_interrupted` 统计因补救提前结束观察的事件。两类事件都可以得到评审结论。
 
 评审附带本次已保存的 ASR 识别证据。普通事件仅使用原观察窗口内的识别；记忆任务另外用 `memory_response_review` 标出延长至下一次用户发言或结束决策的回答审查范围，保留原始时序指标和观察边界。延长审查属于事后评测，不会把未来音频提供给运行中的 Terra。
 - `llm_calls/`：每次话题生成、实时决策和评审的实际请求及原始返回文本，包括 prompt、模型参数、usage、费用和耗时；同类调用全部保留。此目录只在模型调用成功返回时写入，连接失败而没有返回的请求不在其中。早期未启用日志的运行无法补回原始请求/返回。
