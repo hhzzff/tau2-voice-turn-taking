@@ -354,12 +354,15 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
                     "No assistant speech overlapped the user after the trigger."
                 )
         rows.append(row)
+    # A personality-only run has no event rows to establish completion.
+    status = report["status"]
+    if not plan.personality_only:
+        observed = all(row["status"] == "observed" for row in rows)
+        status = "complete" if observed else "incomplete"
     result = {
         **report,
         "execution_status": report["status"],
-        "status": "complete"
-        if all(row["status"] == "observed" for row in rows)
-        else "incomplete",
+        "status": status,
         "events": rows,
         "summary": {
             "selected": len(plan.selected_events),

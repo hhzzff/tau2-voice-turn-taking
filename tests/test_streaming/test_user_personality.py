@@ -230,3 +230,56 @@ def test_angry_interruption_targets_the_mistake_without_name_calling(
     assert speech[0][0] == "[furious][shouts] Friday? I said Saturday!"
     next_utterance(user, state)
     assert "No name-calling" not in prompts[1]
+
+
+def test_personality_alone_requires_an_exchange_before_finishing(
+    tmp_path, monkeypatch, requests_to_providers
+):
+    """Even an eager finish proposal must leave time for the user's request and reply."""
+    prompts, _ = requests_to_providers
+    user = build_dynamic_user(
+        DuplexScenario(
+            language="English",
+            assistant_observation="proportional",
+            user_context="Book a table for Saturday.",
+            personality={"assertiveness": "low", "emotional_volatility": "high"},
+        ),
+        tmp_path,
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+
+    def propose(*, messages, **kwargs):
+        prompts.append(messages[0].content)
+        action = {"action": "finish", "reason": "No events pending"}
+        if len(prompts) == 2:
+            action = {"action": "speak", "text": "Saturday, please.", "reason": "Book"}
+        return AssistantMessage(role="assistant", content=json.dumps(action))
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", propose)
+    quiet = AssistantMessage(role="assistant", content="", contains_speech=False)
+    state = user.get_init_state()
+    assert user.save_report()["status"] == "no_conversation"
+    first, state = user.get_next_chunk(state, quiet)
+    assert not user.is_stop(first)
+    assert "finish at the next quiet moment" not in prompts[0]
+    state = next_utterance(user, state)
+    for _ in range(10):
+        chunk, state = user.get_next_chunk(state, quiet)
+        assert not user.is_stop(chunk)
+    assert len(prompts) >= 3
+    assert user.save_report()["status"] == "no_conversation"
+    reply = AssistantMessage(
+        role="assistant", content="Booked Saturday.", contains_speech=True
+    )
+    _, state = user.get_next_chunk(state, reply)
+    assert user.save_report()["status"] == "incomplete"
+    for _ in range(20):
+        chunk, state = user.get_next_chunk(state, quiet)
+        if user.is_stop(chunk):
+            assert user.save_report()["status"] == "complete"
+            return
+    pytest.fail("Could not finish after the booking was confirmed")
