@@ -17,6 +17,9 @@ from tau2.config import (
     DEFAULT_LOCAL_USER_TTS_URL,
     DEFAULT_PCM_SAMPLE_RATE,
 )
+from tau2.user.duplex_events import UserPersonality
+
+from .task_prompt import TaskPrompt
 
 
 class Strict(BaseModel):
@@ -94,6 +97,9 @@ class AgendaConfig(Strict):
 class LocalUserConfig(Strict):
     """Runtime options; model assets may be external, runtime source may not."""
 
+    global_prompt: str = Field(default="", max_length=200)
+    personality: UserPersonality | None = None
+    task_prompts: dict[str, dict[str, TaskPrompt]] = Field(default_factory=dict)
     persona_file: Path = Path(__file__).with_name("personas") / "normal.md"
     language: Literal["Chinese", "English"] = "Chinese"
 

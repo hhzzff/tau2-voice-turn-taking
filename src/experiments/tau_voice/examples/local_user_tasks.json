@@ -1,0 +1,19 @@
+{
+  "observation_mode": "auto",
+  "global_prompt": "只对已经听到的内容作出反应。对方补充完整后继续原任务。",
+  "personality": {"assertiveness": "high", "emotional_volatility": "low"},
+  "task_prompts": {
+    "I08": {
+      "understand": {
+        "stages": ["setup", "probe", "follow"],
+        "prompt": "先理解概念，再比较。对方讲完才核对我明确问过的要点，已有例子就不重复追问。",
+        "checks": ["missing", "conflict"],
+        "requested": {"plain": "免赔", "example": "例子"}
+      },
+      "finish": {
+        "stages": ["closing"],
+        "prompt": "只结束咨询，不承诺购买。"
+      }
+    }
+  }
+}

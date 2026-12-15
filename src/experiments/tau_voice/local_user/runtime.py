@@ -16,6 +16,7 @@ from .local_asr import XASR
 from .observation import HeardItem, PlaybackObservation
 from .recording import Frame, Track, TurnRecorder, now
 from .streaming import SpeechStream, update_spoken_text
+from .task_prompt import TaskPrompt, bind_tasks
 
 
 class UserRuntime:
@@ -46,6 +47,13 @@ class UserRuntime:
         self.feedback_library = FeedbackPool(cfg) if cfg.backchannel.enabled else None
         self.control_wakeup = asyncio.Event()
         self.progress = ScenarioAgenda(case, cfg.agenda, client, rec)
+        runtime = case["scenario_runtime"]
+        self.progress.prompts = {
+            name: TaskPrompt.model_validate(value)
+            for name, value in runtime.get("task_prompts", {}).items()
+        }
+        self.progress.prompts.update(cfg.task_prompts.get(case.get("id"), {}))
+        bind_tasks(self.progress.frames, self.progress.prompts)
         self.tasks = []
         self._active = self._ending = None
         self._tail_frames = 0

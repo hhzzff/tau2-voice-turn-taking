@@ -10,6 +10,7 @@ import uuid
 from .backends import checked
 from .policy import evidence_still_valid
 from .recording import TurnRecorder, now
+from .task_prompt import add_review, layers, resolve_missing
 
 
 def schema_format(name, schema):
@@ -34,7 +35,7 @@ RECALL_ANSWER = re.compile(
 )
 
 DECISION_PROMPT = (
-    "你是用户模拟器B，不是被测助手。只看实际已播放音频的本地转写。"
+    "你是用户模拟器B，不是被测助手。只依据已播放内容。未完成的转写可能有偏差。"
     "分别判断agenda.review_task的各met条件、以及next_intent的插入机会。"
     "met只记录任务语义，不决定接话权；私有计划和未发出的台词不代表助手听过。"
     "opening只需用户表达且助手相关回应，不要求逐字重复。recall_probe只需采到回答或明确不记得，"
@@ -135,6 +136,7 @@ class ScenarioSpeaker:
             "relevant_private_facts": {} if recall else stage.get("facts", {}),
             "agenda_revision": self.state["agenda"]["version"],
         }
+        payload.update(layers(s, stage, expression=True))
         tagged = TurnRecorder(s, turn)
         for attempt in range(2):
             request_id = "scenario-b-" + uuid.uuid4().hex[:12]
@@ -304,6 +306,7 @@ async def review(session, state, allowed, trigger):
         "floor": state["floor_permission"],
         "allowed_actions": allowed,
     }
+    add_review(session, state, payload, schema)
     variants = progress.active.get("variants")
     if variants:
         payload["next_intent"]["variants"] = variants
@@ -370,6 +373,7 @@ async def review(session, state, allowed, trigger):
         previous and previous["complete"] and state["current_reply_text"]
     ):
         raise ValueError("semantic success without delivered user and actual reply")
+    resolve_missing(session, state, wire)
     return wire, rid, done, data.get("usage", {})
 
 

@@ -14,6 +14,7 @@ from .policy import FloorController, FloorState, effective_action, evidence_stil
 from .recording import now
 from .runtime import UserRuntime
 from .scene_audio import ScenarioAudioMixin, environment_trigger_evidence
+from .task_prompt import reaction
 
 
 class ScenarioRuntime(ScenarioAudioMixin, UserRuntime):
@@ -514,6 +515,9 @@ class ScenarioRuntime(ScenarioAudioMixin, UserRuntime):
                 continue
             invalids = 0
             latest = self.snapshot()
+            if latest["agenda"]["version"] != state["agenda"]["version"]:
+                self._last_review_key = None
+                continue
             latest_permission = self.floor.evaluate(FloorState(**latest["audio_state"]))
             # Semantic review survives a floor change only when its evidence did not change.
             if state["current_reply_text"] == latest["current_reply_text"]:
@@ -575,6 +579,25 @@ class ScenarioRuntime(ScenarioAudioMixin, UserRuntime):
             if choice == "WAIT":
                 continue
             latest.update(decision_request_id=rid, trigger_evidence=wire["evidence"])
+            if wire.get("anomaly", "none") != "none":
+                repair = (
+                    reaction(self, latest, wire)
+                    if choice in {"INTERRUPT", "RESPOND"}
+                    else None
+                )
+                self.rec.emit(
+                    "anomaly_review",
+                    request_id=rid,
+                    anomaly=wire["anomaly"],
+                    accepted=bool(repair),
+                    user_quote=wire.get("user_quote"),
+                    assistant_quote=wire.get("assistant_quote"),
+                )
+                if repair:
+                    latest["pending_intent"] = repair
+                    await self.speak(choice, latest, None, at, usage)
+                    self._last_review_key = None
+                    continue
             if stage.get("variants") and wire.get("variant") != "none":
                 projected = copy.deepcopy(stage)
                 projected.update(stage["variants"][wire["variant"]])
