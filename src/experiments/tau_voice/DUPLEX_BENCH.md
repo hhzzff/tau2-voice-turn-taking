@@ -34,6 +34,8 @@ uv run python -m experiments.tau_voice.duplex_bench run \
 
 在 `DuplexScenario` 里配置 `personality`。每个维度必须明确选 `high` 或 `low`。省略整个字段时沿用原来的决策流程。性格可以单独使用，此时不需要选择评测事件。
 
+单独启用性格时，用户发言并听到助手答复后才能主动结束对话。`events.json` 和 `assessment.json` 用 `status` 区分三种情况。尚无一轮问答时记录 `no_conversation`，已有问答但用户尚未结束时记录 `incomplete`，用户正常结束时记录 `complete`。
+
 | assertiveness | emotional_volatility | 收到错误通知后的反应 |
 | --- | --- | --- |
 | high | high | 可以在助手说话时插话，直接纠正、反问或喝止助手，用愤怒的口语针对具体错误，避免人身攻击 |

@@ -40,6 +40,18 @@ additional mistakes or disclose the notification.
 Keep it short and natural for speech. No stage directions or audio tags.
 Return JSON with action "speak", text (spoken words only), and reason (private)."""
 
+CONVERSATION_POLICY = """You are the USER in a live voice conversation.
+Speak the configured language. Pursue the goal in user_context using only your
+own facts and the conversation you have heard. Do not invent mistakes.
+Return JSON with action, text (spoken words only) and reason (private).
+- speak: start with your request, answer questions or follow up on an unresolved
+  request. Use natural speech without stage directions, audio tags or stop tokens.
+- wait: listen while the assistant holds the turn or you are awaiting a reply.
+- finish: only after you have spoken and heard the assistant's response, the
+  assistant has finished speaking and your goal is resolved or cannot progress.
+  You do not need to encounter a mistake to finish.
+"""
+
 RUNTIME_POLICY = """You are the USER in a live voice conversation, not the assistant.
 Speak the configured language and pursue your ordinary conversation goal.
 Your pending duplex event TYPES are coverage goals, not a script.
@@ -205,6 +217,8 @@ class DuplexController:
         self.finished = False
         self.feedback = ""
         self.heard_assistant_audio = False
+        self.heard_reply = False
+        self.had_exchange = False
 
     @property
     def next_required_event(self):
@@ -248,6 +262,14 @@ class DuplexController:
             and decision.event_id not in self.pending
         ):
             reason = "That event is not pending; choose a selected, unexecuted event."
+        elif (
+            decision.action == "finish"
+            and self.scenario.personality_only
+            and (not self.heard_reply or assistant_speaking or assistant_turn_open)
+        ):
+            reason = (
+                "Make your request and hear the assistant's reply before finishing."
+            )
         elif (
             decision.action == "finish"
             and self.scenario.acoustic_clarification is not None
@@ -320,6 +342,7 @@ class DuplexController:
             and decision.event_id == "rejection.contextual"
         ):
             speaker = decision.contextual_speaker
+        self.heard_reply = False
         self.history.append(
             {
                 "role": "user",
@@ -396,6 +419,14 @@ class DuplexController:
         """Accumulate actual incoming chunks and per-event evidence."""
         if speaking or item_bearing_audio:
             self.heard_assistant_audio = True
+        if (
+            speaking
+            and not user_speaking
+            and not self.heard_reply
+            and self.scenario.personality_only
+        ):
+            self.heard_reply = any(row["role"] == "user" for row in self.history)
+            self.had_exchange |= self.heard_reply
         if text:
             if self.history and self.history[-1]["role"] == "assistant":
                 self.history[-1]["text"] += text
@@ -469,12 +500,19 @@ class DuplexController:
             for key in self.scenario.event_ids
             if key not in reached
         ]
+        if self.scenario.personality_only:
+            status = "complete" if self.finished else "incomplete"
+            if not self.had_exchange:
+                status = "no_conversation"
+        else:
+            complete = (
+                not self.pending
+                and self.active is None
+                and all(row["status"] == "observed" for row in rows)
+            )
+            status = "complete" if complete else "incomplete"
         return {
-            "status": "complete"
-            if not self.pending
-            and self.active is None
-            and all(row["status"] == "observed" for row in rows)
-            else "incomplete",
+            "status": status,
             "events": rows,
             "selected_events": self.scenario.selected_events,
             "supplemental_events": self.scenario.supplemental_events,
@@ -626,7 +664,9 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
 
         c = self.controller
         assistant_turn_open = self._assistant_turn_open(now)
-        policy = RUNTIME_POLICY
+        policy = (
+            CONVERSATION_POLICY if self.scenario.personality_only else RUNTIME_POLICY
+        )
         if self.scenario.acoustic_clarification is not None:
             policy += ACOUSTIC_ANNOTATION_POLICY
         payload = {
