@@ -1469,12 +1469,19 @@ def test_cut_off_prerequisite_does_not_unlock_a_contextual_event(
 
 
 @pytest.mark.parametrize("quiet_item", [None, "answer"])
-@pytest.mark.parametrize("action", ["speak", "prepare_event"])
-def test_ordinary_turn_waits_through_a_pause_in_the_assistant_answer(
-    monkeypatch, tmp_path, quiet_item, action
+@pytest.mark.parametrize(
+    "action,event_id",
+    [
+        ("speak", None),
+        ("prepare_event", "turn_taking.handoff"),
+        ("trigger_event", "rejection.pause"),
+    ],
+)
+def test_user_turn_waits_through_a_pause_in_the_assistant_answer(
+    monkeypatch, tmp_path, quiet_item, action, event_id
 ):
     user = build_dynamic_user(
-        scenario(["rejection.third_party", "turn_taking.handoff"]),
+        scenario(["rejection.third_party", event_id or "turn_taking.handoff"]),
         tmp_path,
         AudioNativeConfig(),
         "nova",
@@ -1482,10 +1489,15 @@ def test_ordinary_turn_waits_through_a_pause_in_the_assistant_answer(
         "test",
     )
     state = user.get_init_state()
+    is_pause = event_id == "rejection.pause"
     decision = DuplexDecision(
         action=action,
-        event_id="turn_taking.handoff" if action == "prepare_event" else None,
-        text="How would you carry that on the bus?",
+        event_id=event_id,
+        text="How would you carry that"
+        if is_pause
+        else "How would you carry that on the bus?",
+        pause_seconds=0.75 if is_pause else 0,
+        continuation="on the bus?" if is_pause else "",
         reason="Ask for a practical comparison",
     )
     monkeypatch.setattr(
