@@ -84,9 +84,10 @@ def provenance(cfg: LocalUserConfig, case: dict, model: str) -> dict:
         "dependencies": {
             name: importlib.metadata.version(name)
             for name in ("sherpa-onnx", "soxr", "websockets", "httpx", "soundfile")
+            if name != "sherpa-onnx" or cfg.observation_mode == "asr"
         },
         "delivery_boundary": "client_transport_submit, not remote hearing acknowledgement",
-        "target_text_visibility": "audit-only; B gets local ASR of paced played PCM",
+        "target_text_visibility": cfg.observation_mode,
     }
 
 

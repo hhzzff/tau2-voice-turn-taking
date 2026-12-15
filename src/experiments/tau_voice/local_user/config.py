@@ -4,7 +4,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from tau2.config import (
     DEFAULT_LOCAL_USER_ASR_MODEL,
@@ -106,7 +106,15 @@ class LocalUserConfig(Strict):
         return text
 
     audio: AudioConfig = Field(default_factory=AudioConfig)
-    asr: ASRConfig
+    observation_mode: Literal["auto", "native", "asr"] = "auto"
+    asr: ASRConfig | None = None
+
+    @model_validator(mode="after")
+    def require_recognizer(self):
+        if self.observation_mode == "asr" and self.asr is None:
+            raise ValueError("ASR mode requires asr.model_path")
+        return self
+
     llm: LLMConfig = Field(default_factory=LLMConfig)
     tts: TTSConfig = Field(default_factory=TTSConfig)
     backchannel: FeedbackConfig = Field(default_factory=FeedbackConfig)
