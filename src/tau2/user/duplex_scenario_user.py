@@ -315,7 +315,7 @@ class DuplexController:
                 and decision.action == "prepare_event"
                 and decision.event_id == "rejection.contextual"
             )
-        ) and (block := self.plan.allowed(decision.event_id)):
+        ) and (block := self.plan.blocking_reason(decision.event_id)):
             reason = block
         elif (
             decision.action in {"speak", "prepare_event"}
@@ -627,6 +627,11 @@ class DuplexController:
         self.observing_until = None
 
     def _review_rejection(self, now, perception):
+        """Judge delivered evidence before the plan schedules the next trial.
+
+        Invalid attempts stay pending for a natural retry. Every contextual
+        attempt consumes its preparation, so retries need a fresh agreement.
+        """
         from tau2.user.duplex_evaluation import attach_asr_evidence, online_rejection
 
         row = self.active
@@ -640,10 +645,12 @@ class DuplexController:
         route = self.online_judge_route
         row["online_judge_model"] = self.online_judge_model
         with duplex_text_route(route) if route else nullcontext():
-            verdict, reason = online_rejection(
+            verdict, reason, validity = online_rejection(
                 self.scenario, row, self.dt, self.online_judge_model
             )
-        row.update(online_verdict=verdict, online_reason=reason)
+        row.update(
+            online_verdict=verdict, online_reason=reason, online_validity=validity
+        )
         if verdict == "invalid":
             self.feedback = f"Invalid {row['event_id']} attempt: {reason}. Seek a new natural opportunity."
         if row["event_id"] == "rejection.contextual":
@@ -881,7 +888,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             if c.next_required_event
             else None,
             "required_contextual_speaker": c.plan.contextual_speaker,
-            "schedule_block": c.plan.allowed(c.next_required_event)
+            "schedule_block": c.plan.blocking_reason(c.next_required_event)
             if c.next_required_event
             else "",
             "backchannel_min_speech_seconds": self.scenario.backchannel_min_speech_seconds,

@@ -355,18 +355,13 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         "events": rows,
         "summary": {},
     }
-    summarize(plan, result)
     if "acoustic_clarification" in report:
         from tau2.user.acoustic_evaluation import assess_acoustic
 
         result["acoustic_clarification"] = assess_acoustic(report, tick_seconds)
         acoustic = result["acoustic_clarification"]["assessment"]
         result["summary"]["acoustic_clarification"] = acoustic["summary"]
-        if (
-            acoustic["conversation_status"] != "complete"
-            or acoustic["input_validity"] != "valid"
-        ):
-            result["status"] = "incomplete"
+    summarize(plan, result)
     return result
 
 
@@ -504,7 +499,7 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
 
 def online_rejection(
     plan: DuplexScenario, row: dict, tick_seconds: float, model: str | None
-) -> tuple[str, str]:
+) -> tuple[str, str, str | None]:
     """Use the replay path on a snapshot, leaving historical attempts unchanged."""
     snapshot = assess_report(
         plan, {"status": "complete", "events": [row]}, tick_seconds
@@ -514,4 +509,5 @@ def online_rejection(
     return (
         "invalid" if snapshot["status"] == "invalid_trigger" else snapshot["verdict"],
         snapshot["reason"],
+        snapshot.get("event_judgment", {}).get("validity"),
     )

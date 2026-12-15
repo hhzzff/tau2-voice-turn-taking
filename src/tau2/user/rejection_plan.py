@@ -46,6 +46,7 @@ class RejectionPlan:
         if self.full:
             for state in REJECTION_TARGETS[_CONTEXT]:
                 self._ensure_predecessor(state)
+        self.targets = tuple(self._remaining)
 
     def _ensure_predecessor(self, state: str) -> None:
         """Postpone an unpaired contextual only if it precedes an available ordinary."""
@@ -84,7 +85,7 @@ class RejectionPlan:
         binding = self._bindings.get(self.target(_CONTEXT))
         return binding["contextual_speaker"] if binding else None
 
-    def allowed(self, event_id: str) -> str:
+    def blocking_reason(self, event_id: str) -> str:
         """Give the simulator feedback when a trial violates the schedule."""
         if self.next_event and self.next_event != event_id:
             return f"Keep the required event order: trigger {self.next_event} next."
@@ -105,8 +106,24 @@ class RejectionPlan:
         if row.get("online_verdict") == "invalid":
             return
         self._remaining.remove((key, state))
-        if key == _CONTEXT and state in self._bindings:
-            self._bindings[state].update(
+        if self.full and key == _CONTEXT:
+            decision = self._bindings.get(state)
+            if decision is None:
+                row["unpaired_reason"] = (
+                    "Neither ordinary trial had a decisive online verdict. "
+                    "This contextual playback is diagnostic only."
+                )
+                decision = {
+                    "predecessor": None,
+                    "target_state": state,
+                    "online_verdict": "inconclusive",
+                    "online_reason": row["unpaired_reason"],
+                    "contextual_speaker": row["stimulus"]["contextual_speaker"],
+                    "original_position": self._initial.index((key, state)) + 1,
+                    "scheduled_position": len(self._initial) - len(self._remaining),
+                }
+                self.decisions.append(decision)
+            decision.update(
                 actual_turn=self._turn,
                 actual_seconds=row.get("start_seconds"),
                 actual_position=len(self._initial) - len(self._remaining),
