@@ -141,7 +141,7 @@ EVENT_CATALOG = {
             "rejection.noise",
             "rejection",
             "噪声",
-            "any",
+            "assistant_speaking",
             "Do not generate a spoken answer to the non-speech noise.",
         ),
         _spec(

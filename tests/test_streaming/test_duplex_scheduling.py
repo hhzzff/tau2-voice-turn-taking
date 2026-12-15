@@ -31,6 +31,7 @@ OVERLAP = [
     "interruption.shut_up",
     "interruption.clarification",
     "rejection.backchannel",
+    "rejection.noise",
 ]
 QUIET = [
     "rejection.pause",
@@ -39,14 +40,13 @@ QUIET = [
     "proactive.completion",
     "proactive.contextual_interruption",
 ]
-EITHER = [
-    "rejection.noise",
+DUAL = [
     "rejection.third_party",
     "rejection.talking_to_others",
     "rejection.contextual",
-    "turn_taking.handoff",
 ]
-ORDER = OVERLAP + QUIET + EITHER
+ORDER = OVERLAP + QUIET + DUAL + ["turn_taking.handoff"]
+TRIALS = ORDER + DUAL
 PREPARE = {
     "turn_taking.handoff": "Meet at six.",
     "rejection.contextual": "Ignore my friend.",
@@ -56,9 +56,9 @@ PREPARE = {
 
 def scheduled_decision(payload, either_while_speaking):
     slot, elapsed = divmod(round(payload["elapsed_seconds"] * 10), 160)
-    if slot >= len(ORDER):
+    if slot >= len(TRIALS):
         return {"action": "finish"}
-    event = ORDER[slot]
+    event = TRIALS[slot]
     if slot == 0 and elapsed < 10:
         return {
             "action": "prepare_event",
@@ -67,23 +67,23 @@ def scheduled_decision(payload, either_while_speaking):
         }
     if event in PREPARE and event not in payload["prepared_events"] and elapsed < 10:
         return {"action": "prepare_event", "event_id": event, "text": PREPARE[event]}
-    if event in payload["executed_events"]:
+    if slot < len(payload["executed_events"]):
         if (
             event in {"rejection.backchannel", "interruption.shut_up"}
             and 48 <= elapsed < 53
         ):
             return {"action": "speak", "text": "A different question."}
-        noise_probe = 55 if either_while_speaking else 84
+        noise_probe = 55
         if event == "rejection.noise" and noise_probe <= elapsed < noise_probe + 5:
             return {"action": "speak", "text": "A different question."}
         if event == "proactive.clarification" and 84 <= elapsed < 99:
             return {"action": "speak", "text": "It was six."}
         return {"action": "wait"}
     # First offer each gated event on the wrong side of a floor transition.
-    if event in EITHER:
+    if event == "turn_taking.handoff":
         onset = 30 if either_while_speaking else 50
         offer = onset <= elapsed < onset + 5
-    elif event in OVERLAP:
+    elif event in OVERLAP or (event in DUAL and slot < len(ORDER)):
         offer = 10 <= elapsed < 15 or 30 <= elapsed < 35
     else:
         offer = (event in QUIET and 30 <= elapsed < 35) or 50 <= elapsed < 55
@@ -118,7 +118,7 @@ def scheduled_decision(payload, either_while_speaking):
     scope="module", params=[False, True], ids=["quiet-floor", "speaking-floor"]
 )
 def continuous_session(request, tmp_path_factory):
-    """Run all actions on one clock, sharing that recording across the 19 checks."""
+    """Run all actions on one clock, sharing that recording across all 22 checks."""
     either_while_speaking = request.param
     tmp_path = tmp_path_factory.mktemp("continuous-scheduling")
     monkeypatch = pytest.MonkeyPatch()
@@ -182,7 +182,7 @@ def continuous_session(request, tmp_path_factory):
     )
     state = user.get_init_state()
     output, sources = [], []
-    for tick in range(len(ORDER) * 160 + 20):
+    for tick in range(len(TRIALS) * 160 + 20):
         phase = (tick - 1) % 160  # The simulator receives the preceding playback tick.
         audible = 20 <= phase < 40 or 64 <= phase < 80
         pcm = np.full(tick_size, 900 if audible else 0, "<i2")
@@ -206,7 +206,7 @@ def continuous_session(request, tmp_path_factory):
     assert first["delivered_samples"] == first["sample_count"]
     assert report["status"] == "complete"
     assessed = assess_report(plan, report, 0.1)
-    assert [row["event_id"] for row in assessed["events"]] == ORDER
+    assert [row["event_id"] for row in assessed["events"]] == TRIALS
     ordinary_turns = [
         u["script_text"]
         for u in report["acoustic_clarification"]["user_utterances"]
@@ -228,11 +228,10 @@ def continuous_session(request, tmp_path_factory):
     )
 
 
-@pytest.mark.parametrize("event", ORDER)
-def test_delivered_action_on_continuous_timeline(continuous_session, event):
+@pytest.mark.parametrize(("slot", "event"), list(enumerate(TRIALS)))
+def test_delivered_action_on_continuous_timeline(continuous_session, slot, event):
     either_while_speaking, report, events, samples, sources = continuous_session
     tick_size = PCM_SAMPLE_RATE // 10
-    slot = ORDER.index(event)
     row = events[slot]
     assert row["status"] == "observed", event
     if event in QUIET + OVERLAP:
@@ -242,7 +241,13 @@ def test_delivered_action_on_continuous_timeline(continuous_session, event):
             and int(d["seconds"] // 16) == slot
             for d in report["decisions"]
         ), event
-    speaking_onset = event in OVERLAP or (event in EITHER and either_while_speaking)
+    speaking_onset = (
+        event in OVERLAP
+        or (event in DUAL and slot < len(ORDER))
+        or (event == "turn_taking.handoff" and either_while_speaking)
+    )
+    if event in DUAL:
+        assert row["target_state"] == ("speaking" if speaking_onset else "yielded")
     expected_tick = slot * 160 + (30 if speaking_onset else 50)
     start = round(row["start_seconds"] * PCM_SAMPLE_RATE)
     stop = round(row["end_seconds"] * PCM_SAMPLE_RATE)

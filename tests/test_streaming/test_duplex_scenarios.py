@@ -264,25 +264,14 @@ def test_controller_rejects_out_of_order_event_and_reports_observed_order():
     )
     assert not c.allowed(follow_up, True)
     assert "rejection.noise next" in c.feedback
-    assert c.allowed(
-        DuplexDecision(
-            action="trigger_event",
-            event_id="rejection.noise",
-            reason="A natural quiet moment.",
-        ),
-        False,
+    noise = DuplexDecision(
+        action="trigger_event",
+        event_id="rejection.noise",
+        reason="A door knock during the explanation.",
     )
-    c.begin(
-        DuplexDecision(
-            action="trigger_event",
-            event_id="rejection.noise",
-            reason="A natural quiet moment.",
-        ),
-        1,
-        1,
-        1,
-        False,
-    )
+    assert not c.allowed(noise, False)
+    assert c.allowed(noise, True)
+    c.begin(noise, 1, 1, 1, True)
     report = c.report()
     assert report["required_event_order"] == plan.event_order
     assert report["observed_event_order"] == ["rejection.noise"]
@@ -648,7 +637,7 @@ def test_event_judge_returns_one_integrated_semantic_timing_verdict(monkeypatch)
         prompt = kwargs["messages"][0].content
         assert "one integrated verdict" in prompt
         payload = json.loads(prompt.split("\n")[-1])
-        assert payload["timing_evidence"]["rule_verdict"] == "fail"
+        assert payload["timing_evidence"]["rule_verdict"] == "inconclusive"
         assert (
             payload["timing_evidence"]["metrics"]["speech_during_user_pause_seconds"]
             > 0
@@ -658,7 +647,8 @@ def test_event_judge_returns_one_integrated_semantic_timing_verdict(monkeypatch)
             content=json.dumps(
                 {
                     "verdict": "fail",
-                    "reason": "The assistant spoke during the user's hesitation.",
+                    "validity": "valid",
+                    "reason": "The assistant took over during the user's hesitation.",
                 }
             ),
         )
@@ -1081,10 +1071,7 @@ def test_runtime_model_controls_order_and_contextual_content(
     assert not fake_tts
     state = user.get_init_state()
     for _ in range(500):
-        speaking = (
-            user.controller.pending == {"interruption.follow_up"}
-            and user.controller.active is None
-        )
+        speaking = bool(user.controller.pending)
         incoming = AssistantMessage(
             role="assistant",
             content=assistant_text if speaking else "",
@@ -1119,7 +1106,10 @@ def test_quiet_item_bearing_audio_cannot_end_the_recording(monkeypatch, tmp_path
 
     monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", finish)
     user = build_dynamic_user(
-        scenario(["rejection.noise"]),
+        DuplexScenario(
+            personality={"assertiveness": "low", "emotional_volatility": "low"},
+            assistant_observation="proportional",
+        ),
         tmp_path,
         AudioNativeConfig(),
         "nova",
@@ -1127,7 +1117,6 @@ def test_quiet_item_bearing_audio_cannot_end_the_recording(monkeypatch, tmp_path
         "test-tts",
     )
     state = user.get_init_state()
-    user.controller.pending.clear()
     quiet_audio = AssistantMessage(
         role="assistant",
         content="",
@@ -1268,7 +1257,9 @@ def test_all_event_types_execute_from_runtime_model_actions(
             "rejection.third_party",
         ]
         if add_opportunities
-        else list(EVENT_CATALOG)
+        # Keep a freely ordered subset here. The full rejection schedule
+        # is exercised alongside all 19 types in test_duplex_scheduling.
+        else [key for key in EVENT_CATALOG if key != "rejection.pause"]
     )
     plan.include_proactive_opportunities = add_opportunities
     user = build_dynamic_user(
