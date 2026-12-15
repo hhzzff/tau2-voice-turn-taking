@@ -175,8 +175,6 @@ def test_benchmark_local_adapter_with_modelhub_user_services(
             "--user-model",
             "test-user",
             "--no-semantic-judge",
-            "--tick-duration",
-            "0.1",
             "--max-seconds",
             "1",
             "--output",

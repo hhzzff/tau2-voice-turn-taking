@@ -71,6 +71,7 @@ def test_benchmark_topic_uses_selected_channel(
     assert len(requests) == 1
     req = requests[0]
     saved = json.loads((tmp_path / "run_config.json").read_text())
+    assert saved["audio_native_config"]["tick_duration_seconds"] == 0.1
     if gateway:
         assert req.url.host == "aidp.bytedance.net"
         assert req.headers["api-key"] == "fixture-internal"
