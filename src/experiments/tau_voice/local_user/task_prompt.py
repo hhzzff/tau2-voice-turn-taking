@@ -114,6 +114,8 @@ def eligible(session, state):
 
 def add_review(session, state, payload, schema):
     payload.update(layers(session, session.progress.active))
+    if "task_prompt" in payload and "agenda" in payload:
+        compact_review(payload)
     choices = eligible(session, state)
     if (
         "missing" in choices
@@ -191,3 +193,25 @@ def reaction(session, state, wire):
         criteria={},
         trigger="handoff",
     )
+
+
+def compact_review(payload):
+    """Retain current evidence verbatim once and bound older task history."""
+    review = payload["agenda"]["review_task"]
+    known = {
+        review["heard_reply"],
+        review["actually_said"],
+        payload["latest_agent_text"],
+    }
+    rows = [row for row in payload["recent_exchanges"] if row["content"] not in known]
+    payload["recent_exchanges"] = [
+        {
+            **r,
+            "content": r["content"]
+            if len(r["content"]) <= 96
+            else r["content"][:48] + "…" + r["content"][-48:],
+        }
+        for r in rows[-2:]
+    ]
+    if review["heard_reply"] and review["heard_reply"] == payload["latest_agent_text"]:
+        review["heard_reply"] = "同 latest_agent_text"

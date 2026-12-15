@@ -152,3 +152,22 @@ def test_example_and_limits():
                 "b": TaskPrompt(prompt="b", stages=["q"]),
             },
         )
+
+
+def test_budget_keeps_exact_evidence():
+    from experiments.tau_voice.local_user.task_prompt import compact_review
+
+    answer = "现在开始比较。" * 50
+    payload = dict(
+        agenda={"review_task": dict(heard_reply=answer, actually_said="车程多久")},
+        latest_agent_text=answer,
+        recent_exchanges=[
+            dict(role="agent", content="之前" * 160),
+            dict(role="user", content="车程多久"),
+            dict(role="agent", content=answer),
+        ],
+    )
+    compact_review(payload)
+    assert payload["latest_agent_text"] == answer
+    assert str(payload).count(answer) == 1
+    assert len(payload["recent_exchanges"][0]["content"]) == 97
