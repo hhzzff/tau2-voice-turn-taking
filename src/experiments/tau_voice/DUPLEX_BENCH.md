@@ -69,6 +69,36 @@ for assistant_chunk, known_mistake in assistant_chunks:
 
 这句纠错使用已听见的对话和用户事实生成，不占用 `interruption.correction` 等评测事件。之后恢复常规决策，保留对话历史。情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
 
+### 用户厌恶指标
+
+启用性格后，`user.save_report()["frustration"]`、`events.json` 和 `assessment.json` 保留节点计数、比率和每个触发节点的纠错录音路径、纠错时间、语气及助手补救结果。纠错动作按所属节点去重，每个场景独立计数。跨场景以 micro 方式汇总，先合计节点数再相除。
+
+| 指标 | 分子 | 分母 |
+| --- | --- | --- |
+| Frustration Rate | 已开始纠错的不同节点数 | 场景预设双工队列的全部节点数（含预先展开的补充节点及未执行节点） |
+| Unresolved Rate | 助手第三次补救仍失败的节点数 | 所有已触发纠错的节点数 |
+
+外部评测逻辑发现错误时传入所属节点的完整 ID，模拟器在收到通知时绑定节点。只有一个预设节点或当前正在观察某个节点时可以省略 ID。多节点且当前没有活动节点时须显式指定。无预设节点的纯性格试听不贡献节点计数。分母为零时比率为 `null`。
+
+```python
+node = "interruption.follow_up"
+user.notify_anomaly("The assistant booked Friday instead of Saturday.", node_id=node)
+# Continue the conversation. After each assistant repair, report its result once.
+user.record_repair_result(node, resolved=False)  # first attempt
+# After hearing the next repair
+user.record_repair_result(node, resolved=True)   # second attempt
+report = user.save_report()
+```
+
+无论平静还是愤怒，纠错语音进入播放时计为触发。排队中的通知不计入。用户首次纠错或重复纠错都不增加助手补救次数。判定补救结果由调用方负责，每次助手补救只上报一次。任意一次成功即为 `resolved`，第三次仍失败为 `unresolved`，结束后不再接受该节点的补救结果。尚未成功且补救不足三次的节点为 `pending`，保留在 Unresolved Rate 的分母中。解读结果时同时检查 `pending_nodes`，避免把缺少结果当作成功。
+
+用下列命令汇总同一实验条件下的多次运行。每个目录提供一份含厌恶指标的 `events.json`，同一节点 ID 在两次运行中分别计数。
+
+```bash
+uv run python -m experiments.tau_voice.duplex_bench frustration \
+  data/simulations/run-a data/simulations/run-b
+```
+
 ### 复现英文订位错答试听
 
 此示例使用 API 版 `DuplexUserSimulator`，用户台词由文本模型生成，语音由 Eleven v3 合成。独立的 `local_user` 实验使用另一套本地服务，未接入此功能。

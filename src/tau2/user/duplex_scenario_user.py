@@ -26,6 +26,7 @@ from tau2.user.duplex_events import (
     DuplexScenario,
     terra_llm_args,
 )
+from tau2.user.duplex_frustration import Correction, FrustrationTracker
 from tau2.user.user_simulator_streaming import VoiceStreamingUserSimulator
 from tau2.utils.llm_utils import generate
 from tau2.voice.synthesis.synthesize import synthesize_voice
@@ -206,6 +207,7 @@ class DuplexController:
     def __init__(self, scenario: DuplexScenario, dt: float):
         self.scenario = scenario
         self.dt = dt
+        self.frustration = FrustrationTracker(scenario.event_ids)
         self.pending = set(scenario.event_ids)
         self.event_order = list(scenario.event_order or scenario.event_ids)
         self.prepared = set()
@@ -555,7 +557,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.background_voice = background_voice
         self.tts_model = tts_model or VolcengineTTSConfig().resource_id
         self.pending_decision = None
-        self._pending_anomaly: str | None = None
+        self._pending_anomaly: Correction | None = None
         self.synthesis_records = []
         self.active_speaker = "primary"
         self.next_check = 0
@@ -592,7 +594,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.perception = self._new_perception()
         return super().get_init_state(message_history)
 
-    def notify_anomaly(self, mistake: str) -> None:
+    def notify_anomaly(self, mistake: str, *, node_id: str | None = None) -> None:
         """Request one correction of a known assistant mistake between ticks."""
         if self.scenario.personality is None:
             raise ValueError("Configure a user personality before reporting a mistake")
@@ -600,8 +602,24 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             raise ValueError("Describe the assistant mistake")
         if self._pending_anomaly is not None:
             raise ValueError("A correction is already pending")
-        self._pending_anomaly = mistake.strip()
+        planned = self.controller.frustration.planned
+        if node_id is None:
+            if self.controller.active:
+                node_id = self.controller.active["event_id"]
+            elif len(planned) == 1:
+                node_id = next(iter(planned))
+            elif planned:
+                raise ValueError(
+                    "Specify node_id when no single active node identifies the mistake"
+                )
+        if node_id is not None and node_id not in planned:
+            raise ValueError(f"Unknown frustration node: {node_id}")
+        self._pending_anomaly = Correction(mistake=mistake.strip(), node_id=node_id)
         self.next_check = 0
+
+    def record_repair_result(self, node_id: str, *, resolved: bool) -> None:
+        """Report the outcome of one assistant repair following a user correction."""
+        self.controller.frustration.record_repair_result(node_id, resolved)
 
     def _new_perception(self):
         if self.scenario.assistant_observation == "played_audio":
@@ -657,7 +675,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 "topic": self.scenario.topic,
                 "user_context": self.scenario.user_context,
                 "recent_conversation": conversation,
-                "mistake": self._pending_anomaly,
+                "mistake": self._pending_anomaly.mistake,
                 "tone": tone,
             }
             return policy, payload
@@ -953,6 +971,9 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "raw_sha256": hashlib.sha256(audio.data).hexdigest(),
         }
         if personality:
+            record["action"] = "personality_correction"
+            record["mistake"] = self._pending_anomaly.mistake
+            record["node_id"] = self._pending_anomaly.node_id
             record["personality"] = personality.model_dump()
             record["tone"] = personality.tone
             record["tts_text"] = tts_text
@@ -1153,6 +1174,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             marker,
             self.assistant_speaking,
         )
+        if self._pending_anomaly is not None:
+            self.controller.frustration.trigger(
+                self._pending_anomaly, now, self.synthesis_records[-1]
+            )
         self._pending_anomaly = None
         if pause_evidence and self.controller.active:
             pause_evidence["synthesis_method"] = (
@@ -1274,6 +1299,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if self.perception is not None:
             self.perception.save(self.output_dir)
         report = self.controller.report()
+        if self.scenario.personality is not None:
+            report["frustration"] = self.controller.frustration.report()
         if self.scenario.acoustic_clarification is not None:
             (self.output_dir / "acoustic_audio").mkdir(exist_ok=True)
             for utterance in self.acoustic_user_utterances:
