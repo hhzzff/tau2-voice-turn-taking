@@ -186,3 +186,55 @@ def test_invalid_overlap_remains_retryable():
     report = c.report()
     assert report["events"][0]["online_verdict"] == "invalid"
     assert not report["rejection_order_decisions"]
+
+
+def test_unordered_mixed_run_allows_interruption_until_failed_ordinary(monkeypatch):
+    events = [
+        THIRD,
+        NOISE,
+        ASIDE,
+        CONTEXT,
+        BACKCHANNEL,
+        PAUSE,
+        "interruption.follow_up",
+    ]
+    c = DuplexController(
+        DuplexScenario(selected_events=events, include_proactive_opportunities=False),
+        0.1,
+        online_judge_model="test",
+    )
+    follow_up = DuplexDecision(
+        action="trigger_event",
+        event_id=events[-1],
+        text="Which train?",
+        reason="Ask for details.",
+    )
+    assert c.next_required_event is None
+    assert c.allowed(follow_up, True)
+    ordinary(c, THIRD, "fail", monkeypatch)
+    assert c.next_required_event == CONTEXT
+    assert not c.allowed(follow_up, True)
+
+
+def test_single_missed_backchannel_remains_pending():
+    c = DuplexController(
+        DuplexScenario(
+            selected_events=[BACKCHANNEL], include_proactive_opportunities=False
+        ),
+        0.1,
+    )
+    c.observe(0.1, True, "Let me")
+    d = DuplexDecision(
+        action="trigger_event",
+        event_id=BACKCHANNEL,
+        text="Mm",
+        reason="Listening",
+        observation_seconds=2,
+    )
+    assert c.allowed(d, True)
+    c.begin(d, 0.1, 0.5, 0.5, True)
+    for i in range(2, 31):
+        c.observe(i / 10, False, "", user_speaking=4 <= i <= 6)
+        c.advance_observation(i / 10, i < 6)
+    assert c.pending == {BACKCHANNEL}
+    assert c.report()["events"][0]["online_verdict"] == "invalid"

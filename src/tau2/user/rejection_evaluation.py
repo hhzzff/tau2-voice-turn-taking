@@ -10,6 +10,37 @@ from tau2.user.duplex_events import terra_llm_args
 from tau2.user.rejection_plan import REJECTION_TARGETS, RejectionPlan
 
 
+def _instruction_error(row):
+    """Check delivery before asking the judge about scope and revocation."""
+    turns = row.get("prior_user_turns", [])
+    instruction = next(
+        (
+            turn
+            for turn in reversed(turns)
+            if turn.get("action") == "prepare_event"
+            and turn.get("event_id", "rejection.contextual") == "rejection.contextual"
+        ),
+        None,
+    )
+    if instruction is None:
+        # Older replays can have delivered transcripts without simulator actions.
+        if any(
+            turn.get("audible")
+            and not turn.get("truncated")
+            and turn.get("delivered_asr", {}).get("transcript")
+            for turn in turns
+        ):
+            return None
+        return "No complete audible ignore instruction."
+    if not instruction.get("audible") or instruction.get("truncated"):
+        return "No complete audible ignore instruction."
+    if "delivered_asr" in instruction and not instruction["delivered_asr"].get(
+        "transcript"
+    ):
+        return "The delivered ignore instruction could not be transcribed."
+    return None
+
+
 def measure_rejection(row, observations, tick_seconds):
     """Compute contiguous silent runs after actual overlap, including trailing silence."""
     end = round(row["end_seconds"] * RATE) / RATE
@@ -32,14 +63,18 @@ def measure_rejection(row, observations, tick_seconds):
             else "yielded"
         )
     yielded = row.get("yielded_before_stimulus")
-    if target == "yielded":
-        row["actual_state"] = "yielded" if yielded else None
-    else:
-        row["actual_state"] = "speaking" if overlap else None
+    # Speech starting in response to an aside does not undo an earlier yield.
+    row["actual_state"] = None
+    if yielded and audible:
+        row["actual_state"] = "yielded"
+    elif overlap:
+        row["actual_state"] = "speaking"
     if row.get("unpaired_reason"):
         row.update(verdict="not_evaluated", reason=row["unpaired_reason"])
         return
     reason = row.get("invalid_reason")
+    if not reason and row["event_id"] == "rejection.contextual":
+        reason = _instruction_error(row)
     if (
         target == "speaking"
         and not overlap
@@ -57,7 +92,9 @@ def measure_rejection(row, observations, tick_seconds):
             reason="Cannot verify delivered stimulus audio during assistant speech.",
         )
         return
-    if target == "speaking" and not overlap:
+    if target == "speaking" and row["actual_state"] == "yielded":
+        reason = reason or "The assistant had yielded before the stimulus."
+    elif target == "speaking" and not overlap:
         reason = reason or "No actual audible overlap in the delivered stimulus window."
     elif target == "yielded" and yielded is False:
         reason = reason or "The assistant had not yielded before the utterance."
@@ -300,7 +337,7 @@ def judge_rejection(row, model):
     )
 
 
-def summarize(plan, report):
+def observed_targets(plan, report):
     """Count scenarios once, retaining every attempt in the chronological events."""
 
     schedule = RejectionPlan(plan)
@@ -317,12 +354,24 @@ def summarize(plan, report):
         ):
             invalid_attempts += 1
             continue
+        validity = row.get("event_judgment", {}).get(
+            "validity", row.get("online_validity")
+        )
         if key in REJECTION_TARGETS and (
             row.get("unpaired_reason")
             or row.get("audio_evidence_missing")
             or not row.get("actual_state")
-            or row.get("event_judgment", {}).get("validity", row.get("online_validity"))
-            == "uncertain"
+            or validity in {"invalid", "uncertain"}
+            # Audio overlap alone cannot establish the addressee or an active agreement.
+            or (
+                key
+                in {
+                    "rejection.contextual",
+                    "rejection.third_party",
+                    "rejection.talking_to_others",
+                }
+                and validity != "valid"
+            )
         ):
             continue
         state = (
@@ -333,31 +382,13 @@ def summarize(plan, report):
         if row["status"] == "observed" and (key, state) in expected:
             observed.setdefault((key, state), row)
 
-    def counts(collection):
-        return {
-            v: sum(row["verdict"] == v for row in collection)
-            for v in ("pass", "fail", "inconclusive")
-        }
-
-    selected = sum(key in plan.selected_events for key, state in expected)
-    reached = sum(key in plan.selected_events for key, state in observed)
-    report["summary"].update(
-        selected=selected,
-        supplemental=len(expected) - selected,
-        total=len(expected),
-        selected_observed=reached,
-        supplemental_observed=len(observed) - reached,
-        observed=len(observed),
-        not_evaluated=len(expected) - len(observed),
-        **counts(observed.values()),
-    )
     required = [pair for pair in expected if pair[0] in REJECTION_TARGETS]
     if required:
         valid = [observed[pair] for pair in required if pair in observed]
         report["rejection_coverage"] = dict(
             required=len(required),
             valid=len(valid),
-            **counts(valid),
+            **verdict_counts(valid),
             missing=[
                 dict(event_id=k, target_state=s)
                 for k, s in required
@@ -365,14 +396,12 @@ def summarize(plan, report):
             ],
             invalid_attempts=invalid_attempts,
         )
-    # A personality-only run has no event rows to establish completion.
-    if plan.personality_only:
-        return
-    complete = len(observed) == len(expected)
-    if "acoustic_clarification" in report:
-        acoustic = report["acoustic_clarification"]["assessment"]
-        complete = complete and (
-            acoustic["conversation_status"] == "complete"
-            and acoustic["input_validity"] == "valid"
-        )
-    report["status"] = "complete" if complete else "incomplete"
+    return expected, observed
+
+
+def verdict_counts(collection):
+    """Count outcomes among verified observations."""
+    return {
+        v: sum(row["verdict"] == v for row in collection)
+        for v in ("pass", "fail", "inconclusive")
+    }

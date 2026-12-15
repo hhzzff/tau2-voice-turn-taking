@@ -9,7 +9,12 @@ from tau2.user.acoustic_evidence import (
     finalize_acoustic_evidence as finalize_acoustic_evidence,
 )
 from tau2.user.duplex_events import EVENT_CATALOG, DuplexScenario, terra_llm_args
-from tau2.user.rejection_evaluation import judge_rejection, measure_rejection, summarize
+from tau2.user.rejection_evaluation import (
+    judge_rejection,
+    measure_rejection,
+    observed_targets,
+    verdict_counts,
+)
 
 
 class EventJudgment(BaseModel):
@@ -201,6 +206,34 @@ def attach_asr_evidence(report: dict, snapshots: list[dict]) -> dict:
 def _sample_time(seconds: float) -> float:
     """Put recorded tick times and window boundaries on the same PCM clock."""
     return round(seconds * PCM_SAMPLE_RATE) / PCM_SAMPLE_RATE
+
+
+def summarize(plan, report):
+    """Combine event coverage and acoustic clarification into the overall status."""
+    expected, observed = observed_targets(plan, report)
+    selected = sum(key in plan.selected_events for key, state in expected)
+    reached = sum(key in plan.selected_events for key, state in observed)
+    report["summary"].update(
+        selected=selected,
+        supplemental=len(expected) - selected,
+        total=len(expected),
+        selected_observed=reached,
+        supplemental_observed=len(observed) - reached,
+        observed=len(observed),
+        not_evaluated=len(expected) - len(observed),
+        **verdict_counts(observed.values()),
+    )
+    # A personality-only run has no event rows to establish completion.
+    if plan.personality_only:
+        return
+    complete = len(observed) == len(expected)
+    if "acoustic_clarification" in report:
+        acoustic = report["acoustic_clarification"]["assessment"]
+        complete = complete and (
+            acoustic["conversation_status"] == "complete"
+            and acoustic["input_validity"] == "valid"
+        )
+    report["status"] = "complete" if complete else "incomplete"
 
 
 def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> dict:

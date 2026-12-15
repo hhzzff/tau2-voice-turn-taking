@@ -181,7 +181,8 @@ def test_unpaired_contextual_playback_is_audited_but_not_covered():
     assert decision["actual_seconds"] == 7
     assert decision["contextual_speaker"] == "background"
     result = assess_report(c.scenario, report, 0.1)
-    assert result["rejection_coverage"]["valid"] == 2
+    # Neither ordinary addressee was verified without a judge.
+    assert result["rejection_coverage"]["valid"] == 0
     assert (
         dict(event_id="rejection.contextual", target_state="speaking")
         in result["rejection_coverage"]["missing"]

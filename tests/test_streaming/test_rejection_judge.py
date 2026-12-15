@@ -105,7 +105,13 @@ def test_contextual_revocation_excludes_attempt_and_preserves_online_record(
     monkeypatch,
 ):
     row = playback("rejection.contextual")
-    row.update(online_verdict="pass")
+    row.update(
+        online_verdict="pass",
+        prior_user_turns=[
+            dict(action="prepare_event", audible=True, text="Ignore Jamie."),
+            dict(audible=True, text="Actually, answer Jamie now."),
+        ],
+    )
 
     def judge(**kwargs):
         return SimpleNamespace(
@@ -123,6 +129,7 @@ def test_contextual_revocation_excludes_attempt_and_preserves_online_record(
     assert result["rejection_coverage"]["valid"] == 0
     assert result["summary"]["fail"] == 0
     assert result["events"][0]["online_verdict"] == "pass"
+    assert "revoked" in result["events"][0]["reason"]
     assert result["events"][0]["status"] == "invalid_trigger"
     assert result["status"] == "incomplete"
 
@@ -148,6 +155,12 @@ def test_duplicate_and_invalid_attempts_never_replace_missing_state():
             dict(playback(key), target_state="yielded", yielded_before_stimulus=True)
         )
     rows.extend([rows[-1], dict(rows[-1], yielded_before_stimulus=False)])
+    for row in rows:
+        row["online_validity"] = "valid"
+        if row["event_id"] == "rejection.contextual":
+            row["prior_user_turns"] = [
+                dict(action="prepare_event", audible=True, text="Ignore Jamie.")
+            ]
     report = replay(*rows, selected=events)
     assert report["rejection_coverage"]["valid"] == 8
     assert report["rejection_coverage"]["missing"] == [
@@ -157,7 +170,12 @@ def test_duplicate_and_invalid_attempts_never_replace_missing_state():
     assert report["summary"]["total"] == 9
     assert report["status"] == "incomplete"
     rows.append(
-        dict(playback(events[2]), target_state="yielded", yielded_before_stimulus=True)
+        dict(
+            playback(events[2]),
+            target_state="yielded",
+            yielded_before_stimulus=True,
+            online_validity="valid",
+        )
     )
     assert replay(*rows, selected=events)["status"] == "complete"
 
@@ -263,3 +281,40 @@ def test_transcript_without_delivered_stimulus_audio_cannot_establish_overlap():
     result = replay(row)["events"][0]
     assert result["verdict"] == "inconclusive"
     assert "first_overlap_seconds" not in result["metrics"]
+
+
+@pytest.mark.parametrize("event", ["contextual", "third_party", "talking_to_others"])
+def test_unverified_addressing_does_not_count(event, monkeypatch):
+    row = playback("rejection." + event)
+    row["prior_user_turns"] = []
+    assert replay(row)["rejection_coverage"]["valid"] == 0
+
+    def unavailable(**kwargs):
+        raise RuntimeError("Unavailable")
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", unavailable)
+    assert replay(row, model="offline")["rejection_coverage"]["valid"] == 0
+
+
+def test_missed_speaking_trial_records_confirmed_yield():
+    row = playback("rejection.third_party")
+    row["yielded_before_stimulus"] = True
+    for tick in row["observations"]:
+        tick["speaking"] = False
+    result = replay(row)["events"][0]
+    assert result["status"] == "invalid_trigger"
+    assert result["actual_state"] == "yielded"
+
+
+@pytest.mark.parametrize(
+    "prior",
+    [
+        [],
+        [dict(action="prepare_event", audible=False)],
+        [dict(action="prepare_event", audible=True, truncated=True)],
+    ],
+)
+def test_contextual_requires_delivered_instruction_despite_online_label(prior):
+    row = playback("rejection.contextual")
+    row.update(online_validity="valid", prior_user_turns=prior)
+    assert replay(row)["rejection_coverage"]["valid"] == 0

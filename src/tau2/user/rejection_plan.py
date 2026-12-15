@@ -22,7 +22,7 @@ class RejectionPlan:
     def __init__(self, scenario: DuplexScenario):
         order = scenario.event_order or scenario.event_ids
         self.full = REJECTION_TARGETS.keys() <= set(order)
-        self._ordered = self.full or scenario.event_order is not None
+        self._ordered = scenario.event_order is not None
         self.decisions: list[dict] = []
         self._turn = 0
         self._bindings = {}
@@ -61,7 +61,11 @@ class RejectionPlan:
     def missing(self) -> list[dict]:
         """Report each unfulfilled target independently."""
         return [
-            {"event_id": key, "status": "not_reached", "target_state": state}
+            {
+                "event_id": key,
+                "status": "not_reached",
+                **({"target_state": state} if state else {}),
+            }
             for key, state in self._remaining
         ]
 
@@ -73,7 +77,24 @@ class RejectionPlan:
     @property
     def next_event(self) -> str | None:
         """Return the required event, or None when selection is free."""
-        return self._remaining[0][0] if self._remaining and self._ordered else None
+        if not self._remaining:
+            return None
+        key, state = self._remaining[0]
+        if self._ordered or (self.full and self.pending <= REJECTION_TARGETS.keys()):
+            return key
+        if (
+            key == _CONTEXT
+            and self._bindings.get(state, {}).get("online_verdict") == "fail"
+        ):
+            return key
+        return None
+
+    @property
+    def next_rejection(self) -> str | None:
+        """Preserve the rejection sequence while allowing unrelated opportunities."""
+        if self.full:
+            return next((key for key, state in self._remaining if state), None)
+        return None
 
     def target(self, event_id: str) -> str | None:
         """Return the next requested state of an event in a full run."""
@@ -89,6 +110,12 @@ class RejectionPlan:
         """Give the simulator feedback when a trial violates the schedule."""
         if self.next_event and self.next_event != event_id:
             return f"Keep the required event order: trigger {self.next_event} next."
+        if (
+            self.full
+            and event_id in REJECTION_TARGETS
+            and event_id != self.next_rejection
+        ):
+            return f"The next rejection trial is {self.next_rejection}."
         if self.full and event_id == _CONTEXT:
             binding = self._bindings.get(self.target(_CONTEXT))
             if binding and self._turn < binding["earliest_turn"]:

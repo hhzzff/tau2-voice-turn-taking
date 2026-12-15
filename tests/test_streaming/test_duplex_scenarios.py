@@ -1117,6 +1117,16 @@ def test_quiet_item_bearing_audio_cannot_end_the_recording(monkeypatch, tmp_path
         "test-tts",
     )
     state = user.get_init_state()
+    # A personality-only session can finish only after a request and a reply.
+    user.controller.begin(
+        DuplexDecision(action="speak", text="When?", reason="Confirm the date."),
+        0,
+        0.1,
+        0.1,
+        False,
+    )
+    user.controller.observe(0.1, False, "", user_speaking=True)
+    user.controller.observe(0.2, True, "Sunday.", user_speaking=False)
     quiet_audio = AssistantMessage(
         role="assistant",
         content="",
@@ -1278,6 +1288,13 @@ def test_all_event_types_execute_from_runtime_model_actions(
         speaking = bool(
             next_event and EVENT_CATALOG[next_event].trigger == "assistant_speaking"
         )
+        # Give asides a real overlap. Keep contextual preparation on a quiet floor.
+        if next_event in {"rejection.third_party", "rejection.talking_to_others"}:
+            speaking = True
+        elif next_event == "rejection.contextual":
+            speaking = next_event in user.controller.prepared and (
+                user.controller.active is not None or not state.output_streaming_queue
+            )
         # Supply an actual answer to the protected memory request, then go quiet.
         active = user.controller.active
         if active and active["event_id"] == "turn_taking.handoff":

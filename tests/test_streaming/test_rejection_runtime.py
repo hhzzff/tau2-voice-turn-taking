@@ -64,6 +64,7 @@ def test_unstarted_dialogue_reports_each_missing_state(tmp_path):
 def test_continuous_session_retries_missed_overlap_and_reaches_nine_states(
     tmp_path, monkeypatch
 ):
+    """Replay a late first stimulus and verify retry, scheduling and offline coverage."""
     fmt = AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=PCM_SAMPLE_RATE)
     voice = (
         2000
