@@ -142,6 +142,104 @@ def test_use_only_supported_voice_controls(
         assert correction == ordinary
 
 
+def test_correction_preserves_acoustic_target_for_next_ordinary_turn(
+    tmp_path, monkeypatch, requests_to_providers
+):
+    """The correction stays intact and the next benchmark request gets the drop."""
+    replies = iter(
+        [
+            {"action": "speak", "text": "Saturday!", "reason": "Wrong day"},
+            {
+                "action": "speak",
+                "text": "Two",
+                "reason": "Party size",
+                "keywords": [{"text": "Two", "occurrence": 0}],
+            },
+        ]
+    )
+    monkeypatch.setattr(
+        "tau2.user.duplex_scenario_user.generate",
+        lambda **kw: AssistantMessage(
+            role="assistant", content=json.dumps(next(replies))
+        ),
+    )
+    monkeypatch.setattr(
+        "tau2.user.acoustic_clarification.forced_alignment",
+        lambda *a, **k: {"words": [{"text": "Two", "start": 0.05, "end": 0.15}]},
+    )
+    user = build_dynamic_user(
+        DuplexScenario(
+            language="English",
+            assistant_observation="proportional",
+            acoustic_clarification={"mode": "dropchunk"},
+            personality={"assertiveness": "low", "emotional_volatility": "high"},
+        ),
+        tmp_path,
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+    state = user.get_init_state()
+    user.notify_anomaly("Booked Friday instead of Saturday.")
+    audio = []
+    for _ in range(20):
+        chunk, state = user.get_next_chunk(
+            state, AssistantMessage(role="assistant", content="", contains_speech=False)
+        )
+        if chunk.source == "primary":
+            audio.append(np.frombuffer(chunk.get_audio_bytes(), dtype="<i2"))
+            if len(audio) == 2:
+                break
+    correction, ordinary = audio
+    assert np.all(correction == 1000)
+    assert np.any(ordinary[800:2400] == 0)
+    assert np.all(ordinary[:800] == 1000)
+
+
+def test_extra_correction_cannot_finish_the_acoustic_task(
+    tmp_path, monkeypatch, requests_to_providers
+):
+    """An assistant greeting and an extra correction leave the original task open."""
+    user = build_dynamic_user(
+        DuplexScenario(
+            language="English",
+            assistant_observation="proportional",
+            acoustic_clarification={"mode": "dropchunk"},
+            personality={"assertiveness": "low", "emotional_volatility": "low"},
+        ),
+        tmp_path,
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+    state = user.get_init_state()
+    _, state = user.get_next_chunk(
+        state,
+        AssistantMessage(role="assistant", content="Friday?", contains_speech=True),
+    )
+    user.notify_anomaly("Wrong day")
+    state = next_utterance(user, state)
+    proposals = []
+
+    def finish(**kwargs):
+        proposals.append(kwargs)
+        return AssistantMessage(
+            role="assistant", content='{"action":"finish","reason":"Already spoke"}'
+        )
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", finish)
+    for _ in range(10):
+        chunk, state = user.get_next_chunk(
+            state, AssistantMessage(role="assistant", content="", contains_speech=False)
+        )
+        assert not user.is_stop(chunk)
+    assert proposals
+
+
 def test_correction_without_benchmark_events_and_session_reset(
     tmp_path, requests_to_providers
 ):
