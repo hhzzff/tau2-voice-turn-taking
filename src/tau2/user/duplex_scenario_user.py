@@ -83,7 +83,9 @@ Natural interruption timing is mandatory for primary-user interruptions:
   listening. If you cannot provide both, choose wait.
 Background speech and incidental noise may overlap independently of the
 assistant's meaning; they do not need a semantic reaction to the assistant.
-For ordinary speech and preparation, wait while assistant_turn_open is true.
+For ordinary speech, preparation, and rejection.pause, wait while
+assistant_turn_open is true. Start the rejection.pause prefix only after
+the assistant has yielded the floor.
 Selected interruptions require audible overlap as specified by the event.
 Ordinary bridging turns and recall requests should follow a completed answer
 and a natural turn boundary. Do not abandon a newly asked question mid-answer
@@ -283,6 +285,10 @@ class DuplexController:
             trigger = EVENT_CATALOG[decision.event_id].trigger
             if trigger == "assistant_speaking" and not assistant_speaking:
                 reason = "The assistant is not audibly speaking; no interruption opportunity yet."
+            elif decision.event_id == "rejection.pause" and assistant_turn_open:
+                reason = (
+                    "Wait for the assistant to finish before starting the pause prefix."
+                )
             elif trigger == "assistant_silent" and assistant_speaking:
                 reason = "This opportunity requires the assistant to be quiet."
             elif (
