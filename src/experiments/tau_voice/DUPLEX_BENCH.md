@@ -152,10 +152,19 @@ uv run python -m experiments.tau_voice.duplex_bench run --scenario data/simulati
 
 配置文件只有 `selected_events`、模型、语言等参数，以及可选的 Topic / 用户背景，没有事件内容或时间线。Topic 为空时在运行时由 Terra 自动生成。固定配置和 seed 不保证模型生成相同的对话；每次实际决策均单独保存。
 
+## 用户对助手异常的反应
+
+动态双工用户每场独立、等概率抽取 `assertiveness` 和 `emotional_volatility`，每个参数取 high 或 low，整场沿用。默认每场生成新的人格种子，也可在场景中设置 `personality_seed` 重现抽样。高 Assertiveness 的用户在听到明确异常且助手仍在发声时可以插话补救。低 Assertiveness 等助手话轮结束再补救。高 Emotional Volatility 要求 Terra 在补救措辞中表达愤怒或明显不满，低则保持平静。
+
+Terra 从听到的内容和时序识别一般异常（感知、内容、表达、交互），以及已触发的打断和 Rejection 任务中的异常。报告保存识别依据和实际播放的反应。同一事件可以同时带一般异常和任务异常标签。
+
+响应时限 `response_timeout_seconds` 默认为 8 秒，从明确请求播完起算。超时仍没有首段助手语音可标为不响应，随后观察到迟到的首段回应时可以更新为响应过晚。测试期间的补救会提前结束正在观察的对应打断或 Rejection 事件，该项记为 `observation_interrupted`，同时保留补救前的观察证据。跨轮记忆和主动任务仍使用各自的观察条件。
+
 ## 结果与评测
 
 - `scenario.json`：所选类型、实际生成的 Topic、用户背景和运行参数。
 - `events.json`：Terra 每次决策及理由、是否接受、实际触发的内容、顺序、播放时间和助手观察记录。
+- `events.json` 和 `assessment.json` 的 `personality`、`anomalies`：本场的用户参数、实时异常识别和实际补救。核心事件仍按其已有评审规则判定。
 - `simulation.json` / `ticks.json`：完整对话与逐 tick 轨迹；失败运行尽量保留部分轨迹。
 - `audio/`：双方音频及对齐信息。`user_labels.txt` 只标主用户，`third_party_labels.txt` 单独标背景第三者，`assistant_labels.txt` 标助手。第三者仍在输入音频中供模型辨别；标签按语句 ID 聚合已播放片段的文字，时间边界依据音频活动，文字使用时长比例估算，不是逐词精确对齐。
 - `assessment.json`：逐事件的时序证据、语义评审和覆盖统计。

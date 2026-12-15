@@ -38,7 +38,12 @@ def make_user(monkeypatch, output, noise_path, *, target=(0.2, 0.6), repair=Fals
                 "keyword": {"text": "Paris", "start_char": 5, "end_char": 10},
                 "reason": "Describe the destination.",
             }
-        elif repair and "Which city" in payload and not reply_emitted:
+        elif (
+            repair
+            and "Which city" in payload
+            and '"assistant_turn_open": false' in payload
+            and not reply_emitted
+        ):
             reply_emitted = True
             decision = {
                 "action": "speak",
@@ -74,6 +79,7 @@ def make_user(monkeypatch, output, noise_path, *, target=(0.2, 0.6), repair=Fals
     )
     scenario = DuplexScenario(
         selected_events=[],
+        personality_seed=42,
         acoustic_clarification={"mode": "dns_noise", "noise_path": str(noise_path)},
         assistant_observation="proportional",
         topic="Travel",

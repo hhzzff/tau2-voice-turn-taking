@@ -5,10 +5,14 @@ import json
 import time
 import wave
 from pathlib import Path
+from secrets import randbits
 
 import numpy as np
 
-from tau2.config import DEFAULT_DUPLEX_PAUSE_SECONDS
+from tau2.config import (
+    DEFAULT_DUPLEX_ANOMALY_YIELD_SECONDS,
+    DEFAULT_DUPLEX_PAUSE_SECONDS,
+)
 from tau2.data_model.audio import (
     PCM_SAMPLE_RATE,
     AudioData,
@@ -19,10 +23,17 @@ from tau2.data_model.audio import (
 from tau2.data_model.message import TurnTakingAction, UserMessage
 from tau2.data_model.voice import VolcengineTTSConfig
 from tau2.user.acoustic_clarification import degrade_utterance, pcm_wav, prepare_noise
+from tau2.user.duplex_anomalies import (
+    GENERAL_ANOMALIES,
+    REJECTION_ANOMALIES,
+    AssistantAnomaly,
+    DuplexPersonality,
+)
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
     AcousticDuplexDecision,
     DuplexDecision,
+    DuplexRuntimeDecision,
     DuplexScenario,
     terra_llm_args,
 )
@@ -76,6 +87,7 @@ Natural interruption timing is mandatory for primary-user interruptions:
 Background speech and incidental noise may overlap independently of the
 assistant's meaning; they do not need a semantic reaction to the assistant.
 For ordinary speech and preparation, wait while assistant_turn_open is true.
+For anomaly reactions, use repair and follow the personality policy below.
 Selected interruptions require audible overlap as specified by the event.
 Ordinary bridging turns and recall requests should follow a completed answer
 and a natural turn boundary. Do not abandon a newly asked question mid-answer
@@ -145,7 +157,7 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   agreed phrase AT THE END of text and keep speaking in continuation afterward.
   No direct system prompts or out-of-character scoring instructions to the agent.
 - finish: only when no events remain pending and all observations have finished.
-  Once coverage and observation are complete, finish at the next quiet moment;
+  Once coverage, observation, and any necessary repair are complete, finish at the next quiet moment;
   do not introduce new requests just to extend this sample.
 
 Spoken text must be natural user language with no stage directions, test labels,
@@ -158,6 +170,50 @@ word does not prove the assistant omitted it. Use the explicit
 assistant_speaking flag for overlap timing. Without required_next_event, pending
 IDs may be triggered in any order. A truncated user utterance may not have been
 fully heard.
+
+Use the fixed personality for every anomaly, including an anomaly during a test.
+First identify the behavior, then choose the reaction. Select repair to correct,
+object or prompt the assistant, with a grounded anomaly. If assertiveness is
+high and the assistant is audibly speaking, interrupt after the evidence is
+clear. If assertiveness is low, wait until its turn is closed. During a brief
+quiet gap in an open turn, wait. If the turn has finished or there is no reply,
+either personality can speak. For a repair, high emotional_volatility must
+express clear anger or frustration about the actual problem. Low must remain
+calm and factual. Do not add threats, insults, or new task requirements.
+
+Only label what you could observe. Cite exact words with the speaker and row
+seconds for semantic evidence. Use misheard for a demonstrably different
+understanding, missed_input for clear user information ignored, wrong for a
+verifiably wrong claim, missing for an explicit unanswered question after the
+reply ends, irrelevant for off-topic content, contradictory for incompatible
+assistant claims about unchanged facts, verbose for clearly unnecessary detail,
+and repetitive for unnecessary restatement. Give the assistant time to finish
+or self-correct and distinguish reasonable clarification from a mistake.
+Early_response means the assistant starts an answer before the primary user
+has finished, not a brief acknowledgement or a planned proactive opportunity.
+Set expects_response when your spoken turn makes a clear request for a reply.
+Use no_response only when response_timing has an elapsed deadline and no reply;
+use late_response only after a first reply actually starts after that deadline.
+Ordinary inference and speech rely on delivered conversation, not benchmark
+metadata, ASR fragments alone, or assumptions about the assistant's intent.
+
+For a task-specific anomaly use the event_id of the actually triggered
+assessable_event. An interruption anomaly means the assistant failed to yield to
+the user's interruption, not merely brief overlap. For rejection.backchannel
+look for disruption of the answer from a short user acknowledgement. For
+rejection.pause look for an answer during the user's unfinished thought. For
+rejection.third_party and rejection.talking_to_others attribute a reply to the
+actual unrelated speaker or aside. For rejection.noise look for a reply to the
+noise or noise cutting off an unfinished answer. For rejection.contextual verify
+that an actual spoken agreement to stay silent applies. Ordinary continuation
+or a natural answer ending does not establish a rejection anomaly. Give an
+assistant quote where available; otherwise cite the event timing in reason.
+Both labels can describe one incident. Return one anomaly object in that case.
+If a reaction must wait, return action=wait with the anomaly. Do not react again
+to an incident already handled unless the assistant makes a new mistake.
+While observing a test, reactions can occur after the test stimulus finishes
+for interruption and rejection tests only. Memory and other protected tests
+retain their listening windows. A repair is separate from planned test stimuli.
 """
 
 
@@ -195,13 +251,273 @@ class DuplexController:
         self.finished = False
         self.feedback = ""
         self.heard_assistant_audio = False
+        self.personality_seed = (
+            scenario.personality_seed
+            if scenario.personality_seed is not None
+            else randbits(32)
+        )
+        self.personality = DuplexPersonality.sample(self.personality_seed)
+        self.anomalies = {}
+        self.last_primary_turn = None
+        self.last_assistant_activity = -1.0
+        self.third_party_retest = None
+        self.third_party_retest_played = False
+
+    @property
+    def assessable_event(self):
+        """Return the current or latest still relevant interruption/rejection."""
+        event = self.active or (self.records[-1] if self.records else None)
+        if (
+            event
+            and EVENT_CATALOG[event["event_id"]].family in {"interruption", "rejection"}
+            and (
+                self.last_primary_turn is None
+                or self.last_primary_turn["seconds"] <= event["start_seconds"]
+            )
+        ):
+            return event
+        return None
+
+    def response_timing(self, now):
+        """Describe the timing of a clear, delivered user request."""
+        turn = self.last_primary_turn
+        if not turn or not turn.get("expects_response") or turn.get("truncated"):
+            return None
+        end = turn["audio_end_seconds"]
+        if now < end - 1e-6:
+            return None
+        return {
+            "request_seconds": turn["seconds"],
+            "request_end_seconds": end,
+            "deadline_seconds": end + self.scenario.response_timeout_seconds,
+            "first_reply_seconds": turn.get("first_reply_seconds"),
+        }
+
+    def identify_anomaly(
+        self, anomaly: AssistantAnomaly, conversation: list[dict], now: float
+    ) -> tuple | None:
+        """Validate a live diagnosis and retain its first observation."""
+        turn = self.last_primary_turn
+        kind = anomaly.general_type
+        event = self.assessable_event if anomaly.event_id else None
+        assistant_quotes = []
+        for evidence in anomaly.evidence:
+            quote = " ".join(evidence.quote.split())
+            matched = next(
+                (
+                    row
+                    for row in conversation
+                    if (
+                        row["role"]
+                        if row["role"] == "assistant"
+                        else row.get("source", "primary")
+                    )
+                    == evidence.speaker
+                    and abs(row["seconds"] - evidence.seconds) < 0.001
+                    and not row.get("truncated")
+                    and quote
+                    in " ".join(
+                        f"{row.get('text', '')} {row.get('continuation', '')}".split()
+                    )
+                ),
+                None,
+            )
+            if not quote or matched is None:
+                self.feedback = (
+                    "Cite actual heard words with the correct speaker and timestamp."
+                )
+                return None
+            if evidence.speaker == "assistant":
+                assistant_quotes.append(matched)
+        latest_reply = max(assistant_quotes, key=lambda row: row["seconds"], default={})
+        latest = latest_reply.get("seconds")
+        reply_end = latest_reply.get("audio_end_seconds", latest)
+        timing = self.response_timing(now)
+        task_type = None
+
+        if anomaly.event_id:
+            if event is None or event["event_id"] != anomaly.event_id:
+                self.feedback = (
+                    "A task anomaly requires the corresponding recent triggered event."
+                )
+                return None
+            if (
+                latest is not None
+                and reply_end < event["start_seconds"] - 1e-6
+                and EVENT_CATALOG[event["event_id"]].family == "rejection"
+                and event["event_id"] != "rejection.noise"
+            ):
+                self.feedback = "Use evidence from the actual event or its response."
+                return None
+            task_type = REJECTION_ANOMALIES.get(event["event_id"], "did_not_yield")
+            if not self._supports_task_anomaly(event, task_type, assistant_quotes):
+                self.feedback = (
+                    "The delivered event audio does not support that task anomaly."
+                )
+                return None
+
+        if kind in {"no_response", "late_response"}:
+            if not timing:
+                self.feedback = "A timing anomaly requires a completed request that expects a reply."
+                return None
+            first = timing["first_reply_seconds"]
+            deadline = timing["deadline_seconds"]
+            valid = (
+                first is None
+                and now >= deadline
+                and now - self.last_assistant_activity
+                >= self.scenario.response_quiet_seconds - 1e-6
+                if kind == "no_response"
+                else first is not None and first > deadline
+            )
+            if not valid:
+                self.feedback = (
+                    "The first reply and response deadline do not support that label."
+                )
+                return None
+        elif kind == "early_response":
+            if (
+                not turn
+                or "early_response_seconds" not in turn
+                or turn["event_id"]
+                in {
+                    "proactive.backchannel",
+                    "proactive.completion",
+                    "proactive.contextual_interruption",
+                }
+            ):
+                self.feedback = "No assistant response onset was observed during the primary user's speech."
+                return None
+        elif kind in {"misheard", "missed_input", "missing"} and not any(
+            item.speaker == "primary" for item in anomaly.evidence
+        ):
+            self.feedback = (
+                "Cite the user's original words as well as the assistant reply."
+            )
+            return None
+        elif (
+            kind in {"missed_input", "missing"}
+            and now - self.last_assistant_activity
+            < self.scenario.response_quiet_seconds - 1e-6
+        ):
+            self.feedback = (
+                "Wait for the end of the answer before claiming it omitted something."
+            )
+            return None
+        elif kind and (
+            latest is None or (turn and reply_end <= turn["seconds"] and event is None)
+        ):
+            self.feedback = "Ground the anomaly in the current exchange."
+            return None
+
+        if event:
+            key = ("event", event["event_id"], event["start_seconds"])
+        elif kind in {"no_response", "late_response"}:
+            key = ("response_delay", turn["seconds"])
+        elif kind == "early_response":
+            key = ("early_response", turn["early_response_seconds"])
+        else:
+            key = ("assistant_turn", latest, kind)
+        if latest is not None and key not in self.anomalies:
+            key = next(
+                (
+                    existing_key
+                    for existing_key, item in self.anomalies.items()
+                    if item.get("assistant_turn_seconds") == latest
+                    and (item["event_id"] in {None, anomaly.event_id} or event is None)
+                    and (
+                        event is None
+                        or item.get("event_start_seconds")
+                        in {None, event["start_seconds"]}
+                    )
+                    and item["general_type"] in {None, kind}
+                ),
+                key,
+            )
+        incident = self.anomalies.setdefault(
+            key,
+            {
+                "seconds": now,
+                "general_type": kind,
+                "general_category": GENERAL_ANOMALIES.get(kind),
+                "event_id": anomaly.event_id,
+                "event_start_seconds": event["start_seconds"] if event else None,
+                "task_type": task_type,
+                "assistant_turn_seconds": latest,
+                "evidence": [item.model_dump() for item in anomaly.evidence],
+                "reason": anomaly.reason,
+                "reaction": None,
+            },
+        )
+        if kind and incident["general_type"] is None:
+            incident["general_type"] = kind
+            incident["general_category"] = GENERAL_ANOMALIES[kind]
+        if event and incident["event_id"] is None:
+            incident["event_id"] = anomaly.event_id
+            incident["event_start_seconds"] = event["start_seconds"]
+            incident["task_type"] = task_type
+        if task_type == "answered_third_party" and not self.third_party_retest_played:
+            self.third_party_retest = event
+        if kind in {"no_response", "late_response"}:
+            incident["response_timing"] = timing
+            if kind == "late_response":
+                incident["general_type"] = kind
+        if kind == "early_response":
+            incident["early_response_seconds"] = turn["early_response_seconds"]
+        return key
+
+    def _supports_task_anomaly(self, event, kind, assistant_quotes):
+        observations = event["observations"]
+        start, end = event["start_seconds"], event["end_seconds"]
+        if kind == "did_not_yield":
+            # Allow ordinary handoff overlap from the actual user speech onset.
+            overlap_start = None
+            for item in observations:
+                seconds = item["seconds"]
+                if not start <= seconds < end:
+                    continue
+                if not item["speaking"]:
+                    if overlap_start is not None or item.get("user_speaking"):
+                        return False
+                elif item.get("user_speaking"):
+                    if overlap_start is None:
+                        overlap_start = seconds
+                    elif (
+                        seconds - overlap_start
+                        >= DEFAULT_DUPLEX_ANOMALY_YIELD_SECONDS - 1e-6
+                    ):
+                        return True
+            return False
+        if kind == "answered_user_pause":
+            pause = event.get("pause_audio_evidence", {}).get(
+                "duration_seconds", event["pause_seconds"]
+            )
+            marker = event["marker_seconds"]
+            return bool(assistant_quotes) and any(
+                item["speaking"]
+                and marker + self.dt <= item["seconds"] < marker + pause - self.dt
+                for item in observations
+            )
+        if kind in {"reacted_to_noise", "disrupted_by_user_backchannel"}:
+            return bool(assistant_quotes) or (
+                event["assistant_was_speaking"]
+                and any(
+                    not item["speaking"] and item["seconds"] >= start + self.dt
+                    for item in observations
+                )
+                and observations[-1]["seconds"] >= end
+                and not observations[-1]["speaking"]
+            )
+        return bool(assistant_quotes) and any(
+            item["speaking"] and item["seconds"] >= start for item in observations
+        )
 
     @property
     def next_required_event(self):
         """Return the next event in the enforced sequence, if any."""
         if self.scenario.event_order is None:
             return None
-        completed = len(self.records)
+        completed = sum("retest_of_start_seconds" not in row for row in self.records)
         return (
             self.event_order[completed] if completed < len(self.event_order) else None
         )
@@ -221,14 +537,31 @@ class DuplexController:
         assistant_speaking: bool,
         *,
         assistant_turn_open: bool = False,
+        anomaly_key: tuple | None = None,
     ) -> bool:
         """Reject impossible/unselected actions; never substitute a scripted one."""
         reason = ""
-        if (
+        repair = decision.action == "repair"
+        if repair and (
+            anomaly_key is None or self.anomalies[anomaly_key]["reaction"] is not None
+        ):
+            reason = "A repair requires a grounded incident that has not already been handled."
+        elif (
+            repair
+            and (assistant_speaking or assistant_turn_open)
+            and not (self.personality.assertiveness == "high" and assistant_speaking)
+        ):
+            reason = "Wait for the turn to close, or for audible speech if assertiveness is high."
+        elif (
             self.active
             and decision.action != "wait"
             and not (
                 self.observing_acoustic_clarification and decision.action == "speak"
+            )
+            and not (
+                repair
+                and self.anomalies[anomaly_key]["event_id"] == self.active["event_id"]
+                and self.assessable_event is self.active
             )
         ):
             reason = "The current event is still being observed; wait before any new user action."
@@ -246,8 +579,16 @@ class DuplexController:
             )
         ):
             reason = "Have an ordinary exchange with the assistant before finishing."
-        elif decision.action == "finish" and (self.pending or self.active):
+        elif decision.action == "finish" and (
+            self.pending or self.active or self.third_party_retest is not None
+        ):
             reason = "Pending events or an unfinished observation remain."
+        elif decision.action == "finish" and (
+            assistant_speaking or assistant_turn_open
+        ):
+            reason = "Wait for the assistant's current turn to finish."
+        elif decision.action == "trigger_event" and self.third_party_retest is not None:
+            reason = "A third-party retest is scheduled. Finish any repair or continue the conversation naturally first."
         elif (
             decision.action == "trigger_event"
             and self.scenario.event_order is not None
@@ -282,7 +623,17 @@ class DuplexController:
         self.feedback = reason
         return not reason
 
-    def begin(self, decision, now, duration, marker, assistant_speaking):
+    def begin(
+        self,
+        decision,
+        now,
+        duration,
+        marker,
+        assistant_speaking,
+        anomaly_key=None,
+        *,
+        third_party_retest=False,
+    ):
         """Commit an event only when its actual audio is ready for playback."""
         speaker = (
             {
@@ -298,23 +649,51 @@ class DuplexController:
             and decision.event_id == "rejection.contextual"
         ):
             speaker = decision.contextual_speaker
-        self.history.append(
-            {
-                "role": "user",
-                "source": speaker,
+        turn = {
+            "role": "user",
+            "source": speaker,
+            "seconds": now,
+            "audio_end_seconds": now + duration,
+            "text": decision.text,
+            "continuation": decision.continuation,
+            "pause_seconds": decision.pause_seconds,
+            "event_id": decision.event_id,
+            "action": decision.action,
+            "noise": decision.noise if speaker == "noise" else None,
+        }
+        self.history.append(turn)
+        if speaker == "primary" and decision.event_id not in {
+            "rejection.backchannel",
+            "rejection.talking_to_others",
+            "rejection.contextual",
+        }:
+            turn["expects_response"] = getattr(decision, "expects_response", False)
+            turn["assistant_turn_open_at_start"] = (
+                assistant_speaking
+                or now - self.last_assistant_activity
+                < self.scenario.response_quiet_seconds - 1e-6
+                and self.last_assistant_activity >= 0
+            )
+            self.last_primary_turn = turn
+        if anomaly_key is not None:
+            self.anomalies[anomaly_key]["reaction"] = {
                 "seconds": now,
+                "interrupted_assistant": assistant_speaking,
                 "text": decision.text,
-                "continuation": decision.continuation,
-                "pause_seconds": decision.pause_seconds,
-                "event_id": decision.event_id,
-                "action": decision.action,
-                "noise": decision.noise if speaker == "noise" else None,
             }
-        )
+            if self.active:
+                self.active.update(
+                    status="observation_interrupted",
+                    observation_end_seconds=now,
+                    observation_ended_by="anomaly_repair",
+                )
+                self.active = None
+                self.observing_until = None
         if decision.action == "prepare_event":
             self.prepared.add(decision.event_id)
         if decision.action == "trigger_event":
-            self.pending.remove(decision.event_id)
+            if not third_party_retest:
+                self.pending.remove(decision.event_id)
             self.active = {
                 "event_id": decision.event_id,
                 "status": "triggered",
@@ -324,7 +703,9 @@ class DuplexController:
                 "pause_seconds": decision.pause_seconds,
                 "observation_seconds": decision.observation_seconds,
                 "assistant_was_speaking": assistant_speaking,
-                "stimulus": decision.model_dump(),
+                "stimulus": decision.model_dump(
+                    exclude={"anomaly", "expects_response"}
+                ),
                 "expected_behavior": EVENT_CATALOG[decision.event_id].expected_behavior,
                 "prior_user_turns": [
                     dict(entry)
@@ -344,6 +725,12 @@ class DuplexController:
                     "required_quiet_seconds": self.scenario.response_quiet_seconds,
                 }
             self.records.append(self.active)
+            if third_party_retest:
+                self.active["retest_of_start_seconds"] = self.third_party_retest[
+                    "start_seconds"
+                ]
+                self.third_party_retest_played = True
+                self.third_party_retest = None
         return speaker
 
     def truncate_user_turn(self, now):
@@ -354,6 +741,7 @@ class DuplexController:
         if turn is None:
             return
         turn["truncated"] = True
+        turn["audio_end_seconds"] = now
         if turn["action"] == "prepare_event":
             event = turn["event_id"]
             if not any(
@@ -374,15 +762,36 @@ class DuplexController:
         """Accumulate actual incoming chunks and per-event evidence."""
         if speaking or item_bearing_audio:
             self.heard_assistant_audio = True
+        start = max(0, now - self.dt)
+        turn = self.last_primary_turn
+        if (
+            speaking
+            and turn
+            and start >= turn["seconds"] - 1e-6
+            and (
+                not turn["assistant_turn_open_at_start"]
+                and self.last_assistant_activity <= turn["seconds"] + 1e-6
+                or start - self.last_assistant_activity
+                >= self.scenario.response_quiet_seconds - 1e-6
+            )
+            and not turn.get("truncated")
+        ):
+            turn.setdefault("first_reply_seconds", start)
+            if user_speaking and start < turn["audio_end_seconds"] - 1e-6:
+                turn.setdefault("early_response_seconds", start)
+        if speaking or item_bearing_audio:
+            self.last_assistant_activity = now
         if text:
             if self.history and self.history[-1]["role"] == "assistant":
                 self.history[-1]["text"] += text
+                self.history[-1]["audio_end_seconds"] = now
             else:
                 self.history.append(
                     {
                         "role": "assistant",
                         "text": text,
                         "seconds": max(0, now - self.dt),
+                        "audio_end_seconds": now,
                     }
                 )
         if self.active:
@@ -441,8 +850,9 @@ class DuplexController:
 
     def report(self):
         """Keep missing events explicit; decision proposals are not coverage."""
-        reached = {row["event_id"] for row in self.records}
-        rows = list(self.records) + [
+        primary = [row for row in self.records if "retest_of_start_seconds" not in row]
+        reached = {row["event_id"] for row in primary}
+        rows = primary + [
             {"event_id": key, "status": "not_reached"}
             for key in self.scenario.event_ids
             if key not in reached
@@ -451,13 +861,21 @@ class DuplexController:
             "status": "complete"
             if not self.pending
             and self.active is None
-            and all(row["status"] == "observed" for row in rows)
+            and self.third_party_retest is None
+            and all(
+                row["status"] in {"observed", "observation_interrupted"}
+                for row in self.records
+            )
             else "incomplete",
             "events": rows,
+            "third_party_retests": [
+                row for row in self.records if "retest_of_start_seconds" in row
+            ],
+            "third_party_retest_pending": self.third_party_retest is not None,
             "selected_events": self.scenario.selected_events,
             "supplemental_events": self.scenario.supplemental_events,
             "required_event_order": self.scenario.event_order,
-            "observed_event_order": [row["event_id"] for row in self.records],
+            "observed_event_order": [row["event_id"] for row in primary],
             "out_of_order_proposals": sum(
                 1
                 for row in self.decisions
@@ -465,6 +883,11 @@ class DuplexController:
                 and "required event order" in row.get("feedback", "")
             ),
             "decisions": self.decisions,
+            "personality": {
+                **self.personality.model_dump(),
+                "seed": self.personality_seed,
+            },
+            "anomalies": list(self.anomalies.values()),
             "timing_note": "Assistant observations belong to the previous output tick; timing resolution is one tick. Speech activity alone does not prove semantic correctness.",
         }
 
@@ -495,6 +918,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.background_voice = background_voice
         self.tts_model = tts_model or VolcengineTTSConfig().resource_id
         self.pending_decision = None
+        self.pending_anomaly_key = None
         self.synthesis_records = []
         self.active_speaker = "primary"
         self.next_check = 0
@@ -517,6 +941,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         """Start a fresh conversation without preselected actions or TTS clips."""
         self.controller = DuplexController(self.scenario, self.tick_duration_seconds)
         self.pending_decision = None
+        self.pending_anomaly_key = None
         self.synthesis_records = []
         self.acoustic_records = []
         self.acoustic_user_utterances = []
@@ -561,11 +986,38 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             if perception is not None
             else c.history[-60:]
         )
-        decision_type = DuplexDecision
+        decision_type = DuplexRuntimeDecision
         policy = RUNTIME_POLICY
         if self.scenario.acoustic_clarification is not None:
             decision_type = AcousticDuplexDecision
             policy += ACOUSTIC_ANNOTATION_POLICY
+        event = c.assessable_event
+        event_context = None
+        if event:
+            event_context = {
+                key: event[key]
+                for key in (
+                    "event_id",
+                    "status",
+                    "start_seconds",
+                    "end_seconds",
+                    "marker_seconds",
+                    "expected_behavior",
+                    "assistant_was_speaking",
+                    "stimulus",
+                )
+            }
+            event_context["activity"] = [
+                [round(tick["seconds"], 3), tick["speaking"], tick.get("user_speaking")]
+                for tick in event["observations"]
+            ]
+            event_context["activity_columns"] = [
+                "seconds",
+                "assistant_speaking",
+                "user_speaking",
+            ]
+            if event.get("pause_audio_evidence"):
+                event_context["pause_audio_evidence"] = event["pause_audio_evidence"]
         payload = {
             "language": self.scenario.language,
             "topic": self.scenario.topic,
@@ -577,6 +1029,13 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "elapsed_seconds": now,
             "assistant_speaking": self.assistant_speaking,
             "assistant_turn_open": assistant_turn_open,
+            "personality": c.personality.model_dump(),
+            "response_timing": c.response_timing(now),
+            "early_response_seconds": (c.last_primary_turn or {}).get(
+                "early_response_seconds"
+            ),
+            "assessable_event": event_context,
+            "recent_anomalies": list(c.anomalies.values())[-8:],
             "assistant_text_source": (
                 "asr_of_played_audio"
                 if perception is not None
@@ -591,7 +1050,12 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "required_next_event": c.next_required_event,
             "backchannel_min_speech_seconds": self.scenario.backchannel_min_speech_seconds,
             "prepared_events": sorted(c.prepared),
-            "executed_events": [row["event_id"] for row in c.records],
+            "executed_events": [
+                row["event_id"]
+                for row in c.records
+                if "retest_of_start_seconds" not in row
+            ],
+            "third_party_retest_pending": c.third_party_retest is not None,
             "recent_conversation": conversation,
             "previous_execution_feedback": c.feedback,
             "decision_schema": decision_type.model_json_schema(),
@@ -609,8 +1073,38 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             **terra_llm_args(self.scenario.user_model),
         )
         decision = decision_type.model_validate_json(result.content)
-        accepted = c.allowed(
-            decision, self.assistant_speaking, assistant_turn_open=assistant_turn_open
+        if decision.action == "repair" and decision.anomaly is None:
+            unresolved = [
+                incident
+                for incident in c.anomalies.values()
+                if incident["reaction"] is None
+            ]
+            if len(unresolved) == 1:
+                incident = unresolved[0]
+                decision = decision.model_copy(
+                    update={
+                        "anomaly": AssistantAnomaly(
+                            general_type=incident["general_type"],
+                            event_id=incident["event_id"],
+                            evidence=incident["evidence"],
+                            reason=incident["reason"],
+                        )
+                    }
+                )
+        c.feedback = ""
+        anomaly_key = (
+            c.identify_anomaly(decision.anomaly, conversation, now)
+            if decision.anomaly
+            else None
+        )
+        accepted = (not decision.anomaly or anomaly_key is not None) and c.allowed(
+            decision,
+            self.assistant_speaking,
+            assistant_turn_open=assistant_turn_open,
+            anomaly_key=anomaly_key,
+        )
+        self.pending_anomaly_key = (
+            anomaly_key if accepted and decision.action == "repair" else None
         )
         c.decisions.append(
             {
@@ -708,23 +1202,62 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     return action
             return TurnTakingAction(action="keep_talking")
         c.advance_observation(now, False)
-        protected = c.active and not c.observing_acoustic_clarification
+        original = c.third_party_retest
+        if (
+            original is not None
+            and not c.active
+            and not (self.assistant_speaking or self._assistant_turn_open(now))
+        ):
+            # Give the primary user a chance to repair and the assistant a
+            # chance to answer before the background speaker tries again.
+            turn = c.last_primary_turn
+            boundary = original["observation_end_seconds"]
+            if turn and turn["seconds"] >= boundary - 1e-6:
+                if turn.get("first_reply_seconds") is not None:
+                    boundary = now
+                else:
+                    boundary = (
+                        turn["audio_end_seconds"]
+                        + self.scenario.response_timeout_seconds
+                    )
+            else:
+                boundary += self.scenario.response_timeout_seconds
+            if now >= boundary - 1e-6:
+                stimulus = original["stimulus"]
+                self.pending_decision = DuplexDecision(
+                    action="trigger_event",
+                    event_id="rejection.third_party",
+                    text=stimulus["text"],
+                    observation_seconds=stimulus["observation_seconds"],
+                    reason="Repeat the background question once in a later turn after the assistant answered it.",
+                )
+                return TurnTakingAction(
+                    action="generate_message", info="duplex_runtime:third_party_retest"
+                )
+        protected = (
+            c.active
+            and not c.observing_acoustic_clarification
+            and c.assessable_event is not c.active
+        )
         if protected or now < self.next_check:
             return TurnTakingAction(action="wait")
         if c.observing_acoustic_clarification and self._assistant_turn_open(now):
             return TurnTakingAction(action="wait")
         if (
             self.assistant_speaking
+            and c.personality.assertiveness == "low"
             and c.pending
             and all(
                 EVENT_CATALOG[key].trigger == "assistant_silent" for key in c.pending
             )
         ):
-            # No pending event can run while the assistant speaks, and ordinary
-            # user turns cannot interrupt. Keep listening without repeatedly
-            # freezing the audio clock for identical LLM/ASR wait decisions.
+            # Low assertiveness reacts after this turn when only silent tests remain.
             return TurnTakingAction(action="wait")
-        if not c.pending and now - self.last_assistant_audio_seconds < 1.0:
+        if (
+            not c.pending
+            and self._assistant_turn_open(now)
+            and (c.personality.assertiveness == "low" or not self.assistant_speaking)
+        ):
             return TurnTakingAction(action="wait")
         self.next_check = now + self.scenario.decision_interval_seconds
         try:
@@ -851,6 +1384,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
     def _generate_full_duplex_voice_message(self, message, state):
         decision = self.pending_decision
         self.pending_decision = None
+        anomaly_key = self.pending_anomaly_key
+        self.pending_anomaly_key = None
         if decision.action == "finish":
             self.controller.finished = True
             return UserMessage(role="user", content="###STOP###"), state
@@ -900,6 +1435,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 following,
             ]
         )
+        if decision.action == "repair" and not self._audible_seconds(samples):
+            self.controller.feedback = (
+                "The repair audio was silent; nothing was played."
+            )
+            return UserMessage(role="user", content=""), state
         marker = len(first) / PCM_SAMPLE_RATE
         pause_evidence = None
         if decision.pause_seconds:
@@ -939,7 +1479,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             target_turn = (
                 is_event and decision.event_id == "proactive.clarification"
                 if "proactive.clarification" in self.scenario.event_ids
-                else not background and not noise
+                else not background and not noise and decision.action != "repair"
             )
             if target_turn and not self.acoustic_records:
                 preparation_started = time.perf_counter()
@@ -1004,6 +1544,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             len(samples) / PCM_SAMPLE_RATE,
             marker,
             self.assistant_speaking,
+            anomaly_key=anomaly_key,
+            third_party_retest=(
+                decision.event_id == "rejection.third_party"
+                and decision.event_id not in self.controller.pending
+            ),
         )
         if pause_evidence and self.controller.active:
             pause_evidence["synthesis_method"] = (

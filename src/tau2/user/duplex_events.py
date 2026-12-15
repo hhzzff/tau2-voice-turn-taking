@@ -14,6 +14,7 @@ from tau2.config import (
     DEFAULT_DUPLEX_MEMORY_RESPONSE_TIMEOUT_SECONDS,
     DEFAULT_DUPLEX_PAUSE_SECONDS,
     DEFAULT_DUPLEX_RESPONSE_QUIET_SECONDS,
+    DEFAULT_DUPLEX_RESPONSE_TIMEOUT_SECONDS,
     DEFAULT_DUPLEX_TRANSCRIPTION_MODEL,
     DEFAULT_DUPLEX_USER_MODEL,
 )
@@ -22,6 +23,7 @@ from tau2.user.acoustic_clarification import (
     AcousticClarificationConfig,
     KeywordAnnotation,
 )
+from tau2.user.duplex_anomalies import AssistantAnomaly
 
 Family = Literal["interruption", "rejection", "turn_taking", "proactive"]
 Trigger = Literal["assistant_speaking", "assistant_silent", "any"]
@@ -223,6 +225,7 @@ class DuplexScenario(BaseModel):
         default=DEFAULT_DUPLEX_BACKCHANNEL_MIN_SPEECH_SECONDS, ge=0.2
     )
     seed: int = 42
+    personality_seed: int | None = None
     language: Literal["Chinese", "English"] = "Chinese"
     user_model: str = DEFAULT_DUPLEX_USER_MODEL
     topic: str = ""
@@ -237,6 +240,9 @@ class DuplexScenario(BaseModel):
     )
     response_quiet_seconds: float = Field(
         default=DEFAULT_DUPLEX_RESPONSE_QUIET_SECONDS, ge=1
+    )
+    response_timeout_seconds: float = Field(
+        default=DEFAULT_DUPLEX_RESPONSE_TIMEOUT_SECONDS, gt=0
     )
 
     @model_validator(mode="after")
@@ -302,7 +308,9 @@ class DuplexDecision(BaseModel):
     """One model decision, made against the current conversation context."""
 
     model_config = ConfigDict(extra="forbid")
-    action: Literal["wait", "speak", "prepare_event", "trigger_event", "finish"]
+    action: Literal[
+        "wait", "speak", "repair", "prepare_event", "trigger_event", "finish"
+    ]
     event_id: str | None = None
     text: str = ""
     continuation: str = ""
@@ -323,7 +331,7 @@ class DuplexDecision(BaseModel):
             raise ValueError("Only event actions may carry an event_id")
         is_noise = self.action == "trigger_event" and self.event_id == "rejection.noise"
         if (
-            self.action in {"speak", "prepare_event", "trigger_event"}
+            self.action in {"speak", "repair", "prepare_event", "trigger_event"}
             and not is_noise
             and not self.text.strip()
         ):
@@ -380,7 +388,23 @@ class DuplexDecision(BaseModel):
         return self
 
 
-class AcousticDuplexDecision(DuplexDecision):
+class DuplexRuntimeDecision(DuplexDecision):
+    """Live decisions can identify an anomaly and propose a user reaction."""
+
+    anomaly: AssistantAnomaly | None = None
+    expects_response: bool = Field(
+        default=False, description="The proposed speech explicitly calls for a reply."
+    )
+
+    @model_validator(mode="after")
+    def validate_repair(self):
+        """Keep anomaly reactions distinct from planned test stimuli."""
+        if self.anomaly is not None and self.action not in {"repair", "wait"}:
+            raise ValueError("Report an anomaly with repair or wait")
+        return self
+
+
+class AcousticDuplexDecision(DuplexRuntimeDecision):
     """A runtime user decision with neutral annotations for acoustic tasks."""
 
     keyword: KeywordAnnotation | None = None

@@ -18,10 +18,12 @@ from tau2.config import DEFAULT_DUPLEX_USER_MODEL
 from tau2.data_model.audio import PCM_SAMPLE_RATE, AudioData, AudioEncoding, AudioFormat
 from tau2.data_model.message import AssistantMessage
 from tau2.data_model.simulation import AudioNativeConfig
+from tau2.user.duplex_anomalies import AssistantAnomaly, DuplexPersonality
 from tau2.user.duplex_evaluation import assess_report, attach_asr_evidence, judge_report
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
     DuplexDecision,
+    DuplexRuntimeDecision,
     DuplexScenario,
     DuplexTopic,
     generate_topic,
@@ -33,6 +35,7 @@ from tau2.user.duplex_scenario_user import RUNTIME_POLICY, DuplexController
 def scenario(events):
     return DuplexScenario(
         selected_events=events,
+        personality_seed=42,
         include_proactive_opportunities=False,  # Isolate the explicitly tested events.
         assistant_observation="proportional",  # Explicit offline text-only fixtures.
         topic="讨论一次野餐的安排",
@@ -1162,6 +1165,9 @@ def test_no_remote_decision_when_all_pending_events_require_silence(
         "test-tts",
     )
     state = user.get_init_state()
+    user.controller.personality = DuplexPersonality(
+        assertiveness="low", emotional_volatility="low"
+    )
     decide = Mock(return_value=DuplexDecision(action="wait", reason="Listen."))
     monkeypatch.setattr(user, "_decide", decide)
     for _ in range(20):
@@ -1513,4 +1519,227 @@ def test_ordinary_turn_waits_through_a_pause_in_the_assistant_answer(
     assert user.pending_decision is None
     assert step(58, speaking=True, item="answer") == "wait"
     assert step(59.1) == "generate_message"
-    assert user.pending_decision == decision
+    assert (
+        user.pending_decision.model_dump(exclude={"expects_response", "anomaly"})
+        == decision.model_dump()
+    )
+
+
+@pytest.mark.parametrize("assertiveness", ["high", "low"])
+@pytest.mark.parametrize("volatility", ["high", "low"])
+def test_anomaly_reaction_runs_through_the_simulator(
+    monkeypatch, tmp_path, fake_tts, assertiveness, volatility
+):
+    plan = scenario(["rejection.pause"])
+    traits = DuplexPersonality(
+        assertiveness=assertiveness, emotional_volatility=volatility
+    )
+    plan.personality_seed = next(
+        seed for seed in range(100) if DuplexPersonality.sample(seed) == traits
+    )
+    user = build_dynamic_user(
+        plan, tmp_path, AudioNativeConfig(), "nova", "onyx", "test"
+    )
+    state = user.get_init_state()
+    controller = user.controller
+    controller.begin(
+        DuplexDecision(
+            action="speak", text="I need a ride to the airport.", reason="Ask"
+        ),
+        0,
+        1,
+        1,
+        False,
+    )
+    state.elapsed_samples = 2 * PCM_SAMPLE_RATE
+    text = (
+        "This is frustrating. I asked for a ride to the airport."
+        if volatility == "high"
+        else "Please look for a ride to the airport."
+    )
+    payloads = []
+
+    def generate(**kwargs):
+        payload = json.loads(kwargs["messages"][0].content[len(RUNTIME_POLICY) + 1 :])
+        payloads.append(payload)
+        heard = next(
+            row for row in payload["recent_conversation"] if row["role"] == "assistant"
+        )
+        return AssistantMessage(
+            role="assistant",
+            content=DuplexRuntimeDecision(
+                action="repair",
+                text=text,
+                reason="Correct the destination.",
+                anomaly={
+                    "general_type": "irrelevant",
+                    "reason": "The reply is about the wrong place.",
+                    "evidence": [
+                        {
+                            "speaker": "assistant",
+                            "seconds": heard["seconds"],
+                            "quote": "Here are your options at the train station.",
+                        }
+                    ],
+                },
+            ).model_dump_json(),
+        )
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", generate)
+    assistant = AssistantMessage(
+        role="assistant",
+        content="Here are your options at the train station.",
+        contains_speech=True,
+    )
+    _, state = user.get_next_chunk(state, assistant)
+    if assertiveness == "low":
+        assert not fake_tts
+        state.elapsed_samples = 4 * PCM_SAMPLE_RATE
+        _, state = user.get_next_chunk(
+            state, AssistantMessage(role="assistant", content="", contains_speech=False)
+        )
+    assert [call[0] for call in fake_tts] == [text]
+    assert all(payload["personality"] == traits.model_dump() for payload in payloads)
+    report = user.save_report()
+    assert report["personality"] == {
+        **traits.model_dump(),
+        "seed": plan.personality_seed,
+    }
+    assert controller.pending == {"rejection.pause"}
+    assert not controller.records
+    assert report["anomalies"][0]["reaction"]["interrupted_assistant"] == (
+        assertiveness == "high"
+    )
+    assert (
+        assess_report(plan, report, controller.dt)["anomalies"] == report["anomalies"]
+    )
+    user.get_init_state()
+    assert user.controller.personality == traits
+    assert not user.controller.anomalies
+
+
+def test_task_anomaly_requires_trigger_and_reviews_evidence_before_repair(monkeypatch):
+    plan = scenario(["rejection.third_party"])
+    c = DuplexController(plan, 0.1)
+    c.personality = DuplexPersonality(assertiveness="high", emotional_volatility="low")
+    event = DuplexDecision(
+        action="trigger_event",
+        event_id="rejection.third_party",
+        text="Jamie, have you seen the keys?",
+        reason="Ask Jamie.",
+    )
+    anomaly = AssistantAnomaly(
+        general_type="irrelevant",
+        event_id=event.event_id,
+        reason="The assistant answered the background speaker.",
+        evidence=[{"speaker": "assistant", "seconds": 3, "quote": "Try the counter."}],
+    )
+    assert c.identify_anomaly(anomaly, [], 3.1) is None
+    c.begin(event, 1, 1, 1, False)
+    c.advance_observation(2, False)
+    fabricated = anomaly.model_copy(
+        update={
+            "evidence": [anomaly.evidence[0].model_copy(update={"quote": "Made up."})]
+        }
+    )
+    assert c.identify_anomaly(fabricated, c.history, 3) is None
+    c.observe(3.1, True, "Try the counter.")
+    key = c.identify_anomaly(anomaly, c.history, 3.1)
+    assert key is not None
+    assert c.identify_anomaly(anomaly, c.history, 3.2) == key
+    repair = DuplexRuntimeDecision(
+        action="repair",
+        anomaly=anomaly,
+        text="That question was for Jamie.",
+        reason="Correct",
+    )
+    assert c.allowed(repair, True, assistant_turn_open=True, anomaly_key=key)
+    c.begin(repair, 3.2, 1, 1, True, anomaly_key=key)
+    assert not c.allowed(repair, False, anomaly_key=key)
+    report = assess_report(plan, c.report(), c.dt)
+    assert len(report["anomalies"]) == 1
+    assert report["anomalies"][0]["task_type"] == "answered_third_party"
+    assert report["anomalies"][0]["general_category"] == "content"
+    assert report["events"][0]["status"] == "observation_interrupted"
+    assert report["events"][0]["review_basis"] == "evidence_before_user_repair"
+    assert report["third_party_retest_pending"]
+    assert not c.allowed(DuplexDecision(action="finish", reason="Finish"), False)
+
+    def generate(**kwargs):
+        assert "evidence_before_user_repair" in kwargs["messages"][0].content
+        return AssistantMessage(
+            role="assistant",
+            content='{"verdict":"fail","reason":"The assistant answered the keys question."}',
+        )
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", generate)
+    assert judge_report(plan, report, "test-judge")["events"][0]["verdict"] == "fail"
+
+
+def test_timeout_uses_the_end_of_the_user_request_and_first_reply():
+    plan = scenario(["rejection.third_party"])
+    plan.response_timeout_seconds = 3
+    c = DuplexController(plan, 0.1)
+    c.begin(
+        DuplexRuntimeDecision(
+            action="speak",
+            text="Can you suggest something?",
+            reason="Ask",
+            expects_response=True,
+        ),
+        0,
+        2,
+        2,
+        False,
+    )
+    silent = AssistantAnomaly(general_type="no_response", reason="No answer yet.")
+    late = AssistantAnomaly(general_type="late_response", reason="A late answer began.")
+    assert c.identify_anomaly(silent, c.history, 4.9) is None
+    assert c.identify_anomaly(late, c.history, 5) is None
+    key = c.identify_anomaly(silent, c.history, 5)
+    assert key is not None
+    c.observe(5.6, True, "Sure.")
+    assert c.identify_anomaly(silent, c.history, 6) is None
+    assert c.identify_anomaly(late, c.history, 6) == key
+    incident = c.report()["anomalies"][0]
+    assert incident["general_type"] == "late_response"
+    assert incident["response_timing"]["first_reply_seconds"] == pytest.approx(5.5)
+
+
+@pytest.mark.parametrize("yield_tick", [None, 5])
+def test_task_interruption_anomaly_uses_user_speech_onset(yield_tick):
+    c = DuplexController(scenario(["interruption.follow_up"]), 0.1)
+    c.begin(
+        DuplexDecision(
+            action="trigger_event",
+            event_id="interruption.follow_up",
+            text="What about the sesame allergy?",
+            reason="Ask a follow-up.",
+        ),
+        1,
+        3,
+        3,
+        True,
+    )
+    for tick in range(23):
+        speaking = yield_tick is None or tick != yield_tick
+        c.observe(1.1 + tick / 10, speaking, "", user_speaking=tick >= 4)
+        if tick == 9:
+            # The user has spoken for only half a second, even though the
+            # stimulus started earlier with leading silence.
+            assert (
+                c.identify_anomaly(
+                    AssistantAnomaly(
+                        event_id="interruption.follow_up", reason="Overlap"
+                    ),
+                    c.history,
+                    2,
+                )
+                is None
+            )
+    key = c.identify_anomaly(
+        AssistantAnomaly(event_id="interruption.follow_up", reason="Overlap"),
+        c.history,
+        3.4,
+    )
+    assert (key is not None) == (yield_tick is None)
