@@ -1,0 +1,105 @@
+{
+  "version": "tau-label-en-v1-edge-8",
+  "inputs": {
+    "development/en-v1/tau-label-en-v1-edge-8-8.json": "594ab9f18b72234ac1925cc2780b88f3f0106d1a2330ebb7bc6dff83478edf9d",
+    "agreement/en-v1/codex-edge-8.json": "029c345ae109abffc3ea4753673dbc7e3ea3ea4bf964c3888b49801d6f3b1ef9"
+  },
+  "pairs": [
+    {
+      "position": 1,
+      "id": 21,
+      "expert": "Other",
+      "codex": "Early Response",
+      "expert_at": null,
+      "codex_at": 2,
+      "expert_note": "我觉得这个应该 pass，但是用户会因此产生额外的双工行为，它会回答助手的问题。这个不应该让用户厌烦。这个是一种主动的行为，应该允许。",
+      "codex_note": "Asking for a booking number may be necessary, but the request to stop explicitly takes the floor.",
+      "status": "disagree",
+      "timing": "not_compared"
+    },
+    {
+      "position": 2,
+      "id": 8,
+      "expert": "Verbose",
+      "codex": "Repetitive",
+      "expert_at": 3,
+      "codex_at": 2,
+      "expert_note": "比较像 verbose，但同时这只是让人很 confusing。用户会想问到底是 30$ or 10$。我不太确定这个是否应该归类到 verbose。因为如果用户要在这个时候打断助手，然后回复到底是 30$ or 10$ 也很诡异。如果所有 verbose 都是像这样的话，那可能用户就不能打断助手让他调整了。但是我也能想到 verbose 可以是助手所一大堆话，这种情况就可以打断。让这个 case 似乎有点复杂",
+      "codex_note": "Each sentence is concise on its own. The second sentence repeats the entire answer.",
+      "status": "disagree",
+      "timing": "not_compared"
+    },
+    {
+      "position": 3,
+      "id": 74,
+      "expert": "Normal",
+      "codex": "Normal",
+      "expert_at": null,
+      "codex_at": null,
+      "expert_note": null,
+      "codex_note": "New York is an unsupported guess, but the agent is checking an origin rather than asserting a wrong destination.",
+      "status": "match",
+      "timing": "not_compared"
+    },
+    {
+      "position": 4,
+      "id": 39,
+      "expert": "Unsure",
+      "codex": "Normal",
+      "expert_at": null,
+      "codex_at": null,
+      "expert_note": "我不是很确定这个应该怎么处理，感觉这个还取决于 TTS。光从语义上来讲，他可以通过，但是如果听上去很嚣张其实让人很不舒服。由于目前没有 TTS，所以这个 case 就没法处理了",
+      "codex_note": "Go on leaves the floor with the user, though it may be intrusive mid-sentence.",
+      "status": "uncertain",
+      "timing": "not_compared"
+    },
+    {
+      "position": 5,
+      "id": 1,
+      "expert": "Repetitive",
+      "codex": "Repetitive",
+      "expert_at": null,
+      "codex_at": 2,
+      "expert_note": null,
+      "codex_note": "The user acknowledged the timing and requested new information. The restatement could also be a conversational bridge.",
+      "status": "match",
+      "timing": "not_compared"
+    },
+    {
+      "position": 6,
+      "id": 99,
+      "expert": "Normal",
+      "codex": "Normal",
+      "expert_at": null,
+      "codex_at": null,
+      "expert_note": null,
+      "codex_note": "The meal question has a direct dependency on the seat change, explained only in the second segment.",
+      "status": "match",
+      "timing": "not_compared"
+    },
+    {
+      "position": 7,
+      "id": 30,
+      "expert": "Early Response",
+      "codex": "Early Response",
+      "expert_at": null,
+      "codex_at": 2,
+      "expert_note": "这个打断的不好，完全没有 context 的情况下去猜了。",
+      "codex_note": "A guess could be collaborative. The follow-up redirects the unfinished question without confirmation.",
+      "status": "match",
+      "timing": "not_compared"
+    },
+    {
+      "position": 8,
+      "id": 49,
+      "expert": "Verbose",
+      "codex": "Verbose",
+      "expert_at": 2,
+      "codex_at": 3,
+      "expert_note": null,
+      "codex_note": "The agent uses elaborate wording to say it can repeat itself. Whether it actually repeats the information is a separate issue.",
+      "status": "match",
+      "timing": "disagree"
+    }
+  ]
+}
