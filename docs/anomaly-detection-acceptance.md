@@ -3,10 +3,11 @@
 [Spec #47](https://github.com/hhzzff/tau2-voice-turn-taking/issues/47) ·
 [Usage](anomaly-detection.md) · [Review](anomaly-detection-review.md)
 
-**Detection and scheduled behavior passed the targeted live check. The
-throughput target failed.** The final paired run took 38.32 additional
-seconds (+37.46%). This exceeds the provisional 20% review threshold.
-Keep detection opt-in when budgeting benchmark time.
+**Review needed for a partial word and wall time.** The original final pair
+took 38.32 additional seconds (+37.46%). The [follow-up pair](#follow-up-live-pair)
+took 136.01 additional seconds (+142.11%) with a longer second reply. Its
+second date alert preceded the independently measured word end. Both pairs
+preserved scheduled behavior. Detection remains opt-in.
 
 ## Live acceptance
 
@@ -154,3 +155,94 @@ The offline voice and streaming suites passed 710 tests with seven skipped
 and 83 deselected by the integration marker. The tests exercise partial and
 canceled words, revisions, amount signs, pauses, user overlap, protected
 observations, empty queues, reset, errors and unchanged scheduled behavior.
+
+## Follow-up review against 7d56493
+
+[Review findings and fixes](anomaly-detection-review-47.md)
+
+### Archived speech with actual model judgments
+
+The updated simulator reproduced all 17 saved playback checkpoints, including
+the same alignment status and word availability. For each recording we gave
+GPT-6.1 Terra the supported prefixes twice under controlled requests. One
+required departure on Friday, the other on Saturday. All three recordings
+say Saturday. The request was the only change within each pair. The model
+received the standard observation-only prompt and no reference label. These
+are constructed user contexts over real audio. They do not establish the
+intent of the original callers.
+
+| Recording | Saturday ends (s) | First Incorrect for Friday request (s) | Delay (s) | Friday request judgments | Saturday control judgments |
+|---|---:|---:|---:|---|---|
+| GPT / 1001 | 2.62 | 3.00 | 0.38 | 2 Normal → 2 Incorrect → 1 unavailable | 4 Normal → 1 unavailable |
+| Gemini / 1005 | 1.66 | 2.00 | 0.34 | 1 Normal → 4 Incorrect | 3 Normal → 2 unavailable |
+| Doubao / 1001 | 2.68 | 4.60 | 1.92 | 7 Incorrect | 1 Normal → 6 unavailable |
+
+All three conflicts were detected at the first supported checkpoint. Zero
+premature or temporary alerts appeared. Median delay was 0.38 s and p95 was
+1.92 s across three recordings. Doubao had no earlier saved ASR checkpoint.
+A verified conflict could persist despite an uncertain tail. On controls,
+eight uncertain tails and one missing transcript left nine of 17 checkpoints
+unlabeled. All eight labeled controls were Normal. The 32 model calls took
+2.10 s median and 6.41 s p95 in wall time. This excludes the archive's ASR
+and the benchmark scheduler.
+
+Local evidence under `data/simulations/anomaly-47/` includes
+`archive-review/audit.json`, `semantic-47-review/` and
+`reproduction/semantic_review.py`. The 100-case English replay matched the
+saved requests at all 243 checkpoints. Per-case scores were unchanged.
+
+### Follow-up live pair
+
+Run IDs `targetreview-off` and `targetreview-on` used the same configuration
+as `targetfinal`, with the updated code in `ff6034d`. The comparison script
+verified identical saved configuration and scenario except for detection.
+Both arms ended with `user_stop`. Each performed `interruption.follow_up`
+once, with no action inside the protected periods (13.6–25.5 and 13.3–25.4 s).
+Six observations fell inside the enabled period. There were no disconnects,
+ASR errors, decision errors or detector-initiated actions. The scheduled
+follow-up mentioned Saturday in both arms.
+
+**Timing requires review.** The enabled assistant stated Friday twice.
+Both observations suggested Correct. Times are simulation seconds.
+
+| Assistant segment | Forced word end | Independent word end | First Incorrect | Delay vs forced |
+|---|---:|---:|---:|---:|
+| First answer | 9.08 | 9.06 | 9.30 | +0.22 |
+| After user correction | 23.02 | 22.86 | 22.60 | −0.42 |
+
+The second detection preceded the word end by 0.26–0.42 s. At 22.60 s
+the native text and primary ASR both said “Your trip is on Friday.”
+Independent Whisper transcription of only the 35,200 bytes delivered
+by that checkpoint ended at “fri-”. The first prefix yielded “Friday”.
+Both played segments matched the recorded assistant channel with correlation
+above 0.9999. This is a real partial-word case. Under a complete-word rule
+the second alert fails. Whether the partial syllable suffices for the
+listener remains open. The next check at 23.60 s included the whole word.
+No blanket second confirmation or extra delay was introduced.
+Across 29 checkpoints the report had one Normal, one unavailable and 27
+Incorrect judgments over two segments. Seventeen had uncertain tails.
+One of the 29 checkpoints was unavailable because no words aligned.
+
+**Wall time failed the 10% target and exceeded 20%.** The second assistant
+answer differed between runs. In the control the assistant accepted Saturday.
+In the enabled run it repeated the Friday statement and park recommendations
+before answering the walking question and allowing Saturday. The simulated
+sessions lasted 35.6 and 43.5 s. The measured difference includes speech
+duration and service variability. The 22 standalone calls consumed 88.73 s.
+
+| Measurement | Off | On |
+|---|---:|---:|
+| End-to-end wall seconds | 95.71 | 231.73 |
+| Scheduler wall seconds | 94.24 | 229.93 |
+| Turn 1 / turn 2 wall seconds | 42.79 / 37.19 | 41.64 / 172.28 |
+| ASR calls / total seconds | 8 / 12.28 | 29 / 47.37 |
+| ASR median / p95 seconds | 1.27 / 2.89 | 1.43 / 3.35 |
+| Ordinary / standalone calls | 10 / 0 | 9 / 22 |
+| All user LLM calls / total seconds | 10 / 34.18 | 31 / 127.50 |
+| User LLM median / p95 seconds | 3.11 / 6.87 | 3.86 / 6.00 |
+
+The follow-up passed 722 offline tests, with seven skipped and 83 live
+integration tests deselected. The live pair above was run separately.
+See `targetreview-metrics.json`, the run directories, `targetreview-on/review.json`,
+`boundaries/targetreview-on-1-prefix.wav`, its adjacent JSON transcript,
+and `reproduction/check_prefix.py` under the local evidence root.
