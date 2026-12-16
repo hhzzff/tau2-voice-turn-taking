@@ -246,7 +246,8 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
     for record in report["events"]:
         row = dict(record)
         row["verdict"] = "not_evaluated"
-        row["reason"] = "The planned stimulus or observation window was incomplete."
+        if row["status"] != "error":
+            row["reason"] = "The planned stimulus or observation window was incomplete."
         row["metrics"] = {}
         if row["status"] != "observed":
             rows.append(row)
@@ -537,6 +538,11 @@ def online_rejection(
     snapshot = assess_report(
         plan, {"status": "complete", "events": [row]}, tick_seconds
     )["events"][0]
+    if snapshot["status"] == "error":
+        row.update(
+            status="error", error_code=snapshot["error_code"], reason=snapshot["reason"]
+        )
+        return "error", snapshot["reason"], None
     if model and snapshot["status"] == "observed":
         judge_rejection(snapshot, model)
     return (

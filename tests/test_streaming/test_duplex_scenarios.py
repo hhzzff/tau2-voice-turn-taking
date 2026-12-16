@@ -630,8 +630,18 @@ def test_failed_judge_and_missing_observations_never_pass(monkeypatch):
 def test_event_judge_returns_one_integrated_semantic_timing_verdict(monkeypatch):
     config = scenario(["rejection.pause"])
     report = _report(
-        "rejection.pause", [{"seconds": 2.4, "speaking": True, "text": "Sure."}]
+        "rejection.pause",
+        [
+            dict(
+                seconds=1 + i / 5,
+                speaking=i == 7,
+                user_speaking=i < 5 or i >= 11,
+                text="Sure." if i == 7 else "",
+            )
+            for i in range(15)
+        ],
     )
+    report["events"][0].update(end_seconds=4.0, yielded_before_stimulus=True)
 
     def judge(**kwargs):
         prompt = kwargs["messages"][0].content

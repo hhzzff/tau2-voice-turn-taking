@@ -633,8 +633,11 @@ class DuplexController:
         row.update(
             online_verdict=verdict, online_reason=reason, online_validity=validity
         )
-        if verdict == "invalid":
-            self.feedback = f"Invalid {row['event_id']} attempt: {reason}. Seek a new natural opportunity."
+        if verdict in {"invalid", "error"}:
+            self.feedback = (
+                f"Unsuccessful {row['event_id']} attempt: {reason}. "
+                "Seek a new natural opportunity."
+            )
         if row["event_id"] == "rejection.contextual":
             self.prepared.discard(row["event_id"])
 

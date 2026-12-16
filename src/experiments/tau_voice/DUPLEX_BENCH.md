@@ -137,6 +137,8 @@ uv run python -m experiments.tau_voice.personality_demo \
 
 句内停顿与 CTC 使用所选 TTS 的停顿方式。Volcengine 在单次 SSML 请求中插入 `<break time="750ms"/>`；OpenAI 和 ElevenLabs（含 ModelHub）在已合成的前缀与可选后续语音之间插入 PCM 静音。报告的 `pause_audio_evidence.synthesis_method` 保存实际方式。750ms 是请求值，实际波形需测量：`pause_audio_evidence` 保存 10ms 帧 RMS 检测出的唯一匹配静默区间。`marker_seconds` 应指向这个区间起点，不能使用包含前缀、停顿、后续内容的整句音频末尾；无法唯一定位时不播放该刺激，事件保留待重试。该方法是声学检测，不是逐词强制对齐。
 
+`rejection.pause` 在播放后核对前半句、停顿和续句。完整播放记录显示缺少其中一段时，报告标记 `status=error`、`error_code=stimulus_delivery_error`，原因分别为 `missing_prefix`、`missing_pause`、`missing_continuation`。本次尝试保留在记录中，不计入有效覆盖或助手得分，运行中保留重试机会。缺少逐帧记录时标为证据不足。
+
 已有 SSML 音频可用以下命令测量停顿、备份并校正时间戳，然后重新评审。
 
 ```powershell

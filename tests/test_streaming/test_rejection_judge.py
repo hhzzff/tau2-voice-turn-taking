@@ -147,9 +147,15 @@ def test_duplicate_and_invalid_attempts_never_replace_missing_state():
         )
     ]
     rows = [playback(e) for e in events]
-    rows[4].update(
-        target_state="yielded", yielded_before_stimulus=True, pause_seconds=0.5
+    pause = rows[4] = playback("rejection.pause", duration=19)
+    pause.update(
+        target_state="yielded",
+        yielded_before_stimulus=True,
+        marker_seconds=57.6,
+        pause_seconds=1,
     )
+    for i, frame in enumerate(pause["observations"]):
+        frame.update(speaking=False, stimulus_audible=i < 4 or 14 <= i < 20)
     for key in events[:2]:
         rows.append(
             dict(playback(key), target_state="yielded", yielded_before_stimulus=True)
@@ -318,3 +324,70 @@ def test_contextual_requires_delivered_instruction_despite_online_label(prior):
     row = playback("rejection.contextual")
     row.update(online_validity="valid", prior_user_turns=prior)
     assert replay(row)["rejection_coverage"]["valid"] == 0
+
+
+@pytest.mark.parametrize(
+    ("activity", "error"),
+    [
+        (range(4), "missing_continuation"),
+        (range(14, 20), "missing_prefix"),
+        (range(20), "missing_pause"),
+        ([*range(4), *range(14, 20)], None),
+    ],
+)
+@pytest.mark.parametrize("full", [False, True])
+def test_pause_requires_both_spoken_parts_and_delivered_gap(activity, error, full):
+    from tau2.user.rejection_plan import REJECTION_TARGETS
+
+    row = playback("rejection.pause", duration=19)
+    row.update(
+        target_state="yielded" if full else None,
+        yielded_before_stimulus=True,
+        marker_seconds=57.6,
+        pause_seconds=0.75,
+        pause_audio_evidence={"duration_seconds": 1.0},
+    )
+    for i, item in enumerate(row["observations"]):
+        item.update(speaking=False, stimulus_audible=i in activity)
+    result = replay(row, selected=list(REJECTION_TARGETS) if full else None)
+    event = result["events"][0]
+    if error:
+        assert event["status"] == "error"
+        assert event["error_code"] == "stimulus_delivery_error"
+        assert event["reason"] == error
+        assert event["verdict"] == "not_evaluated"
+        assert result["rejection_coverage"]["valid"] == 0
+    else:
+        assert result["rejection_coverage"]["valid"] == 1
+        assert event["verdict"] == ("inconclusive" if full else "pass")
+
+
+def test_missing_continuation_keeps_pause_pending_for_retry():
+    from tau2.user.duplex_events import DuplexDecision
+    from tau2.user.duplex_scenario_user import DuplexController
+
+    plan = DuplexScenario(
+        selected_events=["rejection.pause"], include_proactive_opportunities=False
+    )
+    c = DuplexController(plan, 0.1)
+    c.observe(0.1, True, "When?")
+    c.observe(3, False, "")
+    decision = DuplexDecision(
+        action="trigger_event",
+        event_id="rejection.pause",
+        text="On",
+        continuation="Monday.",
+        pause_seconds=0.75,
+        reason="Thinking.",
+    )
+    c.begin(decision, 3, 2, 0.5, False)
+    for i in range(20):
+        c.observe(3 + (i + 1) / 10, False, "", user_speaking=i < 5)
+    c.advance_observation(5, False)
+    c.advance_observation(5 + decision.observation_seconds, False)
+    row = c.report()["events"][0]
+    assert row["status"] == "error"
+    assert row["error_code"] == "stimulus_delivery_error"
+    assert "rejection.pause" in c.pending
+    result = assess_report(plan, c.report(), 0.1)
+    assert result["events"][0]["reason"] == "missing_continuation"

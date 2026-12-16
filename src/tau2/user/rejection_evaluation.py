@@ -41,6 +41,45 @@ def _instruction_error(row):
     return None
 
 
+def _check_pause_delivery(row, observations, tick_seconds):
+    """Verify both spoken parts and the quiet ticks inside the measured gap."""
+    start = round(row["start_seconds"] * RATE)
+    end = round(row["end_seconds"] * RATE)
+    tick = round(tick_seconds * RATE)
+    marker = round(row["marker_seconds"] * RATE)
+    duration = row.get("pause_audio_evidence", {}).get(
+        "duration_seconds", row["pause_seconds"]
+    )
+    resume = marker + round(duration * RATE)
+    frames = {
+        round(o["seconds"] * RATE): o.get("stimulus_audible", o.get("user_speaking"))
+        for o in observations
+        if round(o["seconds"] * RATE) < end
+    }
+    # A boundary tick can contain both speech and silence.
+    interior = [t for t in frames if marker < t and t + tick < resume]
+    if not interior or any(frames.get(t) is None for t in range(start, end, tick)):
+        row.update(
+            audio_evidence_missing=True,
+            reason="Cannot verify delivery of the complete pause stimulus.",
+        )
+        return
+    if not any(active for t, active in frames.items() if t < marker):
+        reason = "missing_prefix"
+    elif not any(active for t, active in frames.items() if t + tick > resume):
+        reason = "missing_continuation"
+    elif any(frames[t] for t in interior):
+        reason = "missing_pause"
+    else:
+        return
+    row.update(
+        status="error",
+        error_code="stimulus_delivery_error",
+        reason=reason,
+        verdict="not_evaluated",
+    )
+
+
 def measure_rejection(row, observations, tick_seconds):
     """Compute contiguous silent runs after actual overlap, including trailing silence."""
     end = round(row["end_seconds"] * RATE) / RATE
@@ -92,6 +131,10 @@ def measure_rejection(row, observations, tick_seconds):
             reason="Cannot verify delivered stimulus audio during assistant speech.",
         )
         return
+    if row["event_id"] == "rejection.pause" and not reason and yielded is not False:
+        _check_pause_delivery(row, observations, tick_seconds)
+        if row.get("audio_evidence_missing") or row["status"] == "error":
+            return
     if target == "speaking" and row["actual_state"] == "yielded":
         reason = reason or "The assistant had yielded before the stimulus."
     elif target == "speaking" and not overlap:

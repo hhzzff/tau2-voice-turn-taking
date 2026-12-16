@@ -130,7 +130,7 @@ class RejectionPlan:
         """Advance after observation and bind the first decisive ordinary per state."""
         key = row["event_id"]
         state = row.get("target_state")
-        if row.get("online_verdict") == "invalid":
+        if row.get("online_verdict") in {"invalid", "error"}:
             return
         self._remaining.remove((key, state))
         if self.full and key == _CONTEXT:
