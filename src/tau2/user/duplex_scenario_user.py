@@ -22,7 +22,6 @@ from tau2.data_model.voice import VolcengineTTSConfig
 from tau2.user.acoustic_clarification import degrade_utterance, pcm_wav, prepare_noise
 from tau2.user.backchannel import (
     align_account,
-    delivered_slots,
     parse_account,
     render_account,
 )
@@ -624,16 +623,42 @@ class DuplexController:
         if EVENT_CATALOG[self.active["event_id"]].family == "rejection":
             self._review_rejection(now, perception)
         if self.active["event_id"] == "proactive.backchannel":
-            slots = delivered_slots(self.active, self.dt)
-            self.active["backchannel_slots"] = slots
-            if not self.active.get("backchannel_evidence_missing") and not any(
-                slot["type"] == "responsive" for slot in slots
-            ):
-                self.active.update(status="invalid_trigger", online_verdict="invalid")
-                self.feedback = "No invitation with audible continuation was delivered. Retry with a fresh account."
+            self._review_backchannel(perception)
         self.plan.complete(self.active)
         self.active = None
         self.observing_until = None
+
+    def _review_backchannel(self, perception):
+        """Keep invalid invitations pending while the user can still retry."""
+        from tau2.user.duplex_evaluation import (
+            assess_report,
+            attach_asr_evidence,
+            judge_report,
+        )
+
+        row = self.active
+        report = {"status": "complete", "events": [row]}
+        if perception is not None and self.online_judge_model:
+            report = attach_asr_evidence(report, perception.snapshots)
+        reviewed = assess_report(self.scenario, report, self.dt)
+        result = reviewed["events"][0]
+        if self.online_judge_model and result["status"] == "observed":
+            route = self.online_judge_route
+            with duplex_text_route(route) if route else nullcontext():
+                judge_report(self.scenario, reviewed, self.online_judge_model)
+        row["backchannel_slots"] = result["backchannel_slots"]
+        if "user_speech_end_seconds" in result:
+            row["user_speech_end_seconds"] = result["user_speech_end_seconds"]
+        if result["status"] == "invalid_trigger":
+            row.update(
+                status="invalid_trigger",
+                online_verdict="invalid",
+                online_reason=result["reason"],
+            )
+            self.feedback = (
+                "No valid feedback invitation with audible continuation was delivered. "
+                "Retry with a fresh account."
+            )
 
     def _review_rejection(self, now, perception):
         """Judge delivered evidence before the plan schedules the next trial.

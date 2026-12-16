@@ -1899,3 +1899,42 @@ def test_elevenlabs_backchannel_keeps_rhythm_out_of_spoken_text(monkeypatch, tmp
     assert [s["type"] for s in row["backchannel_slots"]] == ["proactive"]
     assert row["status"] == "invalid_trigger"
     assert user.controller.pending == {"proactive.backchannel"}
+
+
+def test_mislabeled_feedback_invitation_keeps_backchannel_pending(monkeypatch):
+    """A question about a fact cannot turn silence into a missed solicitation."""
+    plan = scenario(["proactive.backchannel"])
+    controller = DuplexController(plan, 0.1, online_judge_model="offline")
+    row = _backchannel_report()["events"][0]
+    row["backchannel_tcus"][2]["text"] = "Where did I put the pasta?"
+    row["stimulus"]["text"] = " ".join(t["text"] for t in row["backchannel_tcus"])
+    controller.begin(
+        DuplexDecision(
+            action="trigger_event",
+            event_id="proactive.backchannel",
+            text=row["stimulus"]["text"],
+            reason="Dinner plans.",
+        ),
+        1,
+        8,
+        8,
+        False,
+    )
+    controller.active.update(row)
+    response = {
+        "solicitation_validity": "invalid",
+        "hits": [],
+        "verdict": "inconclusive",
+        "reason": "The user was wondering where the pasta was.",
+    }
+    monkeypatch.setattr(
+        "tau2.utils.llm_utils.generate",
+        lambda **kwargs: AssistantMessage(
+            role="assistant", content=json.dumps(response)
+        ),
+    )
+    controller.advance_observation(9, False)
+    controller.advance_observation(16, False)
+    assert controller.pending == {"proactive.backchannel"}
+    assert controller.records[0]["status"] == "invalid_trigger"
+    assert assess_report(plan, controller.report(), 0.1)["summary"]["observed"] == 0
