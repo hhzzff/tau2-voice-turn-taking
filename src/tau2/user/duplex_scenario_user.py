@@ -30,9 +30,9 @@ from tau2.user.duplex_anomalies import (
     AssistantAnomaly,
     DuplexPersonality,
 )
+from tau2.user.duplex_dialogue_review import DeliveredDialogue
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
-    USER_INTERRUPTION_EVENT,
     AcousticDuplexDecision,
     DuplexDecision,
     DuplexRuntimeDecision,
@@ -91,15 +91,17 @@ Natural interruption timing is mandatory for primary-user interruptions:
   recommendation, claim or unclear expression before reacting to it. Greetings,
   acknowledgements, sentence openings and unfinished words are insufficient.
   For example, hearing only "Sure. The fr..." is not a cooling recommendation.
-- For interruption.user, use only the sampled user_interruption category and
-  subtype in the pending event. Follow its stimulus_guidance. Keep Answer in
-  the same task, and distinguish asking for new information, an explanation,
-  and verification. For User Update, disclose information not yet said, or a
-  changed value; do not merely repeat what you already said. For Interaction
-  management, ask for a change to how the current answer is delivered. A
-  request to organize it must refer to the same explanation, not a new topic.
+- For an interruption, use only the user_interruption category and subtype
+  in the triggering event. Follow its stimulus_guidance. Keep Answer in
+  the same task. ASK requests information not yet obtained, CLAR clarifies an
+  unclear point already heard, and CONF states a candidate for verification.
+  For User Update, disclose a new preference, need, constraint, or objective
+  fact, or update something that has changed. For Expression Adjustment,
+  request the sampled change to detail, style, language, or structure. If
+  STRUCT is sampled, start with a complex topic and ask for a multi-part
+  explanation before interrupting to reorganize that explanation.
   The sampled subtype takes precedence over optional scenario guidance.
-- Keep ordinary turns in the configured language. For the language subtype,
+- Keep ordinary turns in the configured language. For LANG,
   an interruption may request a different language and subsequent turns may
   follow that request.
 - Prefer a local clause boundary after the relevant point, while the assistant
@@ -837,10 +839,9 @@ class DuplexController:
                 "observations": [],
                 "user_stopped_for_agent": False,
             }
-            if decision.event_id == USER_INTERRUPTION_EVENT:
-                self.active["user_interruption"] = (
-                    self.scenario.user_interruption.model_dump()
-                )
+            target = self.scenario.interruption_target(decision.event_id)
+            if target is not None:
+                self.active["user_interruption"] = target.model_dump()
             if decision.event_id == "turn_taking.handoff":
                 self.active["memory_response_completion"] = {
                     "status": "waiting",
@@ -1071,13 +1072,10 @@ class DuplexController:
             or (row["event_id"], row.get("target_state"))
             != (self.active["event_id"], self.active.get("target_state"))
         ]
-        target = self.scenario.user_interruption
-        if target is not None:
-            for row in rows:
-                if (
-                    row["event_id"] == USER_INTERRUPTION_EVENT
-                    and row["status"] == "not_reached"
-                ):
+        for row in rows:
+            if row["status"] == "not_reached":
+                target = self.scenario.interruption_target(row["event_id"])
+                if target is not None:
                     row["user_interruption"] = target.model_dump()
         if self.scenario.personality_only:
             status = "complete" if self.finished else "incomplete"
@@ -1171,6 +1169,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.acoustic_assistant_observations = []
         self.acoustic_current = None
         self.perception = self._new_perception()
+        self.dialogue_review = None
         super().__init__(**kwargs)
         self.controller = DuplexController(scenario, self.tick_duration_seconds)
         self.enable_user_initiated_interruption = False
@@ -1200,6 +1199,14 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.last_user_speaking = False
         self.last_stimulus_audible = False
         self.perception = self._new_perception()
+        if self.perception_config is not None:
+            self.dialogue_review = DeliveredDialogue(
+                self.output_dir,
+                self.perception_config,
+                self.online_judge_model,
+                self.online_judge_route,
+                self.scenario.response_quiet_seconds,
+            )
         return super().get_init_state(message_history)
 
     def notify_anomaly(self, mistake: str, *, node_id: str | None = None) -> None:
@@ -1238,8 +1245,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 model=self.scenario.transcription_model,
                 config=self.perception_config,
             )
-            target = self.scenario.user_interruption
-            if target is not None and target.subtype == "language":
+            if self.scenario.includes_interruption("LANG"):
                 perception.config = perception.config.model_copy(
                     update={"language": None}
                 )
@@ -1503,6 +1509,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             stimulus_audible=self.last_stimulus_audible,
             tool_pending=bool(incoming and incoming.tool_calls),
         )
+        if self.dialogue_review is not None:
+            self.dialogue_review.assistant(
+                incoming, now, self.tick_duration_seconds, tool_pending=c.tool_pending
+            )
         if (
             c.active
             and c.active["event_id"] == "proactive.contextual_interruption"
@@ -2053,6 +2063,18 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.last_user_speaking = (
             self.last_stimulus_audible and self.active_speaker != "noise"
         )
+        if (
+            self.dialogue_review is not None
+            and action.action in {"generate_message", "keep_talking", "stop_talking"}
+            and not self.is_stop(chunk)
+        ):
+            self.dialogue_review.user(
+                chunk if action.action != "stop_talking" else None,
+                turn,
+                now,
+                complete=not state.output_streaming_queue,
+                stopped=action.action == "stop_talking",
+            )
         return chunk, state
 
     def _record_instruction(self, turn, chunk, complete):
@@ -2097,6 +2119,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if self.perception is not None:
             self.perception.save(self.output_dir)
         report = self.controller.report()
+        if self.dialogue_review is not None:
+            report["dialogue_review"] = self.dialogue_review.report()
         if self.scenario.personality is not None:
             report["frustration"] = self.controller.frustration.report()
         if self.scenario.acoustic_clarification is not None:
@@ -2136,5 +2160,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
 
     def stop(self, participant_chunk=None, state=None, tool_results=None):
         """Save evidence while the existing pipeline saves its own audio data."""
+        if self.dialogue_review is not None:
+            self.dialogue_review.close()
         self.save_report()
         return super().stop(participant_chunk, state, tool_results)

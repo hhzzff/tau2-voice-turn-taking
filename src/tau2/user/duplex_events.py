@@ -36,20 +36,26 @@ USER_INTERRUPTION_EVENT = "interruption.user"
 
 USER_INTERRUPTION_TYPES = {
     "answer": {
-        "question": "Ask for new information relevant to the same task, about a point already heard or a detail not yet covered.",
-        "explanation": "Ask the assistant to explain a specific term, claim, reason, or step it has already said.",
-        "confirmation": "Ask the assistant to verify a specific interpretation, fact, or plan relevant to the current task.",
+        "ASK": "Ask for information not yet obtained in the same task, such as a fact, reason, principle, or opinion. Example: When was he born?",
+        "CLAR": "Ask the assistant to explain a previously heard term, reference, statement, or inference that is ambiguous or not fully understood. Example: What did you mean by independent?",
+        "CONF": "State a candidate fact, interpretation, or inference and ask the assistant to verify it. Example: So you mean they are independent of each other, right?",
     },
     "user_update": {
-        "preference": "Tell the assistant a newly revealed or changed user preference that matters to the current task.",
-        "objective_information": "Tell the assistant a newly learned or changed objective fact that matters to the current task.",
+        "PREF": "Tell the assistant about a new or changed personal preference, need, or constraint. Example: By the way, I don't like spicy food.",
+        "FACT": "Give the assistant a relevant objective fact it has not been told. Example: By the way, that restaurant is closed on Mondays.",
     },
-    "interaction_management": {
-        "level_of_detail": "Ask for a shorter, more focused answer or ask the assistant to expand on a particular point.",
-        "language": "Ask the assistant to continue in a different language from the one it is currently using.",
-        "form_of_address": "Ask the assistant to change how it addresses you.",
-        "organization": "Ask to skip, return to, resume, or reorder a specific part of the same explanation.",
-        "accessibility": "Ask for more accessible speech, such as slowing down, reading a number digit by digit, or expanding an acronym.",
+    "expression_adjustment": {
+        "DET": "Ask to change the level of detail or depth of the reply. Examples: Keep it simple. Please go into more detail.",
+        "STYL": "Ask to change the language style used in the reply. Examples: Say OK after every sentence. End each sentence with 妙. Speak to me like a teacher.",
+        "LANG": "Ask the assistant to switch the natural language of its reply. Examples: Explain it in Chinese. Speak in English.",
+        "STRUCT": (
+            "Start with a complex topic that calls for an explanation with several distinct parts. "
+            "Ask for that explanation in an ordinary user turn. While the assistant is giving it, "
+            "ask to change the structure or order of the same content. Examples: Give the conclusion "
+            "first, then the reasons. Could you reorganize the explanation? Wait for enough spoken "
+            "context to identify the material to reorganize. If the answer is too short, use an "
+            "ordinary follow-up to elicit a fuller explanation before attempting the interruption."
+        ),
     },
 }
 
@@ -58,13 +64,24 @@ class UserInterruptionTarget(BaseModel):
     """The sampled intent and its instructions for the simulator."""
 
     model_config = ConfigDict(frozen=True)
-    category: Literal["answer", "user_update", "interaction_management"]
-    subtype: str
+    category: Literal["answer", "user_update", "expression_adjustment"]
+    subtype: Literal[
+        "ASK", "CLAR", "CONF", "PREF", "FACT", "DET", "STYL", "LANG", "STRUCT"
+    ]
 
     @property
     def stimulus_guidance(self) -> str:
         """Describe what the user should say for this target."""
         return USER_INTERRUPTION_TYPES[self.category][self.subtype]
+
+
+EXPLICIT_INTERRUPTION_TARGETS = {
+    f"interruption.{subtype.lower()}": UserInterruptionTarget(
+        category=category, subtype=subtype
+    )
+    for category, subtypes in USER_INTERRUPTION_TYPES.items()
+    for subtype in subtypes
+}
 
 
 class EventSpec(BaseModel):
@@ -177,6 +194,12 @@ EVENT_CATALOG = {
         ),
     )
 }
+EVENT_CATALOG.update(
+    {
+        key: _spec(key, "interruption", target.subtype, "assistant_speaking", None)
+        for key, target in EXPLICIT_INTERRUPTION_TARGETS.items()
+    }
+)
 
 
 def select_events(event_ids: list[str]) -> list[str]:
@@ -315,12 +338,26 @@ class DuplexScenario(BaseModel):
     def event_context(self, key: str) -> dict:
         """Return the event spec with the sampled user stimulus, when applicable."""
         context = EVENT_CATALOG[key].model_dump()
-        if key == USER_INTERRUPTION_EVENT and self.user_interruption is not None:
+        target = self.interruption_target(key)
+        if target is not None:
             context["user_interruption"] = {
-                **self.user_interruption.model_dump(),
-                "stimulus_guidance": self.user_interruption.stimulus_guidance,
+                **target.model_dump(),
+                "stimulus_guidance": target.stimulus_guidance,
             }
         return context
+
+    def interruption_target(self, key: str) -> UserInterruptionTarget | None:
+        """Resolve a sampled or explicitly selected interruption."""
+        if key == USER_INTERRUPTION_EVENT:
+            return self.user_interruption
+        return EXPLICIT_INTERRUPTION_TARGETS.get(key)
+
+    def includes_interruption(self, subtype: str) -> bool:
+        """Return whether the scenario selects this interruption subtype."""
+        return any(
+            target is not None and target.subtype == subtype
+            for target in map(self.interruption_target, self.selected_events)
+        )
 
 
 class DuplexTopic(BaseModel):
@@ -473,6 +510,13 @@ def generate_topic(scenario: DuplexScenario) -> DuplexTopic:
     from tau2.data_model.message import UserMessage
     from tau2.utils.llm_utils import generate
 
+    topic_requirement = (
+        "For STRUCT, choose a complex topic that naturally needs a substantial "
+        "explanation with several meaningful parts. Give the user a concrete reason "
+        "to ask for that explanation at the start. "
+        if scenario.includes_interruption("STRUCT")
+        else ""
+    )
     result = generate(
         model=scenario.user_model,
         messages=[
@@ -481,7 +525,9 @@ def generate_topic(scenario: DuplexScenario) -> DuplexTopic:
                 content=(
                     f"Invent a concrete everyday conversation topic in {scenario.language} "
                     "for a voice user simulator. It must naturally offer opportunities for "
-                    "all selected duplex event types. Return JSON with topic and user_context "
+                    "all selected duplex event types. "
+                    + topic_requirement
+                    + "Return JSON with topic and user_context "
                     "(a string containing private user preferences, goals, and facts). Do not write opening lines, "
                     "event utterances, event ordering, schedules or a fixed script. Those "
                     "will be chosen by the user model during the actual conversation. "

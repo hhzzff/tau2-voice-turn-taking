@@ -97,6 +97,12 @@ def test_continuous_session_retries_missed_overlap_and_reaches_nine_states(
     monkeypatch.setattr(
         "tau2.voice.transcription.transcribe.transcribe_audio", transcribe
     )
+    monkeypatch.setattr(
+        "tau2.user.duplex_dialogue_review.transcribe_turn",
+        lambda turn, *_: turn.update(
+            text="Delivered turn.", transcription_status="available"
+        ),
+    )
 
     def decide(**kwargs):
         p = json.loads(kwargs["messages"][0].content.splitlines()[-1])

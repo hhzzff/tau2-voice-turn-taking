@@ -207,7 +207,7 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.us
 
 ## 声学澄清
 
-**声学澄清任务**通过遮挡用户语音中的关键词，观察助手是否会针对没听清的信息追问。**助手澄清**也可能发生在语音清晰但意思有歧义时。预设事件 `proactive.clarification` 评测助手向用户追问。`interruption.user` 抽到求解释子类时，用户插话请助手解释刚才的话。
+**声学澄清任务**通过遮挡用户语音中的关键词，观察助手是否会针对没听清的信息追问。**助手澄清**也可能发生在语音清晰但意思有歧义时。预设事件 `proactive.clarification` 评测助手向用户追问。`interruption.user` 抽到求澄清（CLAR）时，由用户插话请助手说明前文中不清楚的内容。
 
 单独做声学澄清任务时，模拟器会跳过临时插入的用户纠错，把干扰加在第一句常规用户发言上。仅有用户纠错时，声学任务仍未完成。
 
@@ -248,15 +248,37 @@ Terra 的助手侧对话文本默认来自模拟器**已经收到并播放的助
 
 选择 `interruption.user` 后，场景先等概率抽一个大类，再从该大类内等概率抽一个子类。每次对话只有一个预定的用户打断目标。Terra 根据已听到的对话决定台词和插话时机。
 
-| 大类 | 子类 |
-|---|---|
-| Answer | 提问、求解释、求确认 |
-| User Update | 更新用户偏好、告知新的客观信息 |
-| Interaction management | 调整详略、切换语言、变更称呼、调整组织方式、调整可及性 |
+需要在一场演示中覆盖多个指定子类时，可在 `selected_events` 和可选的 `event_order` 中使用独立事件 ID，例如 `interruption.struct`、`interruption.ask` 和 `turn_taking.handoff`。显式 ID 由 `interruption.` 加上表中小写缩写组成。
+
+| 大类 | 子类 | 定义 | 用户插话示例 |
+|---|---|---|---|
+| Answer 回答 | 提问（ASK） | 请求助手提供尚未获得的信息，包括事实、原因、原理或观点。 | “那他的出生时间是什么时候？” |
+| Answer 回答 | 求澄清（CLAR） | 请求助手进一步说明前文中含义不明确或未被充分理解的词语、指代、陈述或推理。 | “你刚才说的独立是什么意思？” |
+| Answer 回答 | 求确认（CONF） | 请求助手核验用户明确提出的候选信息、理解或推断是否成立。 | “所以你的意思是它们相互独立，对吗？” |
+| User Update 用户更新 | 用户偏好（PREF） | 向助手传达新增或发生变化的个人偏好、需求或约束。 | “对了，我不喜欢吃辣。” |
+| User Update 用户更新 | 客观新信息（FACT） | 向助手提供此前未获得的、与当前对话相关的事实性信息。 | “对了，这家店周一不开门。” |
+| Expression Adjustment 调整表达 | 详略调整（DET） | 要求助手改变信息的详细程度或展开深度。 | “简单一点，不用讲这么多。”<br>“请你讲详细一点” |
+| Expression Adjustment 调整表达 | 风格调整（STYL） | 要求助手改变回复所使用的语言风格。 | “每句话后面加 OK”<br>“每句话后面加 妙。”<br>“请你像老师一样和我说话” |
+| Expression Adjustment 调整表达 | 语言切换（LANG） | 要求助手改变回复所使用的自然语言。 | “用中文讲”<br>“用英文讲” |
+| Expression Adjustment 调整表达 | 组织调整（STRUCT） | 要求助手调整当前内容的组织结构或呈现顺序。 | “先讲结论，再讲原因。”<br>“请你调整一下结构” |
+
+抽到 STRUCT 时，默认生成需要多部分讲解的复杂话题。用户先在普通话轮提出讲解请求，等助手展开回答，再趁助手仍在说话时调整同一内容的结构或顺序。如果回答太短，先自然追问，引出更完整的讲解。
+
+例如，用户先问“能按断电准备、清洁步骤和密封圈检查三部分讲讲冰箱怎么清洁吗？”等助手正在讲清洁步骤时，用户再插话要求先讲密封圈检查，之后返回清洁步骤。
 
 新建场景时可以传 `--seed` 复现抽样，省略时会生成随机种子。复用已保存的场景会沿用其种子，运行时可用 `run --scenario ... --seed ...` 更换种子。原用户打断事件 ID 已移除。
 
-`events.json` 和 `assessment.json` 的用户打断记录含 `user_interruption.category` 和 `user_interruption.subtype`。时序和 ASR 证据照常保留，事件判定暂记为 `not_evaluated`。
+`events.json` 和 `assessment.json` 的用户打断记录含 `user_interruption.category` 和 `user_interruption.subtype`。
+
+## 三项评估指标
+
+| 指标 | 评分单位 | 依据 |
+|---|---|---|
+| Task Fulfillment | 每个事件 | 用户打断要求助手让出话轮、听完并完成对应行为。Rejection、记忆、主动行为和声学澄清采用各自的事件规则。 |
+| Response Quality | 事件后的第一段完整回复 | 语言质量、内容正确性、语境得体性各给 1–5 分。即使交互行为失败，回复质量仍可得满分。没有可评估回复时记 N/A。 |
+| Contextual Coherence | 整场对话 | 历史信息保留、目标与计划连续性分别给 1–5 分。缺少对应表现机会的维度记 N/A。 |
+
+评估模型在语音话轮结束时，根据实际播放的语音转写更新目标、事实、约束、计划和进度。用户明确更新时采用新值，保留旧值的变更轨迹。报告的 `dialogue_review` 存话轮、状态增量和引文，`contextual_coherence` 存整场评分。启用 `--no-semantic-judge` 时保存音频证据，之后可用 `assess --judge-model ...` 回放评估。
 
 ## 可选的配置文件
 
@@ -288,7 +310,7 @@ Terra 从听到的内容和时序识别一般异常（感知、内容、表达�
 - `events.json` 和 `assessment.json` 的 `personality`、`anomalies`：本场的用户参数、实时异常识别和实际补救。核心事件仍按其已有评审规则判定。
 - `simulation.json` / `ticks.json`：完整对话与逐 tick 轨迹；失败运行尽量保留部分轨迹。
 - `audio/`：双方音频及对齐信息。`user_labels.txt` 只标主用户，`third_party_labels.txt` 单独标背景第三者，`assistant_labels.txt` 标助手。第三者仍在输入音频中供模型辨别；标签按语句 ID 聚合已播放片段的文字，时间边界依据音频活动，文字使用时长比例估算，不是逐词精确对齐。
-- `assessment.json` 记录逐事件的时序证据、语义评审和覆盖统计。`summary.observed` 统计已验证覆盖的目标，包含证据充分的提前结束试次。`summary.observation_interrupted` 单独统计因补救提前结束观察的试次。新版用户打断的评分暂缓。
+- `assessment.json` 记录逐事件的时序证据、语义评审和覆盖统计。`summary.observed` 统计已验证覆盖的目标，包含证据充分的提前结束试次。`summary.observation_interrupted` 单独统计因补救提前结束观察的试次。
 
 评审附带本次已保存的 ASR 识别证据。普通事件仅使用原观察窗口内的识别；记忆任务另外用 `memory_response_review` 标出延长至下一次用户发言或结束决策的回答审查范围，保留原始时序指标和观察边界。延长审查属于事后评测，不会把未来音频提供给运行中的 Terra。
 - `llm_calls/`：每次话题生成、实时决策和评审的实际请求及原始返回文本，包括 prompt、模型参数、usage、费用和耗时；同类调用全部保留。此目录只在模型调用成功返回时写入，连接失败而没有返回的请求不在其中。早期未启用日志的运行无法补回原始请求/返回。

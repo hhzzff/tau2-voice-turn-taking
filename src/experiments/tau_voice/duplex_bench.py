@@ -349,10 +349,9 @@ def _run(args):
             (args.output / "scenario.json").write_text(
                 scenario.model_dump_json(indent=2), encoding="utf-8"
             )
-        target = scenario.user_interruption
         with conversation_environment(
             scenario.language,
-            allow_language_change=target is not None and target.subtype == "language",
+            allow_language_change=scenario.includes_interruption("LANG"),
         ):
             environment = build_environment("mock")
             task = Task(
@@ -514,7 +513,11 @@ def _assess(args):
     if args.judge_model:
         from dotenv import load_dotenv
 
+        from tau2.user.duplex_dialogue_review import replay_context
+
         load_dotenv()
+        if "dialogue_review" in assessment:
+            replay_context(assessment["dialogue_review"], args.output, args.judge_model)
         assessment = judge_report(scenario, assessment, args.judge_model)
     (args.output / "assessment.json").write_text(
         json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"

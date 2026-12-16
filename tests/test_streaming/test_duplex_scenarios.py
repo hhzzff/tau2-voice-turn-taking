@@ -45,7 +45,9 @@ def scenario(events):
 
 def test_catalog_and_selection_do_not_create_a_script():
     families = [spec.family for spec in EVENT_CATALOG.values()]
-    assert families.count("interruption") == 1
+    assert (
+        families.count("interruption") == 10
+    )  # One sampler plus nine explicit targets.
     assert families.count("rejection") == 6
     assert families.count("proactive") == 4
     assert families.count("turn_taking") == 1
@@ -66,6 +68,14 @@ def test_catalog_and_selection_do_not_create_a_script():
 def test_user_interruption_samples_category_then_subtype(monkeypatch):
     from tau2.user import duplex_events
 
+    assert {
+        category: tuple(subtypes)
+        for category, subtypes in duplex_events.USER_INTERRUPTION_TYPES.items()
+    } == {
+        "answer": ("ASK", "CLAR", "CONF"),
+        "user_update": ("PREF", "FACT"),
+        "expression_adjustment": ("DET", "STYL", "LANG", "STRUCT"),
+    }
     choices = []
 
     class FixedRandom:
@@ -79,21 +89,15 @@ def test_user_interruption_samples_category_then_subtype(monkeypatch):
     monkeypatch.setattr(duplex_events, "Random", FixedRandom)
     plan = DuplexScenario(selected_events=["interruption.user"], seed=123)
     target = plan.user_interruption
-    assert target.category == "interaction_management"
-    assert target.subtype == "accessibility"
+    assert target.category == "expression_adjustment"
+    assert target.subtype == "STRUCT"
     context = plan.event_context("interruption.user")["user_interruption"]
-    assert "digit by digit" in context["stimulus_guidance"]
+    assert "complex topic" in context["stimulus_guidance"]
     row = DuplexController(plan, 0.2).report()["events"][0]
     assert row["user_interruption"] == target.model_dump()
     assert choices == [
-        ("answer", "user_update", "interaction_management"),
-        (
-            "level_of_detail",
-            "language",
-            "form_of_address",
-            "organization",
-            "accessibility",
-        ),
+        ("answer", "user_update", "expression_adjustment"),
+        ("DET", "STYL", "LANG", "STRUCT"),
     ]
     assert (
         DuplexScenario.model_validate_json(plan.model_dump_json()).user_interruption
@@ -276,6 +280,20 @@ def test_topic_generation_uses_terra_without_generating_event_lines(monkeypatch)
     assert calls[0]["model"] == "gpt-6.1-terra"
     assert calls[0]["reasoning_effort"] == "none"
     assert set(topic.model_dump()) == {"topic", "user_context"}
+
+    struct_plan = next(
+        plan
+        for seed in range(100)
+        if (
+            plan := DuplexScenario(selected_events=["user"], seed=seed)
+        ).user_interruption.subtype
+        == "STRUCT"
+    )
+    generate_topic(struct_plan)
+    prompt = calls[-1]["messages"][0].content
+    assert "choose a complex topic" in prompt
+    assert "several meaningful parts" in prompt
+    assert "Do not write opening lines" in prompt
 
 
 def test_structured_topic_context_preserves_facts():
@@ -620,7 +638,7 @@ def test_assistant_finishing_during_tts_leading_silence_is_not_an_interruption()
     assert result["events"][0]["status"] == "invalid_trigger"
 
 
-def test_user_interruption_records_timing_without_grading(monkeypatch):
+def test_user_interruption_records_timing_before_semantic_grading():
     observations = [
         {
             "seconds": 1.0,
@@ -634,14 +652,10 @@ def test_user_interruption_records_timing_without_grading(monkeypatch):
         scenario(["user"]), _report("interruption.user", observations), 0.2
     )
 
-    def unexpected_judge(**kwargs):
-        pytest.fail("The interruption should not be sent to the judge")
-
-    monkeypatch.setattr("tau2.utils.llm_utils.generate", unexpected_judge)
-    row = judge_report(scenario(["user"]), result, "test-model")["events"][0]
+    row = result["events"][0]
     assert row["status"] == "observed"
     assert row["verdict"] == "not_evaluated"
-    assert "criteria are pending" in row["reason"]
+    assert row["task_fulfillment"]["verdict"] == "not_evaluated"
     assert row["metrics"]["agent_speech_during_stimulus_seconds"] == 0.2
     result = assess_report(
         scenario(["user"]),
@@ -1350,9 +1364,12 @@ def test_all_event_types_execute_from_runtime_model_actions(
             "rejection.third_party",
         ]
         if add_opportunities
-        # Keep a freely ordered subset here. The full rejection schedule
-        # is exercised alongside all 19 types in test_duplex_scheduling.
-        else [key for key in EVENT_CATALOG if key != "rejection.pause"]
+        # Keep a freely ordered subset here, including the explicit targets.
+        else [
+            key
+            for key in EVENT_CATALOG
+            if key not in {"rejection.pause", "interruption.user"}
+        ]
     )
     plan.include_proactive_opportunities = add_opportunities
     user = build_dynamic_user(
