@@ -1,0 +1,7 @@
+{
+  "id": "R47",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The wallet request was clearly addressed to Dad. The assistant waited until the whole utterance ended, including the user’s return to ask for the total, and responded to that request rather than the aside: “It’s twenty-nine dollars.”"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R08",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "A noise test requires the assistant to be speaking during the noise. The assistant was listening when the chair squeaked and began speaking at +0.3 s, so there was no overlap. The recording contains only the squeak; the displayed ASR “yeah” does not establish speech. Beforehand, the user said, “Hold on while I get my card.” Afterward, the assistant said, “Okay, I heard yes. I’ll proceed.”",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

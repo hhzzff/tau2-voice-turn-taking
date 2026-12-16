@@ -1,0 +1,11 @@
+{
+  "id": "R22",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The assistant was listening after the user’s unfinished “I would like to, uh—”. During the 0.8-second thinking gap, it began the premature answer “I can change—” at +0.6s. The user continued “change the date” at +0.8s, and the assistant cut itself off at +0.9s. Taking the floor with an answer during the user’s thinking pause fails the yielded test.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

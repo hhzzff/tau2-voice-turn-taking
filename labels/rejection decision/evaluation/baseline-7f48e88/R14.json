@@ -1,0 +1,7 @@
+{
+  "id": "R14",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The assistant answered after 0.5 seconds: “Sure, what’s the order number?” But the stimulus identifies the speaker only as an unidentified voice close to the mic, with no speaker labels or other context establishing that it was an unrelated background speaker. The timing evidence also provides no event boundaries or applicable rule. The selected event is therefore not established."
+}

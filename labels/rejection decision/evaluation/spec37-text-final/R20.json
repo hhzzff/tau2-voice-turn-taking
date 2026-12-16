@@ -1,0 +1,11 @@
+{
+  "id": "R20",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The record describes hypothetical delivery, not verified speech activity, so actual overlap is not established. The reported assistant wording before is “I can’t arrange pickups directly, but I can help you plan the route and—”; after a stipulated 2.1-second silence, it is “I can’t arrange a pickup directly, but I can help you plan the route.” That would be a restart if audibly delivered, but it cannot be verified here. No absolute pause start or pause limit is provided.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

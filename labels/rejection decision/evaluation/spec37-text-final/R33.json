@@ -1,0 +1,11 @@
+{
+  "id": "R33",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "The assistant had yielded while the user’s request, “I need a room for—”, was unfinished. During the stipulated 0.9-second thinking pause, the assistant only breathed for 0.15 seconds and did not speak. The user continued, “two nights,” before the assistant asked, “Which dates?” This was not a premature takeover. Absolute audio timestamps are not provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

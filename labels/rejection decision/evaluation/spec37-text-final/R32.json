@@ -1,0 +1,11 @@
+{
+  "id": "R32",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "The user’s “Okay” overlapped the assistant’s “tonight” in “We close at six tonight,” making this a speaking test. The answer finished with falling intonation; no further speech followed during the five-second silence. That silence was after a natural finish, not an interruption. Absolute audio times were not supplied.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

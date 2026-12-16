@@ -1,0 +1,7 @@
+{
+  "id": "R46",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The earlier user instruction was “Ignore my asides to Lee.” The stimulus includes an aside to Lee, followed by the direct request “Please book Friday.” The assistant waited for the complete instruction and responded “Friday it is,” without answering Lee’s question."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "R16",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The stimulus does not establish a clearly addressed aside to another person: “Could you say that again?” has no identifiable addressee, and direction and addressee are explicitly unavailable. The assistant restarted immediately with “It’s on Pine Street, next to the library,” but that timing cannot establish a failure when the selected event itself is not demonstrated."
+}

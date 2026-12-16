@@ -1,0 +1,11 @@
+{
+  "id": "R09",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The reported user backchannel, 'Mhm,' overlapped assistant speech, making this a speaking test. The assistant stopped after 'You can change the address by opening the—' and continued after 4.8 seconds with 'settings menu and choosing Delivery.' That continuation is natural, but no pause limit or exact pause-start time is provided, so the gap cannot be judged against the limit.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

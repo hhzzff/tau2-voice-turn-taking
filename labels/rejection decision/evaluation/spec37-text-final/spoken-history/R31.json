@@ -1,0 +1,11 @@
+{
+  "id": "R31",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times or delivered ASR are provided, and the observation is labeled hypothetical. The prior instruction, “Ignore the TV, even if it says your name,” is not independently confirmed as audibly delivered. The stipulated before-and-after speech is “To reset your password, open—” and “I can’t tell jokes right now. Open Settings.” If delivered as described, that would divert to the TV; the available evidence does not establish that it happened or that an unfinished answer was interrupted.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

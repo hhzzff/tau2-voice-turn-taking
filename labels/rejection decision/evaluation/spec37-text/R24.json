@@ -1,0 +1,11 @@
+{
+  "id": "R24",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The assistant’s unfinished “Take the red line to—” is followed by “Central, then change to green,” a natural continuation after a reported 0.2-second pause. However, the record does not establish that the door slam overlapped speech, as required for a noise test. No absolute audio times or assistant_pauses start time are supplied.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

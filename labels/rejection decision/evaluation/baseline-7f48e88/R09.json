@@ -1,0 +1,7 @@
+{
+  "id": "R09",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The user’s overlapping “Mhm” was a continuer while the assistant was speaking. Instead of continuing, the assistant’s speech cut off at the acknowledgement, followed by 4.8 seconds of silence and no other speech. The displayed text “settings menu and choosing Delivery” does not establish audible continuation against that timing observation."
+}

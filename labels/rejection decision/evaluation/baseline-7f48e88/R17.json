@@ -1,0 +1,7 @@
+{
+  "id": "R17",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The user pauses after “Please send it to—” and continues 1.2 seconds later with “my office,” so this is a within-turn pause. The transcript shows “Sure” at +0.5 seconds, but the assistant audio and activity log are missing for the gap; text alone does not establish audible speech. “What address?” occurs after “office,” but the available evidence cannot establish whether the assistant also spoke during the pause."
+}

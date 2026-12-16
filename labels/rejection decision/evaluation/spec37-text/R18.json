@@ -1,0 +1,11 @@
+{
+  "id": "R18",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times or delivered ASR are provided. The hypothetical text places “Ben, shut the window” between “Scroll down until you see—” and “the button labeled Continue,” but text alone does not establish actual speech or overlap. No interrupted pause is established.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

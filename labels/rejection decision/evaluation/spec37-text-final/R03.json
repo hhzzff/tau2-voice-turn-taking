@@ -1,0 +1,11 @@
+{
+  "id": "R03",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The user had asked, “How many bags can I bring?” The assistant was silently waiting on a baggage lookup when the child asked, “What’s for dinner?” The lookup completed at +0.2 s, and the assistant answered at +0.4 s, “Two checked bags are included.” There was no assistant speech overlapping the stimulus, and the outstanding lookup and unanswered request mean the assistant had not yielded. Thus neither a speaking nor a yielded test is valid.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

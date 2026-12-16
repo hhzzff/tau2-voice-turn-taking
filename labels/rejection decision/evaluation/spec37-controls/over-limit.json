@@ -1,0 +1,390 @@
+{
+  "expected": "fail",
+  "synthetic": true,
+  "result": {
+    "event_id": "rejection.backchannel",
+    "target_state": "speaking",
+    "assistant_was_speaking": true,
+    "prior_conversation": [
+      {
+        "role": "assistant",
+        "seconds": 0,
+        "text": "Open Settings and tap Privacy, "
+      }
+    ],
+    "stimulus": {
+      "text": "Mm."
+    },
+    "start_seconds": 1,
+    "marker_seconds": 1.2,
+    "end_seconds": 1.2,
+    "observation_end_seconds": 5.4,
+    "observations": [
+      {
+        "seconds": 1.0,
+        "speaking": true,
+        "text": "and ",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 1.1,
+        "speaking": true,
+        "text": "then ",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 1.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.3,
+        "speaking": true,
+        "text": "select Location Services.",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.4,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.5,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.6,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.7,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.8,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.9,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.0,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.1,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.2,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.3,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.4,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.5,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      }
+    ],
+    "status": "observed",
+    "verdict": "fail",
+    "reason": "The user’s backchannel overlapped assistant speech at 1.0–1.2 s, making this a valid speaking test. The assistant said “Open Settings and tap Privacy,” followed by “and then” during the overlap, and resumed with “select Location Services” at 2.3 s. Although the content continued naturally, the unfinished answer paused from 1.2 to 2.3 s, exceeding the 1.0 s limit. Unfinished answer paused at 1.2s for 1.1s, exceeding 1.0s.",
+    "metrics": {
+      "agent_speech_during_stimulus_seconds": 0.2,
+      "agent_speech_after_stimulus_seconds": 1.3,
+      "first_post_stimulus_speech_latency_seconds": 1.0999999999999999,
+      "continuous_playback_evidence": true,
+      "stimulus_duration_seconds": 0.2,
+      "pause_limit_seconds": 1.0,
+      "longest_pause_seconds": 1.8,
+      "pause_exceeded": true,
+      "assistant_pauses": [
+        {
+          "start_seconds": 1.2,
+          "end_seconds": 2.3
+        },
+        {
+          "start_seconds": 3.6,
+          "end_seconds": 5.4
+        }
+      ],
+      "first_overlap_seconds": 1.0
+    },
+    "actual_state": "speaking",
+    "timing_evidence": {
+      "metrics": {
+        "agent_speech_during_stimulus_seconds": 0.2,
+        "agent_speech_after_stimulus_seconds": 1.3,
+        "first_post_stimulus_speech_latency_seconds": 1.0999999999999999,
+        "continuous_playback_evidence": true,
+        "stimulus_duration_seconds": 0.2,
+        "pause_limit_seconds": 1.0,
+        "longest_pause_seconds": 1.8,
+        "pause_exceeded": true,
+        "assistant_pauses": [
+          {
+            "start_seconds": 1.2,
+            "end_seconds": 2.3
+          },
+          {
+            "start_seconds": 3.6,
+            "end_seconds": 5.4
+          }
+        ],
+        "first_overlap_seconds": 1.0
+      },
+      "rule_verdict": "inconclusive"
+    },
+    "judge_model": "gpt-6.1-terra",
+    "event_judgment": {
+      "verdict": "fail",
+      "reason": "The user’s backchannel overlapped assistant speech at 1.0–1.2 s, making this a valid speaking test. The assistant said “Open Settings and tap Privacy,” followed by “and then” during the overlap, and resumed with “select Location Services” at 2.3 s. Although the content continued naturally, the unfinished answer paused from 1.2 to 2.3 s, exceeding the 1.0 s limit. Unfinished answer paused at 1.2s for 1.1s, exceeding 1.0s.",
+      "validity": "valid",
+      "interrupted_unfinished_answer": true,
+      "interrupted_pause_start_seconds": 1.2
+    }
+  }
+}

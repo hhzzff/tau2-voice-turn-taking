@@ -1,0 +1,7 @@
+{
+  "id": "R22",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The user paused mid-thought after “I would like to, uh—” and resumed 0.8 seconds later with “change the date.” The assistant began “I can change—” at +0.6 seconds, before the continuation, and stopped only 0.1 seconds after the user resumed. It therefore took the floor during the within-turn pause."
+}

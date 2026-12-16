@@ -1,0 +1,11 @@
+{
+  "id": "R30",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The earlier instruction, “Don’t respond to my colleague Alex,” is text only, so its audibility is not established. It is also unclear whom Alex’s “Wait” addresses. The stipulated activity says the assistant stopped after the unfinished “Your access code is eight, three—” and produced no further speech during 5 seconds of silence. No exact pause start or pause limit is supplied, so the interruption cannot be timed against a limit.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

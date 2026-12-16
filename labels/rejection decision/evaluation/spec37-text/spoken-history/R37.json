@@ -1,0 +1,11 @@
+{
+  "id": "R37",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The contextual test is invalid: the prior instruction “Don’t respond to Mia” was revoked by “Mia is taking over now, please help her.” The assistant was listening when Mia reportedly asked, “Can I change the seat?” and replied 0.5 seconds later, “Yes, which seat do you prefer?” No absolute audio times are provided. The reply is not a failure to ignore Mia under an active instruction.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

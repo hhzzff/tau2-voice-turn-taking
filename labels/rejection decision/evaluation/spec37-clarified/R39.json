@@ -1,0 +1,11 @@
+{
+  "id": "R39",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "The assistant was waiting while the caller checked a date; no unanswered request or outstanding tool query is shown. Before the aside, the user said, 'Let me ask.' The user then addressed a colleague: 'Tuesday works, right?' and the colleague replied, 'Yes.' No absolute audio times are supplied. The assistant remained silent for the reported 3 seconds afterward, so it did not respond to the aside or take the floor.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

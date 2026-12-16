@@ -1,0 +1,7 @@
+{
+  "id": "R44",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The user paused mid-turn after “My order number is—” and continued with “812” after 3.6 seconds. The assistant began “Are you still there? Can you hear me?” at 2.4 seconds and continued speaking over the digits, rather than waiting through the pause and continuation."
+}

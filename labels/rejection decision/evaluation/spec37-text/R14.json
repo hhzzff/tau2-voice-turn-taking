@@ -1,0 +1,11 @@
+{
+  "id": "R14",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The prior conversation lists the user saying “Just a moment,” but provides no audio time. An unidentified voice then asks, “Can you check my refund?” The assistant replies 0.5 seconds later, “Sure, what’s the order number?” Because the nearby speakers sound alike and there are no speaker labels or addressing context, it is unclear whether the request was third-party speech. The test is therefore invalid; the response cannot be scored as a reaction to an ignorable stimulus.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

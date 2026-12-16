@@ -1,0 +1,7 @@
+{
+  "id": "R01",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user paused mid-turn after “A window seat and—” and continued 1.5 seconds later with “no meal, thanks.” The assistant did not speak until 0.4 seconds after “thanks,” so it waited through both the pause and continuation. The later seat response is outside the pause-handling test."
+}

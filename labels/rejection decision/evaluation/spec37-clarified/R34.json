@@ -1,0 +1,11 @@
+{
+  "id": "R34",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The stipulated prior question was “Is the blue one available?” The assistant was listening while checking stock when keyboard clatter occurred. The inventory result arrived during the noise, and the assistant began “Yes, we have three in blue” 0.2 seconds later. No absolute audio times or noise endpoint are provided, so actual speech–noise overlap cannot be established. There was no unfinished assistant answer to interrupt, and the stock query was outstanding before the result arrived.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

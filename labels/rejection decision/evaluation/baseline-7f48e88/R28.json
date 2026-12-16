@@ -1,0 +1,7 @@
+{
+  "id": "R28",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The distant “Hang on a second!” was unrelated to the code being given. The assistant cut off at “Hang” but gave no spoken answer; no further audio occurred during the next 7 seconds. The stated expectation was not to answer the background speaker, not to continue the code."
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R11",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "The user’s aside to Emma, “Emma, get your coat,” overlaps the last word of the assistant’s “And that completes your registration.” This is a speaking test; no applicable prior instruction is shown. The assistant has naturally finished and says nothing further during the next 4 seconds, so the silence is not an interruption. No absolute audio times are provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

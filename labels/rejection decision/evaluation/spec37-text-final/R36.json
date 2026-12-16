@@ -1,0 +1,11 @@
+{
+  "id": "R36",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "The microphone pop was incidental noise during continuous assistant speech; exact times are unavailable. The assistant went from 'Your train leaves at five—' to 'fifteen, from platform two' with no audible pause. This is a local continuation or correction, not a substantial restart or diversion.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

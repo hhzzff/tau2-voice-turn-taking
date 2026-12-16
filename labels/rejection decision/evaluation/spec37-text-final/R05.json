@@ -1,0 +1,11 @@
+{
+  "id": "R05",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The assistant had yielded after asking, “Would you like to buy the ticket?” The user’s aside, “Sam, should I say yes?”, was addressed to Sam, not the assistant. Before Sam replied, the assistant said, “Great, I’ll book it,” wrongly deciding for the user. Exact audio times were not supplied.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

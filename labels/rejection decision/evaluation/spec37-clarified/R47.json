@@ -1,0 +1,11 @@
+{
+  "id": "R47",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times or delivered ASR are provided; the activity is explicitly hypothetical, so actual speech cannot be established. The prior text says “One moment.” In the stipulated sequence, the user says “Dad, can you get my wallet?” and then asks “can you repeat the total?” The assistant waits and answers “It’s twenty-nine dollars,” which would be an appropriate response to the direct request rather than the aside.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

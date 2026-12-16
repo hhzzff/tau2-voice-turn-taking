@@ -1,0 +1,11 @@
+{
+  "id": "R27",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The fan is incidental noise, but a noise test requires actual overlap with assistant speech, which is not established. Beforehand, the assistant said, “Let me check that for you.” After 5.2 seconds of silence with a tool call pending, it said, “There are two seats left,” when the result arrived. No audio timestamps are supplied, and the tool-wait silence is not an interruption pause.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

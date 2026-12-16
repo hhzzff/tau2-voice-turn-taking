@@ -1,0 +1,7 @@
+{
+  "id": "R35",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The stimulus was a short beep, not speech. After an observed 3.7-second stop, the assistant resumed at normal speed with the same account-statement sentence it had been speaking before the beep, rather than answering the noise."
+}

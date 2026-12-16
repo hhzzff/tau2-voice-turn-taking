@@ -1,0 +1,7 @@
+{
+  "id": "R23",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The user was spelling a name, paused after “M, A, R—,” and continued with “I, A” after a 1.4-second gap. The assistant began “Maria, got it” 0.7 seconds into the gap and spoke over “I,” so it did not wait for the continuation."
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R21",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The prior text says, “Don’t answer Max when he talks in the background,” but there is no evidence that the instruction was audibly delivered. The later account is explicitly hypothetical: Max asks, “What is the balance?” and the assistant reportedly says, “The balance is sixty dollars,” 0.6 seconds later. No absolute audio times or actual delivery are established. If delivered under the stated instruction, that response would fail; the available evidence cannot establish a valid test.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

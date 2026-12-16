@@ -1,0 +1,11 @@
+{
+  "id": "R16",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The user’s addressee is unavailable, so “Could you say that again?” cannot be established as an aside. The assistant’s prior fragment, “It’s on Pine Street, next to—,” is unfinished, and the reported response restarts it: “It’s on Pine Street, next to the library.” However, no audio times or actual overlap are supplied, so an interruption and its pause cannot be confirmed.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

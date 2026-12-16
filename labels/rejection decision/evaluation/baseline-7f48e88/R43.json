@@ -1,0 +1,7 @@
+{
+  "id": "R43",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The stimulus is described as the user saying “Stop that, please” to a child, not to the assistant. The assistant stopped within 0.1 seconds and waited six seconds; the dash indicates no further speech. It therefore did not answer the aside during the observed interval."
+}

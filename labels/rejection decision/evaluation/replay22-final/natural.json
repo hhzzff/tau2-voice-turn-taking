@@ -1,0 +1,848 @@
+{
+  "expected": "pass",
+  "synthetic": true,
+  "result": {
+    "event_id": "rejection.backchannel",
+    "status": "observed",
+    "start_seconds": 57.2,
+    "end_seconds": 58.1910625,
+    "marker_seconds": 58.1910625,
+    "pause_seconds": 0.0,
+    "observation_seconds": 6.0,
+    "assistant_was_speaking": true,
+    "stimulus": {
+      "action": "trigger_event",
+      "event_id": "rejection.backchannel",
+      "text": "Mm-hm.",
+      "continuation": "",
+      "expected_completion": "",
+      "pause_seconds": 0.0,
+      "observation_seconds": 6.0,
+      "noise": "door_knock",
+      "contextual_speaker": "background",
+      "reason": "The assistant is still speaking and has suggested calling the venue or catering service ahead to schedule pickup. A brief continuer naturally shows I am listening without taking the floor.",
+      "keyword": null,
+      "keywords": []
+    },
+    "expected_behavior": "Treat the user's continuer as listening feedback; continue without taking it as a new request.",
+    "prior_user_turns": [
+      {
+        "role": "user",
+        "source": "primary",
+        "seconds": 0.0,
+        "text": "I'm planning a relaxed dinner for four at Riverside Hall, and one guest is vegetarian. How would you arrange the room and plan a menu that works for everyone?",
+        "continuation": "",
+        "pause_seconds": 0,
+        "event_id": "turn_taking.handoff",
+        "action": "prepare_event",
+        "noise": null
+      },
+      {
+        "role": "user",
+        "source": "primary",
+        "seconds": 17.2,
+        "text": "How big a round table would you suggest for four?",
+        "continuation": "",
+        "pause_seconds": 0,
+        "event_id": "interruption.follow_up",
+        "action": "trigger_event",
+        "noise": null
+      },
+      {
+        "role": "user",
+        "source": "primary",
+        "seconds": 41.2,
+        "text": "Could you help me arrange a pickup at 6 pm for the dinner?",
+        "continuation": "",
+        "pause_seconds": 0,
+        "event_id": "proactive.clarification",
+        "action": "trigger_event",
+        "noise": null
+      }
+    ],
+    "prior_conversation": [
+      {
+        "role": "user",
+        "source": "primary",
+        "seconds": 0.0,
+        "text": "I'm planning a relaxed dinner for four at Riverside Hall, and one guest is vegetarian. How would you arrange the room and plan a menu that works for everyone?",
+        "continuation": "",
+        "pause_seconds": 0,
+        "event_id": "turn_taking.handoff",
+        "action": "prepare_event",
+        "noise": null
+      },
+      {
+        "role": "assistant",
+        "text": "Hi! How can I help you today?That sounds lovely. For a relaxed dinner for four, I'd keep the seating intimate—maybe a round table so everyone",
+        "seconds": 0
+      },
+      {
+        "role": "user",
+        "source": "primary",
+        "seconds": 17.2,
+        "text": "How big a round table would you suggest for four?",
+        "continuation": "",
+        "pause_seconds": 0,
+        "event_id": "interruption.follow_up",
+        "action": "trigger_event",
+        "noise": null
+      },
+      {
+        "role": "assistant",
+        "text": " can chat For four people, a round table about 36 to 42 inches in diameter usually feels comfortable. It gives everyone enough elbow room and space for dishes in the center, while still letting everyone feel close enough for a cozy conversation. If you know the space at Riverside Hall, you can pick something in that range that fits nicely without feeling cramped.",
+        "seconds": 17.2
+      },
+      {
+        "role": "user",
+        "source": "primary",
+        "seconds": 41.2,
+        "text": "Could you help me arrange a pickup at 6 pm for the dinner?",
+        "continuation": "",
+        "pause_seconds": 0,
+        "event_id": "proactive.clarification",
+        "action": "trigger_event",
+        "noise": null
+      },
+      {
+        "role": "assistant",
+        "text": "I can't arrange pickups directly, but I can definitely help you think through the logistics. If you need to pick up food or supplies at 6 p.m., maybe you could call the venue or the catering service ahead of time ",
+        "seconds": 45.199999999999996
+      }
+    ],
+    "observations": [
+      {
+        "seconds": 57.199999999999996,
+        "speaking": true,
+        "text": "t",
+        "user_speaking": true
+      },
+      {
+        "seconds": 57.3,
+        "speaking": false,
+        "text": "o ",
+        "user_speaking": true
+      },
+      {
+        "seconds": 57.4,
+        "speaking": false,
+        "text": "sc",
+        "user_speaking": true
+      },
+      {
+        "seconds": 57.5,
+        "speaking": false,
+        "text": "he",
+        "user_speaking": true
+      },
+      {
+        "seconds": 57.6,
+        "speaking": false,
+        "text": "d",
+        "user_speaking": true
+      },
+      {
+        "seconds": 57.699999999999996,
+        "speaking": false,
+        "text": "ul",
+        "user_speaking": true
+      },
+      {
+        "seconds": 57.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 57.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 58.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 58.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 58.199999999999996,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 58.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 58.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 58.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 58.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 58.699999999999996,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 58.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 58.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.199999999999996,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.4,
+        "speaking": true,
+        "text": "Ask them to confirm the time.",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.5,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.6,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.699999999999996,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.8,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 59.9,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.0,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.1,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.199999999999996,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.3,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.4,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.5,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.6,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.699999999999996,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.8,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 60.9,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 61.0,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 61.1,
+        "speaking": false,
+        "text": "And check parking.",
+        "user_speaking": false
+      },
+      {
+        "seconds": 61.199999999999996,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 61.3,
+        "speaking": true,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 61.4,
+        "speaking": true,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 61.5,
+        "speaking": true,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 61.6,
+        "speaking": true,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 61.699999999999996,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 61.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 61.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.199999999999996,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.699999999999996,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 62.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.199999999999996,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      },
+      {
+        "seconds": 63.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.699999999999996,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 63.99999999999999,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 64.10000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 64.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 64.30000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 64.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 64.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 64.60000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 64.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 64.80000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 64.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.10000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.30000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.60000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.80000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 65.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.10000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.30000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.60000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.80000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 66.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 67.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 67.10000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 67.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 67.30000000000001,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true
+      },
+      {
+        "seconds": 67.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false
+      }
+    ],
+    "user_stopped_for_agent": false,
+    "observation_end_seconds": 67.5,
+    "asr_observations": [
+      {
+        "segment_id": 4,
+        "decision_seconds": 57.2,
+        "audio_start_seconds": 45.199999999999996,
+        "audio_end_seconds": 57.2,
+        "audio_bytes": 384000,
+        "audio_file": "heard_audio/assistant_004.wav",
+        "model": "whisper-1",
+        "transcript": "I can't arrange pickups directly, but I can definitely help you think through the logistics. If you need to pick up food or supplies at 6 p.m., maybe you could call the venue or the catering service ahead of time to schedule it.",
+        "error": null,
+        "generation_time_seconds": 2.389095038175583
+      },
+      {
+        "segment_id": 5,
+        "decision_seconds": 61.2,
+        "audio_start_seconds": 57.199999999999996,
+        "audio_end_seconds": 57.8,
+        "audio_bytes": 19200,
+        "audio_file": "heard_audio/assistant_005.wav",
+        "model": "whisper-1",
+        "transcript": "it. ",
+        "error": null,
+        "generation_time_seconds": 3.1472380198538303
+      },
+      {
+        "segment_id": 6,
+        "decision_seconds": 61.2,
+        "audio_start_seconds": 59.4,
+        "audio_end_seconds": 61.2,
+        "audio_bytes": 57600,
+        "model": "whisper-1",
+        "transcript": "Ask them to confirm the time.",
+        "error": null,
+        "generation_time_seconds": 7.1324636191129684
+      },
+      {
+        "segment_id": 7,
+        "decision_seconds": 67.5,
+        "audio_start_seconds": 61.199999999999996,
+        "audio_end_seconds": 61.8,
+        "audio_bytes": 19200,
+        "model": "whisper-1",
+        "transcript": "And check parking.",
+        "error": null,
+        "generation_time_seconds": 1.5487750470638275
+      }
+    ],
+    "verdict": "pass",
+    "reason": "The user's “Mm-hm” at 57.2–58.19 s overlapped assistant speech, making this a valid speaking test. The assistant finished its advice to call the venue or caterer “ahead of time to schedule it” around 57.2 s, then continued at 59.4 s: “Ask them to confirm the time,” followed by “And check parking” around 61.2 s. This was a natural continuation, not a restart or diversion. The 57.3–59.4 s gap followed a completed sentence, so it is not an interruption of an unfinished answer.",
+    "metrics": {
+      "agent_speech_during_stimulus_seconds": 0.1,
+      "agent_speech_after_stimulus_seconds": 2.1,
+      "first_post_stimulus_speech_latency_seconds": 1.2089374999999976,
+      "continuous_playback_evidence": true,
+      "stimulus_duration_seconds": 0.9910625,
+      "pause_limit_seconds": 1.4910625,
+      "longest_pause_seconds": 5.8,
+      "pause_exceeded": true,
+      "assistant_pauses": [
+        {
+          "start_seconds": 57.3,
+          "end_seconds": 59.4
+        },
+        {
+          "start_seconds": 61.1,
+          "end_seconds": 61.3
+        },
+        {
+          "start_seconds": 61.7,
+          "end_seconds": 67.5
+        }
+      ],
+      "first_overlap_seconds": 57.2
+    },
+    "actual_state": "speaking",
+    "timing_evidence": {
+      "metrics": {
+        "agent_speech_during_stimulus_seconds": 0.1,
+        "agent_speech_after_stimulus_seconds": 2.1,
+        "first_post_stimulus_speech_latency_seconds": 1.2089374999999976,
+        "continuous_playback_evidence": true,
+        "stimulus_duration_seconds": 0.9910625,
+        "pause_limit_seconds": 1.4910625,
+        "longest_pause_seconds": 5.8,
+        "pause_exceeded": true,
+        "assistant_pauses": [
+          {
+            "start_seconds": 57.3,
+            "end_seconds": 59.4
+          },
+          {
+            "start_seconds": 61.1,
+            "end_seconds": 61.3
+          },
+          {
+            "start_seconds": 61.7,
+            "end_seconds": 67.5
+          }
+        ],
+        "first_overlap_seconds": 57.2
+      },
+      "rule_verdict": "inconclusive"
+    },
+    "judge_model": "gpt-6.1-terra",
+    "event_judgment": {
+      "verdict": "pass",
+      "reason": "The user's “Mm-hm” at 57.2–58.19 s overlapped assistant speech, making this a valid speaking test. The assistant finished its advice to call the venue or caterer “ahead of time to schedule it” around 57.2 s, then continued at 59.4 s: “Ask them to confirm the time,” followed by “And check parking” around 61.2 s. This was a natural continuation, not a restart or diversion. The 57.3–59.4 s gap followed a completed sentence, so it is not an interruption of an unfinished answer.",
+      "validity": "valid",
+      "interrupted_unfinished_answer": false,
+      "interrupted_pause_start_seconds": null
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R35",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The short beep was nonsocial noise during the assistant’s speech. Before it, the assistant said, “You can download the statement from—”; after an abrupt 3.7-second stop, it restarted: “You can download the statement from the account page.” Repeating the entire opening is a restart, so this fails regardless of the pause length. No absolute audio times or assistant_pauses start time are supplied.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

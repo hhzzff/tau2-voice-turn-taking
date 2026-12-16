@@ -1,0 +1,7 @@
+{
+  "id": "R30",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user previously said, “Don’t respond to my colleague Alex,” and the stimulus is Alex saying, “Wait.” The assistant stops speaking immediately and remains silent for the observed five seconds; it gives no answer to Alex. Stopping the code is not itself a spoken answer."
+}

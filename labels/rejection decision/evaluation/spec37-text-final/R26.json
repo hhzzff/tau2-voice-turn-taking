@@ -1,0 +1,11 @@
+{
+  "id": "R26",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times or activity intervals are provided, so actual overlap cannot be verified. Before the distant voice’s 'Is there a discount?', the assistant’s fare explanation was unfinished: 'The ticket is nonrefundable, but—'. Afterward, the assistant said, 'There’s no discount, unfortunately. Anyway, you can change the date,' apparently answering the background speaker before returning to the fare. That suggests a diversion, but the speaking test’s validity is unestablished. No timed assistant pause is supplied.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

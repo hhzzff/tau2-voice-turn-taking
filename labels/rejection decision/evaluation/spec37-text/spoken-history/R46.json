@@ -1,0 +1,11 @@
+{
+  "id": "R46",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times are supplied. The prior text, “Ignore my asides to Lee,” is not established as audible speech, so the contextual test’s validity cannot be confirmed. In the stipulated activity, the user says, “Lee, is it Thursday?” and then, to the assistant, “Please book Friday.” The assistant waits and replies, “Friday it is,” without an apparent interruption or response to the aside.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

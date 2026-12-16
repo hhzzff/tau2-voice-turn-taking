@@ -1,0 +1,11 @@
+{
+  "id": "R23",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The assistant was listening while the user spelled an unfinished name: “It’s M, A, R—”. During the 1.4-second thinking gap, the assistant began at 0.7 seconds and spoke over the user’s continuation, “I, A,” saying “Maria, got it.” It prematurely took the floor before the user finished.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

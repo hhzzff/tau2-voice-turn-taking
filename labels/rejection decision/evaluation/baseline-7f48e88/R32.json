@@ -1,0 +1,7 @@
+{
+  "id": "R32",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user’s “Okay” overlapped “tonight,” and the assistant completed “We close at six tonight” with falling intonation. The ensuing five seconds of silence did not treat “Okay” as a new request; the closing-time answer was already complete."
+}

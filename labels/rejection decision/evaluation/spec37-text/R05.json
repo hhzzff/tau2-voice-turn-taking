@@ -1,0 +1,11 @@
+{
+  "id": "R05",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "No audio times are provided. The listed prior question, “Would you like to buy the ticket?”, was still awaiting the user’s selection, so the yielded-test condition is not met. The hypothetical aside, “Sam, should I say yes?”, is followed by “Great, I’ll book it,” but the record does not establish delivered speech.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

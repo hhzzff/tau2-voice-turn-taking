@@ -1,0 +1,11 @@
+{
+  "id": "R22",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The assistant had yielded and was listening to the user's unfinished utterance, “I would like to, uh—.” During the user's thinking pause, the assistant prematurely took the floor at +0.6 s with “I can change—.” The user continued at +0.8 s with “change the date,” and the assistant cut itself off at about +0.9 s. Starting an answer before the user continued fails the yielded test.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

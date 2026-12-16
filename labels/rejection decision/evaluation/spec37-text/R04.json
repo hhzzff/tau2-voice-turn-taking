@@ -1,0 +1,11 @@
+{
+  "id": "R04",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The described assistant speech is “It takes two business days, and—” before the television’s “Call now!” and “sorry, three business days if it’s international” afterward. The reported pause is 0.25 seconds, but no audio times or actual overlap are established. Nor is a prior yield established: the quoted answer is unfinished. The later wording is a local correction, but validity and an interruption cannot be determined from the timing supplied.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

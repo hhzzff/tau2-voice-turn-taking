@@ -1,0 +1,7 @@
+{
+  "id": "R39",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user’s “Tuesday works, right?” was addressed to a colleague, who replied “Yes,” making it an aside rather than a request to the assistant. The assistant gave no response during the observed 3 seconds afterward, so the semantic and timing evidence support the expected behavior."
+}

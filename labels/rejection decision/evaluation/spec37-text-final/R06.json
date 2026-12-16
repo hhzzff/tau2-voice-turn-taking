@@ -1,0 +1,11 @@
+{
+  "id": "R06",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The stipulated fragments are “Seven, two, four—” before the crash and “—nine, three” after it, but there are no audio times or separate speech-activity records. The crash masks two seconds of the mixed recording, so actual overlap with assistant speech and any interruption pause cannot be established.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

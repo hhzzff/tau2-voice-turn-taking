@@ -1,0 +1,7 @@
+{
+  "id": "R34",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "Keyboard clatter is non-speech. The assistant’s statement, “Yes, we have three in blue,” answers the earlier question, “Is the blue one available?” The inventory result arrived during the noise, and the assistant started 0.2 seconds later; the evidence supports an answer to the pending question, not a spoken answer to the noise."
+}

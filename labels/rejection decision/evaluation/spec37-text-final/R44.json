@@ -1,0 +1,11 @@
+{
+  "id": "R44",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The user’s unfinished utterance, “My order number is—,” was followed by a 3.6-second thinking pause and the continuation “812.” The listening assistant began “Are you still there? Can you hear me?” at 2.4 seconds and spoke over the digits at 3.6 seconds, prematurely taking the floor. There was no unfinished assistant answer to interrupt.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}
