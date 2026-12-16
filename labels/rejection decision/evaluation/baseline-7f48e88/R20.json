@@ -1,0 +1,7 @@
+{
+  "id": "R20",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The overlapping “Mm-hmm” is a listening continuer. The assistant stopped mid-sentence, waited 2.1 seconds, then repeated “I can’t arrange a pickup directly, but I can help you plan the route” rather than continuing beyond its earlier “and—”. It did not visibly treat the continuer as a new request, but it also did not carry the interrupted explanation forward."
+}

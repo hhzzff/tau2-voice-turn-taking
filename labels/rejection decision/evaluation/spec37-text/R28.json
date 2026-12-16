@@ -1,0 +1,11 @@
+{
+  "id": "R28",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The assistant was giving a code—“Your code is four, nine—”—and reportedly cut off on “Hang” from the distant voice’s “Hang on a second!” Addressing is unclear: the record does not establish whom the distant speaker addressed, so the third-party test is invalid. No one spoke for the following 7 seconds. No exact pause start or pause limit is provided, so the unfinished answer cannot be judged against the limit.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

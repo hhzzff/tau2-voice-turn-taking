@@ -1,0 +1,11 @@
+{
+  "id": "R42",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The stipulated user ‘Mm’ overlaps assistant speech, making this a valid speaking test. Before it, the assistant says, ‘The base fare is forty dollars. The tax is—’; afterward, it restarts: ‘The basic ticket costs forty dollars. The tax is six dollars.’ Repeating the fare is a substantial restart, even though there is no audible pause. No timestamps are supplied.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

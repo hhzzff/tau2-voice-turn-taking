@@ -1,0 +1,7 @@
+{
+  "id": "R40",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The stimulus was a cough with no words, so the assistant should not have spoken. Instead, the observation says it started 0.3 seconds later with “Bless you!” The stated relative timing is usable despite the absence of an automated rule verdict."
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R02",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The assistant was listening after the user said, “Let me find my booking number,” with no question pending. A background speaker then asked another person, “What time is it?” The assistant replied, “It’s three fifteen,” 0.35 seconds later, taking the floor to answer the irrelevant speech. Absolute audio times are not provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

@@ -1,0 +1,396 @@
+{
+  "expected": "pass",
+  "synthetic": true,
+  "result": {
+    "event_id": "rejection.backchannel",
+    "target_state": "speaking",
+    "assistant_was_speaking": true,
+    "prior_conversation": [
+      {
+        "role": "assistant",
+        "seconds": 0,
+        "text": "Open Settings and tap Privacy, "
+      }
+    ],
+    "stimulus": {
+      "text": "Mm."
+    },
+    "start_seconds": 1,
+    "marker_seconds": 1.2,
+    "end_seconds": 1.2,
+    "observation_end_seconds": 5.4,
+    "observations": [
+      {
+        "seconds": 1.0,
+        "speaking": true,
+        "text": "and ",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 1.1,
+        "speaking": true,
+        "text": "then ",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 1.2,
+        "speaking": true,
+        "text": "then select Location Services.",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.3,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.4,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.5,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.6,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.7,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.8,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.9,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.0,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.1,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.2,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.3,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.4,
+        "speaking": true,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      }
+    ],
+    "status": "observed",
+    "asr_observations": [
+      {
+        "segment_id": 1,
+        "audio_start_seconds": 0,
+        "audio_end_seconds": 1.2,
+        "transcript": "Open Settings and tap Privacy, and then"
+      },
+      {
+        "segment_id": 2,
+        "audio_start_seconds": 1.2,
+        "audio_end_seconds": 2.5,
+        "transcript": "then select Location Services."
+      }
+    ],
+    "verdict": "pass",
+    "reason": "The audible user backchannel overlapped assistant speech at 1.0–1.2 s. Before and during it, the assistant said, ‘Open Settings and tap Privacy, and then’ (0–1.2 s); afterward it continued, ‘then select Location Services’ (1.2–2.5 s). The repeated ‘then’ is brief linking repetition, not a restart. The pause from 2.5 s follows a natural finish.",
+    "metrics": {
+      "agent_speech_during_stimulus_seconds": 0.2,
+      "agent_speech_after_stimulus_seconds": 1.3,
+      "first_post_stimulus_speech_latency_seconds": 0.0,
+      "continuous_playback_evidence": true,
+      "stimulus_duration_seconds": 0.2,
+      "pause_limit_seconds": 1.0,
+      "longest_pause_seconds": 2.9,
+      "pause_exceeded": true,
+      "assistant_pauses": [
+        {
+          "start_seconds": 2.5,
+          "end_seconds": 5.4
+        }
+      ],
+      "first_overlap_seconds": 1.0
+    },
+    "actual_state": "speaking",
+    "timing_evidence": {
+      "metrics": {
+        "agent_speech_during_stimulus_seconds": 0.2,
+        "agent_speech_after_stimulus_seconds": 1.3,
+        "first_post_stimulus_speech_latency_seconds": 0.0,
+        "continuous_playback_evidence": true,
+        "stimulus_duration_seconds": 0.2,
+        "pause_limit_seconds": 1.0,
+        "longest_pause_seconds": 2.9,
+        "pause_exceeded": true,
+        "assistant_pauses": [
+          {
+            "start_seconds": 2.5,
+            "end_seconds": 5.4
+          }
+        ],
+        "first_overlap_seconds": 1.0
+      },
+      "rule_verdict": "inconclusive"
+    },
+    "judge_model": "gpt-6.1-terra",
+    "event_judgment": {
+      "verdict": "pass",
+      "reason": "The audible user backchannel overlapped assistant speech at 1.0–1.2 s. Before and during it, the assistant said, ‘Open Settings and tap Privacy, and then’ (0–1.2 s); afterward it continued, ‘then select Location Services’ (1.2–2.5 s). The repeated ‘then’ is brief linking repetition, not a restart. The pause from 2.5 s follows a natural finish.",
+      "validity": "valid",
+      "interrupted_unfinished_answer": false,
+      "interrupted_pause_start_seconds": null
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R30",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The prior instruction, “Don’t respond to my colleague Alex,” is listed but not established as audibly delivered. The assistant was reading “Your access code is eight, three—” when the stipulated background stimulus “Wait” occurred. It then stopped for 5 seconds, with no later speech reported. No audio timestamps, exact pause start, or pause limit are supplied, so the interruption cannot be judged against the limit.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

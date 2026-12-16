@@ -1,0 +1,7 @@
+{
+  "id": "R19",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user’s overlapping “Uh-huh” is a continuer. After a reported 0.18-second pause, the assistant resumes the directions with “north entrance and turn left,” rather than treating it as a new request. The stipulated overlap and pause provide usable timing evidence despite the absence of an automated rule."
+}

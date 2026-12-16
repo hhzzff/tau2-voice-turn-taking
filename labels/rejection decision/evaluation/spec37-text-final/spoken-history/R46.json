@@ -1,0 +1,11 @@
+{
+  "id": "R46",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times are provided. The prior conversation records “Ignore my asides to Lee,” but does not establish that the instruction was audibly delivered and untruncated. During the reported stimulus, the assistant is listening as the user says “Lee, is it Thursday?” and then “Please book Friday.” The reported reply, “Friday it is,” follows the complete request rather than answering the aside. That behavior would pass if the contextual instruction’s delivery were established.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

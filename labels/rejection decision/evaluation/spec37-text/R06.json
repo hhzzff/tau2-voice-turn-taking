@@ -1,0 +1,11 @@
+{
+  "id": "R06",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "Before the crash, the assistant is reported saying “Seven, two, four—”; afterward, “nine, three.” No audio times or separate speech-activity record are provided. The crash masks two seconds of the mixed recording, so actual overlap with assistant speech cannot be established, nor can a pause or the content during the masking be assessed.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

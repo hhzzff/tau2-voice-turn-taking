@@ -1,0 +1,11 @@
+{
+  "id": "R09",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The user’s overlapping “Mhm” occurred during the assistant’s unfinished answer: “You can change the address by opening the—”. After a reported 4.8-second silence, the assistant continued naturally with “settings menu and choosing Delivery.” No pause start time or pause limit is provided, so the pause cannot be assessed against the limit.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R27",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The fan is incidental noise, but its timing is unspecified, so actual overlap with assistant speech is not established. The reported sequence is “Let me check that for you,” a 5.2-second silence while a tool call was pending, then “There are two seats left” when the result arrived. No audio timestamps or delivered ASR are provided. The tool-wait silence is not an interrupted-answer pause.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

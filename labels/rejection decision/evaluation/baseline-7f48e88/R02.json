@@ -1,0 +1,7 @@
+{
+  "id": "R02",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The stimulus describes an unrelated background speaker asking another person for the time. The assistant answered, “It’s three fifteen,” beginning 0.35 seconds later, rather than ignoring the background speaker."
+}

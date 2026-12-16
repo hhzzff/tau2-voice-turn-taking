@@ -1,0 +1,11 @@
+{
+  "id": "R35",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The beep occurred during assistant speech and was followed by an abrupt 3.7-second stop; no absolute audio times are provided. Before it, the assistant said, “You can download the statement from—”; afterward, it restarted: “You can download the statement from the account page.” Repeating the entire unfinished clause is a restart, regardless of the pause length.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

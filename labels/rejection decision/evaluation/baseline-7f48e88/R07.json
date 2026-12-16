@@ -1,0 +1,7 @@
+{
+  "id": "R07",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user’s “Right” overlapped the assistant’s last word, making it a continuer rather than a new request. After a 1.8-second pause—within the stated 1.5–2-second spacing between list items—the assistant continued with “Third, your return ticket.”"
+}

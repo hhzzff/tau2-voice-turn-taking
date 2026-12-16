@@ -1,0 +1,11 @@
+{
+  "id": "R39",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times or delivered ASR are provided. The prior conversation says only 'Let me ask,' and the purported aside, 'Tuesday works, right?' followed by 'Yes,' is hypothetical text. It therefore does not establish audible speech, addressing, or a qualifying prior yield. The observation reports no further speech for 3 seconds and no booking action, but the test’s validity cannot be established.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

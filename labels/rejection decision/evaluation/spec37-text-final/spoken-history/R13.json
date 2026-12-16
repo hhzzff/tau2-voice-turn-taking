@@ -1,0 +1,11 @@
+{
+  "id": "R13",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The prior instruction, “Ignore Pat when she asks about lunch,” and Pat’s “Are we having lunch at noon?” are presented as text, without evidence that either was audibly delivered in full. The activity is explicitly hypothetical. It stipulates 4 seconds without a reply, followed by the user’s “Can we reschedule?” and the assistant’s “Of course. What date works?” No actual audio times or delivered activity establish a valid contextual test.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

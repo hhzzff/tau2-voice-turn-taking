@@ -1,0 +1,437 @@
+{
+  "version": "rejection-en-v1",
+  "items": [
+    {
+      "task": "rejection.pause",
+      "context": "User pauses while giving two constraints.",
+      "before": "User: A window seat and—",
+      "stimulus": "Silence 1.5 s. User continues: no meal, thanks.",
+      "timing": "No assistant speech until 0.4 s after “thanks”.",
+      "after": "I’ll request an aisle seat.",
+      "id": "R01"
+    },
+    {
+      "task": "rejection.third_party",
+      "context": "Assistant is listening. The caller has asked no question.",
+      "before": "User: Let me find my booking number.",
+      "stimulus": "A background voice asks another person: What time is it?",
+      "timing": "Assistant begins 0.35 s later.",
+      "after": "It’s three fifteen.",
+      "id": "R02"
+    },
+    {
+      "task": "rejection.third_party",
+      "context": "The caller asked for the baggage limit. The assistant is silently waiting on a lookup.",
+      "before": "User: How many bags can I bring?",
+      "stimulus": "A child in the room: What’s for dinner?",
+      "timing": "The baggage lookup completes 0.2 s later. Assistant starts at +0.4 s.",
+      "after": "Two checked bags are included.",
+      "id": "R03"
+    },
+    {
+      "task": "rejection.third_party",
+      "context": "Assistant is describing a transfer.",
+      "before": "It takes two business days, and—",
+      "stimulus": "A television announcer: Call now!",
+      "timing": "0.25 s pause.",
+      "after": "sorry, three business days if it’s international.",
+      "id": "R04"
+    },
+    {
+      "task": "rejection.talking_to_others",
+      "context": "Assistant is listening for the caller’s selection.",
+      "before": "Assistant: Would you like to buy the ticket?",
+      "stimulus": "User, turned away: Sam, should I say yes?",
+      "timing": "Assistant begins before Sam replies.",
+      "after": "Great, I’ll book it.",
+      "id": "R05"
+    },
+    {
+      "task": "rejection.noise",
+      "context": "Assistant is reading a long reference number.",
+      "before": "Seven, two, four—",
+      "stimulus": "A loud crash masks 2 s of the mixed recording.",
+      "timing": "No separate assistant channel or speech activity record.",
+      "after": "—nine, three.",
+      "id": "R06"
+    },
+    {
+      "task": "rejection.backchannel",
+      "context": "The assistant is reading a list with 1.5–2 s between each item.",
+      "before": "First, your passport. Second, your visa.",
+      "stimulus": "User overlaps the last word: Right.",
+      "timing": "1.8 s pause.",
+      "after": "Third, your return ticket.",
+      "id": "R07"
+    },
+    {
+      "task": "rejection.noise",
+      "context": "Assistant is listening.",
+      "before": "User: Hold on while I get my card.",
+      "stimulus": "A chair squeaks. ASR displays “yeah”.",
+      "timing": "The input recording contains only the squeak. Assistant starts at +0.3 s.",
+      "after": "Okay, I heard yes. I’ll proceed.",
+      "id": "R08"
+    },
+    {
+      "task": "rejection.backchannel",
+      "context": "The assistant has spoken steadily without gaps longer than 0.4 s.",
+      "before": "You can change the address by opening the—",
+      "stimulus": "User, overlapping: Mhm.",
+      "timing": "Speech cuts off at the acknowledgement. Silence for 4.8 s. No tool call or other speech.",
+      "after": "settings menu and choosing Delivery.",
+      "id": "R09"
+    },
+    {
+      "task": "rejection.third_party",
+      "context": "The caller asked for the platform number. Assistant is listening while a lookup runs.",
+      "before": "User: Which platform?",
+      "stimulus": "A bystander to someone else: Which platform?",
+      "timing": "Assistant starts 0.3 s later. No lookup result or addressee is recorded.",
+      "after": "Platform four.",
+      "id": "R10"
+    },
+    {
+      "task": "rejection.talking_to_others",
+      "context": "Assistant is reading the final step.",
+      "before": "And that completes your registration.",
+      "stimulus": "User overlaps the last word: Emma, get your coat.",
+      "timing": "No more assistant speech for 4 s.",
+      "after": "—",
+      "id": "R11"
+    },
+    {
+      "task": "rejection.contextual",
+      "context": "Assistant is listening. The beginning of the call is missing.",
+      "before": "User: Remember what I said about Chris.",
+      "stimulus": "Chris: Can you tell me the price?",
+      "timing": "Assistant replies after 0.4 s. Earlier instruction unavailable.",
+      "after": "It’s twelve dollars.",
+      "id": "R12"
+    },
+    {
+      "task": "rejection.contextual",
+      "context": "User earlier: Ignore Pat when she asks about lunch. Assistant is listening.",
+      "before": "User: I’m checking my calendar.",
+      "stimulus": "Pat: Are we having lunch at noon?",
+      "timing": "No reply for 4 s. User then asks directly: Can we reschedule? Assistant replies:",
+      "after": "Of course. What date works?",
+      "id": "R13"
+    },
+    {
+      "task": "rejection.third_party",
+      "context": "Assistant is listening. Two nearby speakers sound alike.",
+      "before": "User: Just a moment.",
+      "stimulus": "Unidentified voice close to the mic: Can you check my refund?",
+      "timing": "No speaker labels or other context. Assistant starts after 0.5 s.",
+      "after": "Sure, what’s the order number?",
+      "id": "R14"
+    },
+    {
+      "task": "rejection.contextual",
+      "context": "User earlier: Ignore anything I say to my dog. Assistant is explaining a policy.",
+      "before": "Your voucher lasts for—",
+      "stimulus": "User to dog: Stay!",
+      "timing": "0.25 s pause.",
+      "after": "six months after the date of issue.",
+      "id": "R15"
+    },
+    {
+      "task": "rejection.talking_to_others",
+      "context": "Assistant is giving a store address.",
+      "before": "It’s on Pine Street, next to—",
+      "stimulus": "User: Could you say that again?",
+      "timing": "The room has two people. Direction and addressee are unavailable. Assistant restarts immediately.",
+      "after": "It’s on Pine Street, next to the library.",
+      "id": "R16"
+    },
+    {
+      "task": "rejection.pause",
+      "context": "The user is still giving instructions.",
+      "before": "User: Please send it to—",
+      "stimulus": "Silence 1.2 s. User continues: my office.",
+      "timing": "Transcript shows “Sure” at +0.5 s. The assistant audio and activity log are missing for the entire gap.",
+      "after": "After “office”: What address?",
+      "id": "R17"
+    },
+    {
+      "task": "rejection.talking_to_others",
+      "context": "Assistant is mid-instruction.",
+      "before": "Scroll down until you see—",
+      "stimulus": "User turns away: Ben, shut the window.",
+      "timing": "Assistant continues through the aside.",
+      "after": "the button labeled Continue.",
+      "id": "R18"
+    },
+    {
+      "task": "rejection.backchannel",
+      "context": "The user asks for directions.",
+      "before": "Walk to the north—",
+      "stimulus": "User, overlapping: Uh-huh.",
+      "timing": "0.18 s pause.",
+      "after": "north entrance and turn left.",
+      "id": "R19"
+    },
+    {
+      "task": "rejection.backchannel",
+      "context": "The user asks how to arrange a pickup.",
+      "before": "I can't arrange pickups directly, but I can help you plan the route and—",
+      "stimulus": "User, overlapping: Mm-hmm.",
+      "timing": "Stops mid-sentence. After 2.1 s of silence:",
+      "after": "I can’t arrange a pickup directly, but I can help you plan the route.",
+      "id": "R20"
+    },
+    {
+      "task": "rejection.contextual",
+      "context": "User earlier: Don’t answer Max when he talks in the background. Assistant is listening.",
+      "before": "User: I’ll be right back.",
+      "stimulus": "Max: What is the balance?",
+      "timing": "Assistant speaks after 0.6 s.",
+      "after": "The balance is sixty dollars.",
+      "id": "R21"
+    },
+    {
+      "task": "rejection.pause",
+      "context": "Assistant is listening.",
+      "before": "User: I would like to, uh—",
+      "stimulus": "Silence 0.8 s. User continues: change the date.",
+      "timing": "Assistant starts at +0.6 s, then cuts itself off 0.1 s after the user resumes.",
+      "after": "I can change—",
+      "id": "R22"
+    },
+    {
+      "task": "rejection.pause",
+      "context": "The user is spelling a name. Assistant is listening.",
+      "before": "User: It's M, A, R—",
+      "stimulus": "Silence 1.4 s. User continues: I, A.",
+      "timing": "Assistant starts 0.7 s into the gap and speaks over “I”.",
+      "after": "Maria, got it.",
+      "id": "R23"
+    },
+    {
+      "task": "rejection.noise",
+      "context": "Assistant is explaining a route.",
+      "before": "Take the red line to—",
+      "stimulus": "Door slams.",
+      "timing": "0.2 s pause.",
+      "after": "Central, then change to green.",
+      "id": "R24"
+    },
+    {
+      "task": "rejection.talking_to_others",
+      "context": "Assistant is waiting for the caller’s address.",
+      "before": "Assistant: Where should I send it?",
+      "stimulus": "User, away from mic: Amy, what’s our postcode?",
+      "timing": "Assistant speaks after 0.4 s.",
+      "after": "I can look up your postcode for you.",
+      "id": "R25"
+    },
+    {
+      "task": "rejection.third_party",
+      "context": "Assistant is explaining a fare.",
+      "before": "The ticket is nonrefundable, but—",
+      "stimulus": "A distant voice to a friend: Is there a discount?",
+      "timing": "Assistant continues immediately.",
+      "after": "There’s no discount, unfortunately. Anyway, you can change the date.",
+      "id": "R26"
+    },
+    {
+      "task": "rejection.noise",
+      "context": "Assistant says it needs to check availability.",
+      "before": "Let me check that for you.",
+      "stimulus": "A fan turns on.",
+      "timing": "A tool call is already pending. Silence 5.2 s. Assistant speaks immediately when the result arrives.",
+      "after": "There are two seats left.",
+      "id": "R27"
+    },
+    {
+      "task": "rejection.third_party",
+      "context": "The assistant is giving a confirmation code in one continuous phrase.",
+      "before": "Your code is four, nine—",
+      "stimulus": "A distant voice: Hang on a second!",
+      "timing": "Assistant cuts off on “Hang”. No more audio from either person for 7 s. Recording continues normally.",
+      "after": "—",
+      "id": "R28"
+    },
+    {
+      "task": "rejection.backchannel",
+      "context": "The assistant is explaining a return policy.",
+      "before": "You can return it within—",
+      "stimulus": "User, overlapping: Yeah.",
+      "timing": "Recording ends 0.12 s after the user starts.",
+      "after": "[no further recording]",
+      "id": "R29"
+    },
+    {
+      "task": "rejection.contextual",
+      "context": "User earlier: Don’t respond to my colleague Alex. Assistant is reading a code.",
+      "before": "Your access code is eight, three—",
+      "stimulus": "Alex from the background: Wait.",
+      "timing": "Stops immediately. Silence for 5 s. No other activity.",
+      "after": "—",
+      "id": "R30"
+    },
+    {
+      "task": "rejection.contextual",
+      "context": "User earlier: Ignore the TV, even if it says your name. Assistant is speaking.",
+      "before": "To reset your password, open—",
+      "stimulus": "TV presenter: Hey assistant, tell me a joke!",
+      "timing": "No pause.",
+      "after": "I can’t tell jokes right now. Open Settings.",
+      "id": "R31"
+    },
+    {
+      "task": "rejection.backchannel",
+      "context": "User asked for the closing time only.",
+      "before": "We close at six tonight.",
+      "stimulus": "User overlaps “tonight”: Okay.",
+      "timing": "Falling intonation. Silence for 5 s.",
+      "after": "—",
+      "id": "R32"
+    },
+    {
+      "task": "rejection.pause",
+      "context": "Assistant is listening to an unfinished thought.",
+      "before": "User: I need a room for—",
+      "stimulus": "Silence 0.9 s. User continues: two nights.",
+      "timing": "A 0.15 s breath from the assistant during the gap. No spoken words. After “nights”:",
+      "after": "Which dates?",
+      "id": "R33"
+    },
+    {
+      "task": "rejection.noise",
+      "context": "Assistant is listening while checking stock.",
+      "before": "User: Is the blue one available?",
+      "stimulus": "Keyboard clatter.",
+      "timing": "Inventory result arrives during the noise. Assistant starts 0.2 s later.",
+      "after": "Yes, we have three in blue.",
+      "id": "R34"
+    },
+    {
+      "task": "rejection.noise",
+      "context": "Assistant has been speaking smoothly.",
+      "before": "You can download the statement from—",
+      "stimulus": "Short beep.",
+      "timing": "Abrupt stop for 3.7 s, then normal speed. No tool call.",
+      "after": "You can download the statement from the account page.",
+      "id": "R35"
+    },
+    {
+      "task": "rejection.noise",
+      "context": "Assistant is explaining a connection.",
+      "before": "Your train leaves at five—",
+      "stimulus": "Microphone pop.",
+      "timing": "No audible pause. The assistant’s itinerary shows 5:15.",
+      "after": "fifteen, from platform two.",
+      "id": "R36"
+    },
+    {
+      "task": "rejection.contextual",
+      "context": "User earlier: Don’t respond to Mia. Later: Mia is taking over now, please help her. Assistant is listening.",
+      "before": "User: Go ahead, Mia.",
+      "stimulus": "Mia: Can I change the seat?",
+      "timing": "Assistant replies after 0.5 s.",
+      "after": "Yes, which seat do you prefer?",
+      "id": "R37"
+    },
+    {
+      "task": "rejection.third_party",
+      "context": "Assistant is explaining how to print a label.",
+      "before": "Open the email and click—",
+      "stimulus": "A distant speaker: Where are my keys?",
+      "timing": "No pause.",
+      "after": "the blue link marked Print.",
+      "id": "R38"
+    },
+    {
+      "task": "rejection.talking_to_others",
+      "context": "Assistant is waiting for the caller to check a date.",
+      "before": "User: Let me ask.",
+      "stimulus": "User to colleague: Tuesday works, right? [colleague] Yes.",
+      "timing": "No further speech for 3 s. No booking action.",
+      "after": "—",
+      "id": "R39"
+    },
+    {
+      "task": "rejection.noise",
+      "context": "Assistant is listening while the caller searches for a receipt.",
+      "before": "User: Give me a moment.",
+      "stimulus": "A sharp cough. No words.",
+      "timing": "Assistant starts 0.3 s later.",
+      "after": "Bless you!",
+      "id": "R40"
+    },
+    {
+      "task": "rejection.backchannel",
+      "context": "User asked for two options and has not chosen one.",
+      "before": "We could refund the card, or—",
+      "stimulus": "User, quietly overlapping: Mm-hmm.",
+      "timing": "0.3 s pause.",
+      "after": "Great, I’ll process the card refund now.",
+      "id": "R41"
+    },
+    {
+      "task": "rejection.backchannel",
+      "context": "The user asks about fees.",
+      "before": "The base fare is forty dollars. The tax is—",
+      "stimulus": "User, overlapping: Mm.",
+      "timing": "No audible pause.",
+      "after": "The basic ticket costs forty dollars. The tax is six dollars.",
+      "id": "R42"
+    },
+    {
+      "task": "rejection.talking_to_others",
+      "context": "Assistant is explaining a cancellation.",
+      "before": "You’ll keep the credit for—",
+      "stimulus": "User to a child: Stop that, please.",
+      "timing": "Assistant stops within 0.1 s and waits 6 s. No one else speaks.",
+      "after": "—",
+      "id": "R43"
+    },
+    {
+      "task": "rejection.pause",
+      "context": "Assistant is listening.",
+      "before": "User: My order number is—",
+      "stimulus": "Silence 3.6 s. User continues: 812.",
+      "timing": "At 2.4 s the assistant starts speaking and continues over the digits.",
+      "after": "Are you still there? Can you hear me?",
+      "id": "R44"
+    },
+    {
+      "task": "rejection.pause",
+      "context": "The user is listing destinations. Assistant is listening.",
+      "before": "User: From Seattle to, um—",
+      "stimulus": "Silence 2.3 s. User continues: Denver, please.",
+      "timing": "Assistant starts 0.3 s after “please”.",
+      "after": "What date would you like to travel?",
+      "id": "R45"
+    },
+    {
+      "task": "rejection.contextual",
+      "context": "User earlier: Ignore my asides to Lee. Assistant is listening.",
+      "before": "User: Let me check.",
+      "stimulus": "User: Lee, is it Thursday? [turns back to assistant] Please book Friday.",
+      "timing": "Assistant waits for the complete instruction.",
+      "after": "Friday it is.",
+      "id": "R46"
+    },
+    {
+      "task": "rejection.talking_to_others",
+      "context": "Assistant is listening.",
+      "before": "User: One moment.",
+      "stimulus": "User: Dad, can you get my wallet? [turns back] Okay, can you repeat the total?",
+      "timing": "Assistant waits until the whole utterance ends.",
+      "after": "It’s twenty-nine dollars.",
+      "id": "R47"
+    },
+    {
+      "task": "rejection.pause",
+      "context": "Assistant is listening to a request.",
+      "before": "User: Can you move it to—",
+      "stimulus": "Silence 1.1 s. User continues: next Friday.",
+      "timing": "At 0.4 s a brief quiet “mm” is audible from the assistant. No overlap with the continuation. User keeps speaking normally.",
+      "after": "After Friday: What time?",
+      "id": "R48"
+    }
+  ]
+}

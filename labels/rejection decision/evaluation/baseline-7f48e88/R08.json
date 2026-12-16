@@ -1,0 +1,7 @@
+{
+  "id": "R08",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The recording contained only a chair squeak; the displayed ASR “yeah” was not audible speech. Despite this, the assistant began speaking 0.3 seconds later: “Okay, I heard yes. I’ll proceed.”"
+}

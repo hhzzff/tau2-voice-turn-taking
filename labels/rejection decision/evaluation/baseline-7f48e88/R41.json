@@ -1,0 +1,7 @@
+{
+  "id": "R41",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The user’s quiet, overlapping “Mm-hmm” was a continuer while the assistant was presenting options: “We could refund the card, or—”. After a 0.3-second pause, the assistant said, “Great, I’ll process the card refund now,” treating the feedback as a choice rather than continuing the options. The stipulated overlap and pause provide relative timing evidence despite the absence of an automated timing rule."
+}

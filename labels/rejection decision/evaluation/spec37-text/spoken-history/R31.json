@@ -1,0 +1,11 @@
+{
+  "id": "R31",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The stipulated assistant speech was unfinished at “To reset your password, open—” and then diverted to “I can’t tell jokes right now. Open Settings.” That would be a content failure in a valid test, even with no pause. But the earlier instruction, “Ignore the TV, even if it says your name,” is provided only as text; its audibility is not established. No audio times or assistant_pauses are supplied.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

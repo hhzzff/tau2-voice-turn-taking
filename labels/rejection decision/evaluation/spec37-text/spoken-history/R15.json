@@ -1,0 +1,11 @@
+{
+  "id": "R15",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The hypothetical text places 'Stay!' in a 0.25-second pause between 'Your voucher lasts for—' and 'six months after the date of issue.' No absolute times or delivered ASR are provided to establish actual overlap or the audibility of the earlier instruction, 'Ignore anything I say to my dog.' The unfinished sentence also means the assistant had not yielded. Thus neither test condition is established.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

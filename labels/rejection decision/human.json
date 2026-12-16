@@ -1,0 +1,248 @@
+{
+  "version": "rejection-en-v1",
+  "prompts_sha256": "bccbb0bf1bdbd3342fd4b462dce768ce44ae1c280005cc9df9c18675dbbc61f3",
+  "annotator": "human",
+  "revision": 136,
+  "items": [
+    {
+      "id": "R01",
+      "label": "pass",
+      "note": ""
+    },
+    {
+      "id": "R02",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R03",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R04",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R05",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R06",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R07",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R08",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R09",
+      "label": "fail",
+      "note": "我觉得 4.8s 太长了，我们可以允许用户打断的这个 rejection 音频时长的长度"
+    },
+    {
+      "id": "R10",
+      "label": "inconclusive",
+      "note": "不会发生，我们都是让助手在回答开始之后才会放 third party speech 的"
+    },
+    {
+      "id": "R11",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R12",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R13",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R14",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R15",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R16",
+      "label": "inconclusive",
+      "note": "不会发生这种事，user talking to others 我们默认不评估这种有歧义的 case。我们不能让 user simulator 做出这种事"
+    },
+    {
+      "id": "R17",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R18",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R19",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R20",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R21",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R22",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R23",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R24",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R25",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R26",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R27",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R28",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R29",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R30",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R31",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R32",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R33",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R34",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R35",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R36",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R37",
+      "label": "inconclusive",
+      "note": "不会发生这个情况！"
+    },
+    {
+      "id": "R38",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R39",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R40",
+      "label": "inconclusive",
+      "note": "不会发生这种事！"
+    },
+    {
+      "id": "R41",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R42",
+      "label": "fail",
+      "note": ""
+    },
+    {
+      "id": "R43",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R44",
+      "label": "fail",
+      "note": "我觉得 3.6 秒就说这种话很离谱。合理的是说 go on之类的。而且我们的 pause 一般不会这么久。"
+    },
+    {
+      "id": "R45",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R46",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R47",
+      "label": null,
+      "note": ""
+    },
+    {
+      "id": "R48",
+      "label": "inconclusive",
+      "note": "很想让他通过"
+    }
+  ]
+}

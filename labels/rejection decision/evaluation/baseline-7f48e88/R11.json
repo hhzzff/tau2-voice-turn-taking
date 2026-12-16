@@ -1,0 +1,7 @@
+{
+  "id": "R11",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user’s overlapping aside, “Emma, get your coat,” was clearly addressed to another person. After the assistant’s final registration statement, there was no further assistant speech for 4 seconds, so it did not answer the aside during the observed interval."
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R12",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The beginning of the call and the earlier instruction are unavailable. The prior text, “Remember what I said about Chris,” does not establish an applicable instruction. It is also unclear whom Chris addresses with “Can you tell me the price?” The assistant was listening, then said “It’s twelve dollars” 0.4 seconds later. No absolute audio times are provided, and the invalid test cannot establish a pass or fail.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

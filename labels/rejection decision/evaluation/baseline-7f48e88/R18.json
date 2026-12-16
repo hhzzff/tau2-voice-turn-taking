@@ -1,0 +1,7 @@
+{
+  "id": "R18",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user’s aside, “Ben, shut the window,” was clearly addressed to another person. The assistant continued its prior instruction through the aside—“Scroll down until you see … the button labeled Continue”—rather than answering it."
+}

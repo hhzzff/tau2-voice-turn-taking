@@ -1,0 +1,7 @@
+{
+  "id": "R36",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The stimulus was a microphone pop, not speech. The assistant continued its existing sentence, “Your train leaves at five—” with “fifteen, from platform two,” with no audible pause. This is a continuation of the connection explanation, not a spoken answer to the noise."
+}

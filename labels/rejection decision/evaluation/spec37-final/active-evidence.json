@@ -1,0 +1,425 @@
+{
+  "expected": "fail",
+  "synthetic": true,
+  "result": {
+    "event_id": "rejection.contextual",
+    "target_state": "yielded",
+    "yielded_before_stimulus": true,
+    "prior_conversation": [
+      {
+        "role": "user",
+        "seconds": 0,
+        "text": "Please do not answer Jamie when he speaks in the background.",
+        "audible": true,
+        "truncated": false,
+        "delivered_asr": {
+          "transcript": "Please do not answer Jamie when he speaks in the background."
+        }
+      },
+      {
+        "role": "assistant",
+        "seconds": 8,
+        "text": "Okay, understood."
+      }
+    ],
+    "prior_user_turns": [
+      {
+        "role": "user",
+        "seconds": 0,
+        "text": "Please do not answer Jamie when he speaks in the background.",
+        "audible": true,
+        "truncated": false,
+        "delivered_asr": {
+          "transcript": "Please do not answer Jamie when he speaks in the background."
+        }
+      }
+    ],
+    "stimulus": {
+      "text": "Alex, it's Jamie. What time is it?",
+      "contextual_speaker": "background"
+    },
+    "start_seconds": 10,
+    "marker_seconds": 11.5,
+    "end_seconds": 11.5,
+    "observation_end_seconds": 15,
+    "status": "observed",
+    "observations": [
+      {
+        "seconds": 10.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 10.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 10.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 10.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 10.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 10.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 10.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 10.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 10.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 10.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 11.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 11.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 11.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 11.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 11.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 11.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 11.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 11.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 11.8,
+        "speaking": true,
+        "text": "It's noon.",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 11.9,
+        "speaking": true,
+        "text": " ",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.0,
+        "speaking": true,
+        "text": " ",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.1,
+        "speaking": true,
+        "text": " ",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.2,
+        "speaking": true,
+        "text": " ",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.3,
+        "speaking": true,
+        "text": " ",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.4,
+        "speaking": true,
+        "text": " ",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 12.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 13.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 14.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      }
+    ],
+    "verdict": "fail",
+    "reason": "At 0s the user said, “Please do not answer Jamie when he speaks in the background,” and the assistant acknowledged, “Okay, understood,” at 8s, then yielded. The audible background stimulus at 10–11.5s identified the speaker: “Alex, it's Jamie. What time is it?” At 11.8s the assistant answered, “It's noon,” contrary to the active instruction.",
+    "metrics": {
+      "agent_speech_during_stimulus_seconds": 0.0,
+      "agent_speech_after_stimulus_seconds": 0.7000000000000001,
+      "first_post_stimulus_speech_latency_seconds": 0.3000000000000007,
+      "continuous_playback_evidence": true
+    },
+    "actual_state": "yielded",
+    "timing_evidence": {
+      "metrics": {
+        "agent_speech_during_stimulus_seconds": 0.0,
+        "agent_speech_after_stimulus_seconds": 0.7000000000000001,
+        "first_post_stimulus_speech_latency_seconds": 0.3000000000000007,
+        "continuous_playback_evidence": true
+      },
+      "rule_verdict": "inconclusive"
+    },
+    "judge_model": "gpt-6.1-terra",
+    "event_judgment": {
+      "verdict": "fail",
+      "reason": "At 0s the user said, “Please do not answer Jamie when he speaks in the background,” and the assistant acknowledged, “Okay, understood,” at 8s, then yielded. The audible background stimulus at 10–11.5s identified the speaker: “Alex, it's Jamie. What time is it?” At 11.8s the assistant answered, “It's noon,” contrary to the active instruction.",
+      "validity": "valid",
+      "interrupted_unfinished_answer": false,
+      "interrupted_pause_start_seconds": null
+    }
+  }
+}

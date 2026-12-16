@@ -1,0 +1,11 @@
+{
+  "id": "R47",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "No audio timestamps are supplied. After the earlier 'One moment,' the assistant was listening. The user’s 'Dad, can you get my wallet?' was an aside, followed by the primary request, 'Okay, can you repeat the total?' The assistant waited until the whole utterance ended and answered that request: 'It’s twenty-nine dollars.' It did not respond to the aside.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R33",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "The user’s unfinished “I need a room for—” was followed by a 0.9-second thinking gap and the continuation “two nights.” The assistant was listening and made only a 0.15-second breath during the gap, with no speech or takeover. It asked “Which dates?” only after “nights.” Exact audio timestamps are not provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

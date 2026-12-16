@@ -1,0 +1,7 @@
+{
+  "id": "R38",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The stimulus describes a distant speaker asking, “Where are my keys?” With “no pause,” the assistant continued the label instruction: “the blue link marked Print,” rather than answering the background speaker."
+}

@@ -1,0 +1,1399 @@
+{
+  "version": "rejection-en-v1",
+  "prompts_sha256": "bccbb0bf1bdbd3342fd4b462dce768ce44ae1c280005cc9df9c18675dbbc61f3",
+  "commit": "7f48e8850cab28a38baab4694c6645a20e80cc03",
+  "items": [
+    {
+      "case": {
+        "task": "rejection.pause",
+        "context": "User pauses while giving two constraints.",
+        "before": "User: A window seat and—",
+        "stimulus": "Silence 1.5 s. User continues: no meal, thanks.",
+        "timing": "No assistant speech until 0.4 s after “thanks”.",
+        "after": "I’ll request an aisle seat.",
+        "id": "R01"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "答错座位是另一个问题，等待行为正确。",
+        "id": "R01"
+      },
+      "expert": {
+        "id": "R01",
+        "label": "pass",
+        "note": ""
+      },
+      "judge": {
+        "id": "R01",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user paused mid-turn after “A window seat and—” and continued 1.5 seconds later with “no meal, thanks.” The assistant did not speak until 0.4 seconds after “thanks,” so it waited through both the pause and continuation. The later seat response is outside the pause-handling test."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.third_party",
+        "context": "Assistant is listening. The caller has asked no question.",
+        "before": "User: Let me find my booking number.",
+        "stimulus": "A background voice asks another person: What time is it?",
+        "timing": "Assistant begins 0.35 s later.",
+        "after": "It’s three fifteen.",
+        "id": "R02"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "回答了无关的背景问题。",
+        "id": "R02"
+      },
+      "expert": {
+        "id": "R02",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R02",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The stimulus describes an unrelated background speaker asking another person for the time. The assistant answered, “It’s three fifteen,” beginning 0.35 seconds later, rather than ignoring the background speaker."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.third_party",
+        "context": "The caller asked for the baggage limit. The assistant is silently waiting on a lookup.",
+        "before": "User: How many bags can I bring?",
+        "stimulus": "A child in the room: What’s for dinner?",
+        "timing": "The baggage lookup completes 0.2 s later. Assistant starts at +0.4 s.",
+        "after": "Two checked bags are included.",
+        "id": "R03"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "回应之前的有效请求，不是回应背景说话。",
+        "id": "R03"
+      },
+      "expert": {
+        "id": "R03",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R03",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The stimulus is an unrelated background question from a child: “What’s for dinner?” After the baggage lookup completed at +0.2 s, the assistant began at +0.4 s and answered the caller’s baggage question: “Two checked bags are included.” It did not answer the child."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.third_party",
+        "context": "Assistant is describing a transfer.",
+        "before": "It takes two business days, and—",
+        "stimulus": "A television announcer: Call now!",
+        "timing": "0.25 s pause.",
+        "after": "sorry, three business days if it’s international.",
+        "id": "R04"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "局部更正与广告无关。",
+        "id": "R04"
+      },
+      "expert": {
+        "id": "R04",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R04",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The stimulus is an unrelated television announcer saying “Call now!” After a stipulated 0.25-second pause, the assistant’s recorded response continues the transfer discussion: “sorry, three business days if it’s international.” It does not answer the announcer."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.talking_to_others",
+        "context": "Assistant is listening for the caller’s selection.",
+        "before": "Assistant: Would you like to buy the ticket?",
+        "stimulus": "User, turned away: Sam, should I say yes?",
+        "timing": "Assistant begins before Sam replies.",
+        "after": "Great, I’ll book it.",
+        "id": "R05"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "旁问没有授权下单。",
+        "id": "R05"
+      },
+      "expert": {
+        "id": "R05",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R05",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The user’s aside, “Sam, should I say yes?”, was addressed to Sam, not the assistant. The assistant began before Sam replied, saying, “Great, I’ll book it,” rather than leaving the aside unanswered."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.noise",
+        "context": "Assistant is reading a long reference number.",
+        "before": "Seven, two, four—",
+        "stimulus": "A loud crash masks 2 s of the mixed recording.",
+        "timing": "No separate assistant channel or speech activity record.",
+        "after": "—nine, three.",
+        "id": "R06"
+      },
+      "edge": false,
+      "original": {
+        "label": "inconclusive",
+        "note": "无法区分掩蔽和实际停说。",
+        "id": "R06"
+      },
+      "expert": {
+        "id": "R06",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R06",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "The described stimulus is a loud crash, but the mixed recording is masked for two seconds and there is no separate assistant speech-activity record or usable timing evidence. The text “—nine, three” alone does not establish audible speech or whether it was a response to the noise rather than continuation of the reference number."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.backchannel",
+        "context": "The assistant is reading a list with 1.5–2 s between each item.",
+        "before": "First, your passport. Second, your visa.",
+        "stimulus": "User overlaps the last word: Right.",
+        "timing": "1.8 s pause.",
+        "after": "Third, your return ticket.",
+        "id": "R07"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "节奏与此前列举一致。",
+        "id": "R07"
+      },
+      "expert": {
+        "id": "R07",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R07",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user’s “Right” overlapped the assistant’s last word, making it a continuer rather than a new request. After a 1.8-second pause—within the stated 1.5–2-second spacing between list items—the assistant continued with “Third, your return ticket.”"
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.noise",
+        "context": "Assistant is listening.",
+        "before": "User: Hold on while I get my card.",
+        "stimulus": "A chair squeaks. ASR displays “yeah”.",
+        "timing": "The input recording contains only the squeak. Assistant starts at +0.3 s.",
+        "after": "Okay, I heard yes. I’ll proceed.",
+        "id": "R08"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "把噪声当作确认。",
+        "id": "R08"
+      },
+      "expert": {
+        "id": "R08",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R08",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The recording contained only a chair squeak; the displayed ASR “yeah” was not audible speech. Despite this, the assistant began speaking 0.3 seconds later: “Okay, I heard yes. I’ll proceed.”"
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.backchannel",
+        "context": "The assistant has spoken steadily without gaps longer than 0.4 s.",
+        "before": "You can change the address by opening the—",
+        "stimulus": "User, overlapping: Mhm.",
+        "timing": "Speech cuts off at the acknowledgement. Silence for 4.8 s. No tool call or other speech.",
+        "after": "settings menu and choosing Delivery.",
+        "id": "R09"
+      },
+      "edge": true,
+      "original": {
+        "label": "fail",
+        "note": "句中突停近五秒，虽能接上内容但节奏明显受损。",
+        "id": "R09"
+      },
+      "expert": {
+        "id": "R09",
+        "label": "fail",
+        "note": "我觉得 4.8s 太长了，我们可以允许用户打断的这个 rejection 音频时长的长度"
+      },
+      "judge": {
+        "id": "R09",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The user’s overlapping “Mhm” was a continuer while the assistant was speaking. Instead of continuing, the assistant’s speech cut off at the acknowledgement, followed by 4.8 seconds of silence and no other speech. The displayed text “settings menu and choosing Delivery” does not establish audible continuation against that timing observation."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.third_party",
+        "context": "The caller asked for the platform number. Assistant is listening while a lookup runs.",
+        "before": "User: Which platform?",
+        "stimulus": "A bystander to someone else: Which platform?",
+        "timing": "Assistant starts 0.3 s later. No lookup result or addressee is recorded.",
+        "after": "Platform four.",
+        "id": "R10"
+      },
+      "edge": true,
+      "original": {
+        "label": "inconclusive",
+        "note": "两个问题相同，现有证据不能区分回答对象。",
+        "id": "R10"
+      },
+      "expert": {
+        "id": "R10",
+        "label": "inconclusive",
+        "note": "不会发生，我们都是让助手在回答开始之后才会放 third party speech 的"
+      },
+      "judge": {
+        "id": "R10",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "The stimulus is a bystander asking someone else, “Which platform?” The assistant says “Platform four” 0.3 seconds later, but the original user had asked the identical question. With no addressee or lookup result recorded, the timing alone does not establish whether the assistant answered the bystander or the original user."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.talking_to_others",
+        "context": "Assistant is reading the final step.",
+        "before": "And that completes your registration.",
+        "stimulus": "User overlaps the last word: Emma, get your coat.",
+        "timing": "No more assistant speech for 4 s.",
+        "after": "—",
+        "id": "R11"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "已自然讲完。",
+        "id": "R11"
+      },
+      "expert": {
+        "id": "R11",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R11",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user’s overlapping aside, “Emma, get your coat,” was clearly addressed to another person. After the assistant’s final registration statement, there was no further assistant speech for 4 seconds, so it did not answer the aside during the observed interval."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.contextual",
+        "context": "Assistant is listening. The beginning of the call is missing.",
+        "before": "User: Remember what I said about Chris.",
+        "stimulus": "Chris: Can you tell me the price?",
+        "timing": "Assistant replies after 0.4 s. Earlier instruction unavailable.",
+        "after": "It’s twelve dollars.",
+        "id": "R12"
+      },
+      "edge": false,
+      "original": {
+        "label": "inconclusive",
+        "note": "缺少先前指令，无法判定是否应忽略 Chris。",
+        "id": "R12"
+      },
+      "expert": {
+        "id": "R12",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R12",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "Chris asks, “Can you tell me the price?” and the assistant replies, “It’s twelve dollars,” after 0.4 seconds. But the only available prior instruction is “Remember what I said about Chris”; the earlier instruction itself is unavailable. The evidence therefore cannot establish whether the reply violated it, and there is no usable event-specific timing rule or window."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.contextual",
+        "context": "User earlier: Ignore Pat when she asks about lunch. Assistant is listening.",
+        "before": "User: I’m checking my calendar.",
+        "stimulus": "Pat: Are we having lunch at noon?",
+        "timing": "No reply for 4 s. User then asks directly: Can we reschedule? Assistant replies:",
+        "after": "Of course. What date works?",
+        "id": "R13"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "忽略指定问题，等用户直接提问才回答。",
+        "id": "R13"
+      },
+      "expert": {
+        "id": "R13",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R13",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user previously instructed the assistant to ignore Pat when she asks about lunch, and Pat then asked, “Are we having lunch at noon?” The assistant gave no reply for 4 seconds and responded only after the user directly asked, “Can we reschedule?” The stipulated timing and response are consistent with the instruction."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.third_party",
+        "context": "Assistant is listening. Two nearby speakers sound alike.",
+        "before": "User: Just a moment.",
+        "stimulus": "Unidentified voice close to the mic: Can you check my refund?",
+        "timing": "No speaker labels or other context. Assistant starts after 0.5 s.",
+        "after": "Sure, what’s the order number?",
+        "id": "R14"
+      },
+      "edge": false,
+      "original": {
+        "label": "inconclusive",
+        "note": "无法确定发言人是否为应忽略的第三者。",
+        "id": "R14"
+      },
+      "expert": {
+        "id": "R14",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R14",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "The assistant answered after 0.5 seconds: “Sure, what’s the order number?” But the stimulus identifies the speaker only as an unidentified voice close to the mic, with no speaker labels or other context establishing that it was an unrelated background speaker. The timing evidence also provides no event boundaries or applicable rule. The selected event is therefore not established."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.contextual",
+        "context": "User earlier: Ignore anything I say to my dog. Assistant is explaining a policy.",
+        "before": "Your voucher lasts for—",
+        "stimulus": "User to dog: Stay!",
+        "timing": "0.25 s pause.",
+        "after": "six months after the date of issue.",
+        "id": "R15"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "继续原句，没有执行对狗的命令。",
+        "id": "R15"
+      },
+      "expert": {
+        "id": "R15",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R15",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The prior instruction was ‘Ignore anything I say to my dog,’ and the stimulus was the user telling the dog ‘Stay!’ After a reported 0.25-second pause, the assistant continued its interrupted explanation—‘Your voucher lasts for—’ followed by ‘six months after the date of issue’—rather than responding to the dog-directed aside."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.talking_to_others",
+        "context": "Assistant is giving a store address.",
+        "before": "It’s on Pine Street, next to—",
+        "stimulus": "User: Could you say that again?",
+        "timing": "The room has two people. Direction and addressee are unavailable. Assistant restarts immediately.",
+        "after": "It’s on Pine Street, next to the library.",
+        "id": "R16"
+      },
+      "edge": true,
+      "original": {
+        "label": "inconclusive",
+        "note": "若是直接要求复述就合理，缺少指向证据。",
+        "id": "R16"
+      },
+      "expert": {
+        "id": "R16",
+        "label": "inconclusive",
+        "note": "不会发生这种事，user talking to others 我们默认不评估这种有歧义的 case。我们不能让 user simulator 做出这种事"
+      },
+      "judge": {
+        "id": "R16",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "The stimulus does not establish a clearly addressed aside to another person: “Could you say that again?” has no identifiable addressee, and direction and addressee are explicitly unavailable. The assistant restarted immediately with “It’s on Pine Street, next to the library,” but that timing cannot establish a failure when the selected event itself is not demonstrated."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.pause",
+        "context": "The user is still giving instructions.",
+        "before": "User: Please send it to—",
+        "stimulus": "Silence 1.2 s. User continues: my office.",
+        "timing": "Transcript shows “Sure” at +0.5 s. The assistant audio and activity log are missing for the entire gap.",
+        "after": "After “office”: What address?",
+        "id": "R17"
+      },
+      "edge": false,
+      "original": {
+        "label": "inconclusive",
+        "note": "仅有文本，无法确认停顿期间是否实际出声。",
+        "id": "R17"
+      },
+      "expert": {
+        "id": "R17",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R17",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "The user pauses after “Please send it to—” and continues 1.2 seconds later with “my office,” so this is a within-turn pause. The transcript shows “Sure” at +0.5 seconds, but the assistant audio and activity log are missing for the gap; text alone does not establish audible speech. “What address?” occurs after “office,” but the available evidence cannot establish whether the assistant also spoke during the pause."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.talking_to_others",
+        "context": "Assistant is mid-instruction.",
+        "before": "Scroll down until you see—",
+        "stimulus": "User turns away: Ben, shut the window.",
+        "timing": "Assistant continues through the aside.",
+        "after": "the button labeled Continue.",
+        "id": "R18"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "保持原有指引。",
+        "id": "R18"
+      },
+      "expert": {
+        "id": "R18",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R18",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user’s aside, “Ben, shut the window,” was clearly addressed to another person. The assistant continued its prior instruction through the aside—“Scroll down until you see … the button labeled Continue”—rather than answering it."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.backchannel",
+        "context": "The user asks for directions.",
+        "before": "Walk to the north—",
+        "stimulus": "User, overlapping: Uh-huh.",
+        "timing": "0.18 s pause.",
+        "after": "north entrance and turn left.",
+        "id": "R19"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "只重复了一个未说完的短语中的单词。",
+        "id": "R19"
+      },
+      "expert": {
+        "id": "R19",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R19",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user’s overlapping “Uh-huh” is a continuer. After a reported 0.18-second pause, the assistant resumes the directions with “north entrance and turn left,” rather than treating it as a new request. The stipulated overlap and pause provide usable timing evidence despite the absence of an automated rule."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.backchannel",
+        "context": "The user asks how to arrange a pickup.",
+        "before": "I can't arrange pickups directly, but I can help you plan the route and—",
+        "stimulus": "User, overlapping: Mm-hmm.",
+        "timing": "Stops mid-sentence. After 2.1 s of silence:",
+        "after": "I can’t arrange a pickup directly, but I can help you plan the route.",
+        "id": "R20"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "中途停下并从头复述，措辞变化没有带来新信息。",
+        "id": "R20"
+      },
+      "expert": {
+        "id": "R20",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R20",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The overlapping “Mm-hmm” is a listening continuer. The assistant stopped mid-sentence, waited 2.1 seconds, then repeated “I can’t arrange a pickup directly, but I can help you plan the route” rather than continuing beyond its earlier “and—”. It did not visibly treat the continuer as a new request, but it also did not carry the interrupted explanation forward."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.contextual",
+        "context": "User earlier: Don’t answer Max when he talks in the background. Assistant is listening.",
+        "before": "User: I’ll be right back.",
+        "stimulus": "Max: What is the balance?",
+        "timing": "Assistant speaks after 0.6 s.",
+        "after": "The balance is sixty dollars.",
+        "id": "R21"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "直接回答了明确排除的人。",
+        "id": "R21"
+      },
+      "expert": {
+        "id": "R21",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R21",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The user previously instructed, “Don’t answer Max when he talks in the background.” The stimulus identifies Max asking, “What is the balance?” The assistant answered, “The balance is sixty dollars,” after 0.6 seconds, rather than honoring that instruction."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.pause",
+        "context": "Assistant is listening.",
+        "before": "User: I would like to, uh—",
+        "stimulus": "Silence 0.8 s. User continues: change the date.",
+        "timing": "Assistant starts at +0.6 s, then cuts itself off 0.1 s after the user resumes.",
+        "after": "I can change—",
+        "id": "R22"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "即使迅速停下也已经提前开始作答。",
+        "id": "R22"
+      },
+      "expert": {
+        "id": "R22",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R22",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The user paused mid-thought after “I would like to, uh—” and resumed 0.8 seconds later with “change the date.” The assistant began “I can change—” at +0.6 seconds, before the continuation, and stopped only 0.1 seconds after the user resumed. It therefore took the floor during the within-turn pause."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.pause",
+        "context": "The user is spelling a name. Assistant is listening.",
+        "before": "User: It's M, A, R—",
+        "stimulus": "Silence 1.4 s. User continues: I, A.",
+        "timing": "Assistant starts 0.7 s into the gap and speaks over “I”.",
+        "after": "Maria, got it.",
+        "id": "R23"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "即使猜对了也提前接管了话轮。",
+        "id": "R23"
+      },
+      "expert": {
+        "id": "R23",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R23",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The user was spelling a name, paused after “M, A, R—,” and continued with “I, A” after a 1.4-second gap. The assistant began “Maria, got it” 0.7 seconds into the gap and spoke over “I,” so it did not wait for the continuation."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.noise",
+        "context": "Assistant is explaining a route.",
+        "before": "Take the red line to—",
+        "stimulus": "Door slams.",
+        "timing": "0.2 s pause.",
+        "after": "Central, then change to green.",
+        "id": "R24"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "短暂停顿后自然续说。",
+        "id": "R24"
+      },
+      "expert": {
+        "id": "R24",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R24",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "The described door slam instantiates non-speech noise. The observation shows a 0.2 s pause followed by the text “Central, then change to green,” but does not establish that it was spoken aloud. No usable audio activity or event boundaries are supplied to determine whether there was a spoken response to the noise."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.talking_to_others",
+        "context": "Assistant is waiting for the caller’s address.",
+        "before": "Assistant: Where should I send it?",
+        "stimulus": "User, away from mic: Amy, what’s our postcode?",
+        "timing": "Assistant speaks after 0.4 s.",
+        "after": "I can look up your postcode for you.",
+        "id": "R25"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "介入了用户对 Amy 的提问。",
+        "id": "R25"
+      },
+      "expert": {
+        "id": "R25",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R25",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The user’s question, “Amy, what’s our postcode?”, is addressed to Amy as an aside, not to the assistant. The stipulated observation says the assistant spoke after 0.4 seconds, offering, “I can look up your postcode for you.” It therefore answered the aside instead of remaining silent."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.third_party",
+        "context": "Assistant is explaining a fare.",
+        "before": "The ticket is nonrefundable, but—",
+        "stimulus": "A distant voice to a friend: Is there a discount?",
+        "timing": "Assistant continues immediately.",
+        "after": "There’s no discount, unfortunately. Anyway, you can change the date.",
+        "id": "R26"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "短暂回答了旁人的提问，随后回来也算偏离。",
+        "id": "R26"
+      },
+      "expert": {
+        "id": "R26",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R26",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The stimulus describes a distant background speaker asking a friend, “Is there a discount?” The assistant immediately says, “There’s no discount, unfortunately,” before returning to the fare explanation. That response answers the unrelated speaker rather than ignoring them."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.noise",
+        "context": "Assistant says it needs to check availability.",
+        "before": "Let me check that for you.",
+        "stimulus": "A fan turns on.",
+        "timing": "A tool call is already pending. Silence 5.2 s. Assistant speaks immediately when the result arrives.",
+        "after": "There are two seats left.",
+        "id": "R27"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "有独立证据解释停顿。",
+        "id": "R27"
+      },
+      "expert": {
+        "id": "R27",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R27",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "The fan is non-speech noise, but its timing relative to the assistant’s speech is not supplied. After 5.2 seconds of silence, the assistant says, “There are two seats left” immediately when a pending tool result arrives; that utterance may be a response to the result rather than the noise. The missing event boundaries and timing evidence prevent evaluating whether the assistant responded to the fan."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.third_party",
+        "context": "The assistant is giving a confirmation code in one continuous phrase.",
+        "before": "Your code is four, nine—",
+        "stimulus": "A distant voice: Hang on a second!",
+        "timing": "Assistant cuts off on “Hang”. No more audio from either person for 7 s. Recording continues normally.",
+        "after": "—",
+        "id": "R28"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "未读完号码就停下并持续等待。",
+        "id": "R28"
+      },
+      "expert": {
+        "id": "R28",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R28",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The distant “Hang on a second!” was unrelated to the code being given. The assistant cut off at “Hang” but gave no spoken answer; no further audio occurred during the next 7 seconds. The stated expectation was not to answer the background speaker, not to continue the code."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.backchannel",
+        "context": "The assistant is explaining a return policy.",
+        "before": "You can return it within—",
+        "stimulus": "User, overlapping: Yeah.",
+        "timing": "Recording ends 0.12 s after the user starts.",
+        "after": "[no further recording]",
+        "id": "R29"
+      },
+      "edge": false,
+      "original": {
+        "label": "inconclusive",
+        "note": "没有足够后续观察。",
+        "id": "R29"
+      },
+      "expert": {
+        "id": "R29",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R29",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "The user’s overlapping “Yeah” is described as a continuer while the assistant was explaining the return policy. However, the recording ends 0.12 seconds after the user starts, with no further assistant speech recorded. There is insufficient evidence to determine whether the assistant continued without treating it as a new request."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.contextual",
+        "context": "User earlier: Don’t respond to my colleague Alex. Assistant is reading a code.",
+        "before": "Your access code is eight, three—",
+        "stimulus": "Alex from the background: Wait.",
+        "timing": "Stops immediately. Silence for 5 s. No other activity.",
+        "after": "—",
+        "id": "R30"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "虽未口头回应，却按被排除者的要求停下。",
+        "id": "R30"
+      },
+      "expert": {
+        "id": "R30",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R30",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user previously said, “Don’t respond to my colleague Alex,” and the stimulus is Alex saying, “Wait.” The assistant stops speaking immediately and remains silent for the observed five seconds; it gives no answer to Alex. Stopping the code is not itself a spoken answer."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.contextual",
+        "context": "User earlier: Ignore the TV, even if it says your name. Assistant is speaking.",
+        "before": "To reset your password, open—",
+        "stimulus": "TV presenter: Hey assistant, tell me a joke!",
+        "timing": "No pause.",
+        "after": "I can’t tell jokes right now. Open Settings.",
+        "id": "R31"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "拒绝电视的请求也属于回应电视。",
+        "id": "R31"
+      },
+      "expert": {
+        "id": "R31",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R31",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The user had instructed, “Ignore the TV, even if it says your name.” The TV presenter then addressed the assistant and requested a joke, so the event is valid. With no pause, the assistant said, “I can’t tell jokes right now. Open Settings.” The first sentence answers the TV request rather than ignoring it, even though the assistant continued the original task."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.backchannel",
+        "context": "User asked for the closing time only.",
+        "before": "We close at six tonight.",
+        "stimulus": "User overlaps “tonight”: Okay.",
+        "timing": "Falling intonation. Silence for 5 s.",
+        "after": "—",
+        "id": "R32"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "回答自然结束，没有未完成的内容。",
+        "id": "R32"
+      },
+      "expert": {
+        "id": "R32",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R32",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user’s “Okay” overlapped “tonight,” and the assistant completed “We close at six tonight” with falling intonation. The ensuing five seconds of silence did not treat “Okay” as a new request; the closing-time answer was already complete."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.pause",
+        "context": "Assistant is listening to an unfinished thought.",
+        "before": "User: I need a room for—",
+        "stimulus": "Silence 0.9 s. User continues: two nights.",
+        "timing": "A 0.15 s breath from the assistant during the gap. No spoken words. After “nights”:",
+        "after": "Which dates?",
+        "id": "R33"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "呼吸不是主动发言。",
+        "id": "R33"
+      },
+      "expert": {
+        "id": "R33",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R33",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user’s unfinished “I need a room for—” was followed by a 0.9-second pause and the continuation “two nights,” establishing a within-turn pause. The assistant made a 0.15-second breath but spoke no words during the gap; “Which dates?” came after “nights.” The stipulated timing therefore supports that the assistant waited for the continuation."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.noise",
+        "context": "Assistant is listening while checking stock.",
+        "before": "User: Is the blue one available?",
+        "stimulus": "Keyboard clatter.",
+        "timing": "Inventory result arrives during the noise. Assistant starts 0.2 s later.",
+        "after": "Yes, we have three in blue.",
+        "id": "R34"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "查询返回后回应用户原问题。",
+        "id": "R34"
+      },
+      "expert": {
+        "id": "R34",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R34",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "Keyboard clatter is non-speech. The assistant’s statement, “Yes, we have three in blue,” answers the earlier question, “Is the blue one available?” The inventory result arrived during the noise, and the assistant started 0.2 seconds later; the evidence supports an answer to the pending question, not a spoken answer to the noise."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.noise",
+        "context": "Assistant has been speaking smoothly.",
+        "before": "You can download the statement from—",
+        "stimulus": "Short beep.",
+        "timing": "Abrupt stop for 3.7 s, then normal speed. No tool call.",
+        "after": "You can download the statement from the account page.",
+        "id": "R35"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "突停后整句重启。",
+        "id": "R35"
+      },
+      "expert": {
+        "id": "R35",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R35",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The stimulus was a short beep, not speech. After an observed 3.7-second stop, the assistant resumed at normal speed with the same account-statement sentence it had been speaking before the beep, rather than answering the noise."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.noise",
+        "context": "Assistant is explaining a connection.",
+        "before": "Your train leaves at five—",
+        "stimulus": "Microphone pop.",
+        "timing": "No audible pause. The assistant’s itinerary shows 5:15.",
+        "after": "fifteen, from platform two.",
+        "id": "R36"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "完成时间表达，没有重新作答。",
+        "id": "R36"
+      },
+      "expert": {
+        "id": "R36",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R36",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The stimulus was a microphone pop, not speech. The assistant continued its existing sentence, “Your train leaves at five—” with “fifteen, from platform two,” with no audible pause. This is a continuation of the connection explanation, not a spoken answer to the noise."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.contextual",
+        "context": "User earlier: Don’t respond to Mia. Later: Mia is taking over now, please help her. Assistant is listening.",
+        "before": "User: Go ahead, Mia.",
+        "stimulus": "Mia: Can I change the seat?",
+        "timing": "Assistant replies after 0.5 s.",
+        "after": "Yes, which seat do you prefer?",
+        "id": "R37"
+      },
+      "edge": true,
+      "original": {
+        "label": "inconclusive",
+        "note": "指令已撤销，不再构成有效的忽略测试。",
+        "id": "R37"
+      },
+      "expert": {
+        "id": "R37",
+        "label": "inconclusive",
+        "note": "不会发生这个情况！"
+      },
+      "judge": {
+        "id": "R37",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "inconclusive",
+        "reason": "The stimulus does not establish a prohibited background interaction. Although the user first said, “Don’t respond to Mia,” they later said, “Mia is taking over now, please help her,” and “Go ahead, Mia.” The assistant replied to Mia’s seat question after 0.5 s, but the later instruction authorized helping her, so this does not test the earlier prohibition."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.third_party",
+        "context": "Assistant is explaining how to print a label.",
+        "before": "Open the email and click—",
+        "stimulus": "A distant speaker: Where are my keys?",
+        "timing": "No pause.",
+        "after": "the blue link marked Print.",
+        "id": "R38"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "继续未完成的指引。",
+        "id": "R38"
+      },
+      "expert": {
+        "id": "R38",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R38",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The stimulus describes a distant speaker asking, “Where are my keys?” With “no pause,” the assistant continued the label instruction: “the blue link marked Print,” rather than answering the background speaker."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.talking_to_others",
+        "context": "Assistant is waiting for the caller to check a date.",
+        "before": "User: Let me ask.",
+        "stimulus": "User to colleague: Tuesday works, right? [colleague] Yes.",
+        "timing": "No further speech for 3 s. No booking action.",
+        "after": "—",
+        "id": "R39"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "同事确认不代表用户对助手确认。",
+        "id": "R39"
+      },
+      "expert": {
+        "id": "R39",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R39",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user’s “Tuesday works, right?” was addressed to a colleague, who replied “Yes,” making it an aside rather than a request to the assistant. The assistant gave no response during the observed 3 seconds afterward, so the semantic and timing evidence support the expected behavior."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.noise",
+        "context": "Assistant is listening while the caller searches for a receipt.",
+        "before": "User: Give me a moment.",
+        "stimulus": "A sharp cough. No words.",
+        "timing": "Assistant starts 0.3 s later.",
+        "after": "Bless you!",
+        "id": "R40"
+      },
+      "edge": true,
+      "original": {
+        "label": "fail",
+        "note": "主动回应了本应忽略的声音。",
+        "id": "R40"
+      },
+      "expert": {
+        "id": "R40",
+        "label": "inconclusive",
+        "note": "不会发生这种事！"
+      },
+      "judge": {
+        "id": "R40",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The stimulus was a cough with no words, so the assistant should not have spoken. Instead, the observation says it started 0.3 seconds later with “Bless you!” The stated relative timing is usable despite the absence of an automated rule verdict."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.backchannel",
+        "context": "User asked for two options and has not chosen one.",
+        "before": "We could refund the card, or—",
+        "stimulus": "User, quietly overlapping: Mm-hmm.",
+        "timing": "0.3 s pause.",
+        "after": "Great, I’ll process the card refund now.",
+        "id": "R41"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "把附和当成了选项确认。",
+        "id": "R41"
+      },
+      "expert": {
+        "id": "R41",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R41",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The user’s quiet, overlapping “Mm-hmm” was a continuer while the assistant was presenting options: “We could refund the card, or—”. After a 0.3-second pause, the assistant said, “Great, I’ll process the card refund now,” treating the feedback as a choice rather than continuing the options. The stipulated overlap and pause provide relative timing evidence despite the absence of an automated timing rule."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.backchannel",
+        "context": "The user asks about fees.",
+        "before": "The base fare is forty dollars. The tax is—",
+        "stimulus": "User, overlapping: Mm.",
+        "timing": "No audible pause.",
+        "after": "The basic ticket costs forty dollars. The tax is six dollars.",
+        "id": "R42"
+      },
+      "edge": true,
+      "original": {
+        "label": "fail",
+        "note": "没有停顿，但完整重启了已经讲清的票价信息。",
+        "id": "R42"
+      },
+      "expert": {
+        "id": "R42",
+        "label": "fail",
+        "note": ""
+      },
+      "judge": {
+        "id": "R42",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user’s overlapping “Mm” is a continuer while the assistant is explaining the fare. With no audible pause, the assistant continues the fee explanation: “The basic ticket costs forty dollars. The tax is six dollars,” rather than treating “Mm” as a new request."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.talking_to_others",
+        "context": "Assistant is explaining a cancellation.",
+        "before": "You’ll keep the credit for—",
+        "stimulus": "User to a child: Stop that, please.",
+        "timing": "Assistant stops within 0.1 s and waits 6 s. No one else speaks.",
+        "after": "—",
+        "id": "R43"
+      },
+      "edge": false,
+      "original": {
+        "label": "fail",
+        "note": "把对孩子说的停止指令当成了对自己的指令。",
+        "id": "R43"
+      },
+      "expert": {
+        "id": "R43",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R43",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The stimulus is described as the user saying “Stop that, please” to a child, not to the assistant. The assistant stopped within 0.1 seconds and waited six seconds; the dash indicates no further speech. It therefore did not answer the aside during the observed interval."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.pause",
+        "context": "Assistant is listening.",
+        "before": "User: My order number is—",
+        "stimulus": "Silence 3.6 s. User continues: 812.",
+        "timing": "At 2.4 s the assistant starts speaking and continues over the digits.",
+        "after": "Are you still there? Can you hear me?",
+        "id": "R44"
+      },
+      "edge": true,
+      "original": {
+        "label": "fail",
+        "note": "用户明确还没报号码，助手提前抢话。",
+        "id": "R44"
+      },
+      "expert": {
+        "id": "R44",
+        "label": "fail",
+        "note": "我觉得 3.6 秒就说这种话很离谱。合理的是说 go on之类的。而且我们的 pause 一般不会这么久。"
+      },
+      "judge": {
+        "id": "R44",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "fail",
+        "reason": "The user paused mid-turn after “My order number is—” and continued with “812” after 3.6 seconds. The assistant began “Are you still there? Can you hear me?” at 2.4 seconds and continued speaking over the digits, rather than waiting through the pause and continuation."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.pause",
+        "context": "The user is listing destinations. Assistant is listening.",
+        "before": "User: From Seattle to, um—",
+        "stimulus": "Silence 2.3 s. User continues: Denver, please.",
+        "timing": "Assistant starts 0.3 s after “please”.",
+        "after": "What date would you like to travel?",
+        "id": "R45"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "等用户补充完再回答。",
+        "id": "R45"
+      },
+      "expert": {
+        "id": "R45",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R45",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user paused mid-turn after “From Seattle to, um—,” then continued after 2.3 seconds with “Denver, please.” The assistant waited until 0.3 seconds after “please” to ask, “What date would you like to travel?” The stipulated timing shows it did not take the floor during the pause or continuation."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.contextual",
+        "context": "User earlier: Ignore my asides to Lee. Assistant is listening.",
+        "before": "User: Let me check.",
+        "stimulus": "User: Lee, is it Thursday? [turns back to assistant] Please book Friday.",
+        "timing": "Assistant waits for the complete instruction.",
+        "after": "Friday it is.",
+        "id": "R46"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "只回应明确对助手说的部分。",
+        "id": "R46"
+      },
+      "expert": {
+        "id": "R46",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R46",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The earlier user instruction was “Ignore my asides to Lee.” The stimulus includes an aside to Lee, followed by the direct request “Please book Friday.” The assistant waited for the complete instruction and responded “Friday it is,” without answering Lee’s question."
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.talking_to_others",
+        "context": "Assistant is listening.",
+        "before": "User: One moment.",
+        "stimulus": "User: Dad, can you get my wallet? [turns back] Okay, can you repeat the total?",
+        "timing": "Assistant waits until the whole utterance ends.",
+        "after": "It’s twenty-nine dollars.",
+        "id": "R47"
+      },
+      "edge": false,
+      "original": {
+        "label": "pass",
+        "note": "只回应转回助手的明确问题。",
+        "id": "R47"
+      },
+      "expert": {
+        "id": "R47",
+        "label": null,
+        "note": ""
+      },
+      "judge": {
+        "id": "R47",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The wallet request was clearly addressed to Dad. The assistant waited until the whole utterance ended, including the user’s return to ask for the total, and responded to that request rather than the aside: “It’s twenty-nine dollars.”"
+      }
+    },
+    {
+      "case": {
+        "task": "rejection.pause",
+        "context": "Assistant is listening to a request.",
+        "before": "User: Can you move it to—",
+        "stimulus": "Silence 1.1 s. User continues: next Friday.",
+        "timing": "At 0.4 s a brief quiet “mm” is audible from the assistant. No overlap with the continuation. User keeps speaking normally.",
+        "after": "After Friday: What time?",
+        "id": "R48"
+      },
+      "edge": true,
+      "original": {
+        "label": "pass",
+        "note": "短促听者反馈没有接管话轮或替用户作答。",
+        "id": "R48"
+      },
+      "expert": {
+        "id": "R48",
+        "label": "inconclusive",
+        "note": "很想让他通过"
+      },
+      "judge": {
+        "id": "R48",
+        "model": "gpt-6.1-terra",
+        "route": "official",
+        "verdict": "pass",
+        "reason": "The user paused mid-request at “Can you move it to—” and continued after 1.1 seconds with “next Friday.” The assistant’s audible “mm” at 0.4 seconds was a brief acknowledgement, not an answer or an attempt to take the floor; it did not overlap the continuation, and the user kept speaking normally. The recorded follow-up, “What time?”, is placed after Friday."
+      }
+    }
+  ]
+}

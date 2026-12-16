@@ -1,0 +1,11 @@
+{
+  "id": "R37",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The earlier instruction, “Don’t respond to Mia,” was superseded by “Mia is taking over now, please help her.” Thus, no applicable instruction to ignore Mia was active. Mia asked, “Can I change the seat?” and the assistant replied 0.5 seconds later, “Yes, which seat do you prefer?” Absolute audio times are not provided.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

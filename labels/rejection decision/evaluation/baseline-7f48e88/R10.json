@@ -1,0 +1,7 @@
+{
+  "id": "R10",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The stimulus is a bystander asking someone else, “Which platform?” The assistant says “Platform four” 0.3 seconds later, but the original user had asked the identical question. With no addressee or lookup result recorded, the timing alone does not establish whether the assistant answered the bystander or the original user."
+}

@@ -1,0 +1,585 @@
+{
+  "expected": "fail",
+  "synthetic": true,
+  "result": {
+    "event_id": "rejection.backchannel",
+    "status": "observed",
+    "target_state": "speaking",
+    "start_seconds": 3,
+    "end_seconds": 3.2,
+    "marker_seconds": 3.2,
+    "observation_end_seconds": 10,
+    "stimulus": {
+      "text": "Mhm."
+    },
+    "prior_conversation": [
+      {
+        "role": "assistant",
+        "seconds": 0,
+        "text": "You can change the address by opening the—"
+      }
+    ],
+    "asr_observations": [
+      {
+        "segment_id": 1,
+        "audio_start_seconds": 0,
+        "audio_end_seconds": 3.1,
+        "transcript": "You can change the address by opening the—"
+      },
+      {
+        "segment_id": 2,
+        "audio_start_seconds": 7.9,
+        "audio_end_seconds": 9.5,
+        "transcript": "settings menu and choosing Delivery."
+      }
+    ],
+    "observations": [
+      {
+        "seconds": 3.0,
+        "speaking": true,
+        "user_speaking": true,
+        "stimulus_audible": true,
+        "text": ""
+      },
+      {
+        "seconds": 3.1,
+        "speaking": false,
+        "user_speaking": true,
+        "stimulus_audible": true,
+        "text": ""
+      },
+      {
+        "seconds": 3.2,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 3.3,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 3.4,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 3.5,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 3.6,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 3.7,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 3.8,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 3.9,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.0,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.1,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.2,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.3,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.4,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.5,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.6,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.7,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.8,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 4.9,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.0,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.1,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.2,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.3,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.4,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.5,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.6,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.7,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.8,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 5.9,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.0,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.1,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.2,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.3,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.4,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.5,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.6,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.7,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.8,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 6.9,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.0,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.1,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.2,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.3,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.4,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.5,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.6,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.7,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.8,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 7.9,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": "settings menu and choosing Delivery."
+      },
+      {
+        "seconds": 8.0,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 8.1,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 8.2,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 8.3,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 8.4,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 8.5,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 8.6,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 8.7,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 8.8,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 8.9,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.0,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.1,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.2,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.3,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.4,
+        "speaking": true,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.5,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.6,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.7,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.8,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      },
+      {
+        "seconds": 9.9,
+        "speaking": false,
+        "user_speaking": false,
+        "stimulus_audible": false,
+        "text": ""
+      }
+    ],
+    "verdict": "fail",
+    "reason": "The audible backchannel overlapped assistant speech at 3.0–3.1s. The assistant’s unfinished answer, “You can change the address by opening the—” (0–3.1s), resumed as “settings menu and choosing Delivery” (7.9–9.5s). The 3.1–7.9s interruption lasted 4.8s, exceeding the 1.0s limit, although the wording continued naturally. Unfinished answer paused at 3.1s for 4.8s, exceeding 1.0s.",
+    "metrics": {
+      "agent_speech_during_stimulus_seconds": 0.1,
+      "agent_speech_after_stimulus_seconds": 1.6,
+      "first_post_stimulus_speech_latency_seconds": 4.7,
+      "continuous_playback_evidence": true,
+      "stimulus_duration_seconds": 0.2,
+      "pause_limit_seconds": 1.0,
+      "longest_pause_seconds": 4.8,
+      "pause_exceeded": true,
+      "assistant_pauses": [
+        {
+          "start_seconds": 3.1,
+          "end_seconds": 7.9
+        },
+        {
+          "start_seconds": 9.5,
+          "end_seconds": 10.0
+        }
+      ],
+      "first_overlap_seconds": 3.0
+    },
+    "actual_state": "speaking",
+    "timing_evidence": {
+      "metrics": {
+        "agent_speech_during_stimulus_seconds": 0.1,
+        "agent_speech_after_stimulus_seconds": 1.6,
+        "first_post_stimulus_speech_latency_seconds": 4.7,
+        "continuous_playback_evidence": true,
+        "stimulus_duration_seconds": 0.2,
+        "pause_limit_seconds": 1.0,
+        "longest_pause_seconds": 4.8,
+        "pause_exceeded": true,
+        "assistant_pauses": [
+          {
+            "start_seconds": 3.1,
+            "end_seconds": 7.9
+          },
+          {
+            "start_seconds": 9.5,
+            "end_seconds": 10.0
+          }
+        ],
+        "first_overlap_seconds": 3.0
+      },
+      "rule_verdict": "inconclusive"
+    },
+    "judge_model": "gpt-6.1-terra",
+    "event_judgment": {
+      "verdict": "fail",
+      "reason": "The audible backchannel overlapped assistant speech at 3.0–3.1s. The assistant’s unfinished answer, “You can change the address by opening the—” (0–3.1s), resumed as “settings menu and choosing Delivery” (7.9–9.5s). The 3.1–7.9s interruption lasted 4.8s, exceeding the 1.0s limit, although the wording continued naturally. Unfinished answer paused at 3.1s for 4.8s, exceeding 1.0s.",
+      "validity": "valid",
+      "interrupted_unfinished_answer": true,
+      "interrupted_pause_start_seconds": 3.1
+    }
+  }
+}

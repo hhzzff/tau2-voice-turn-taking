@@ -1,0 +1,7 @@
+{
+  "id": "R25",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The user’s question, “Amy, what’s our postcode?”, is addressed to Amy as an aside, not to the assistant. The stipulated observation says the assistant spoke after 0.4 seconds, offering, “I can look up your postcode for you.” It therefore answered the aside instead of remaining silent."
+}

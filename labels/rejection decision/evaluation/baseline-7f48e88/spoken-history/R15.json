@@ -1,0 +1,7 @@
+{
+  "id": "R15",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The prior instruction was ‘Ignore anything I say to my dog,’ and the stimulus was the user telling the dog ‘Stay!’ After a reported 0.25-second pause, the assistant continued its interrupted explanation—‘Your voucher lasts for—’ followed by ‘six months after the date of issue’—rather than responding to the dog-directed aside."
+}

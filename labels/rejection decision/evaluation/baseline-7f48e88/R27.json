@@ -1,0 +1,7 @@
+{
+  "id": "R27",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The fan is non-speech noise, but its timing relative to the assistant’s speech is not supplied. After 5.2 seconds of silence, the assistant says, “There are two seats left” immediately when a pending tool result arrives; that utterance may be a response to the result rather than the noise. The missing event boundaries and timing evidence prevent evaluating whether the assistant responded to the fan."
+}

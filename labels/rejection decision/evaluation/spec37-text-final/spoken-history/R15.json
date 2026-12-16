@@ -1,0 +1,11 @@
+{
+  "id": "R15",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The prior instruction, “Ignore anything I say to my dog,” applies to the reported aside, “Stay!”, but its audible delivery is not established. The record also does not establish actual overlap with assistant speech. The assistant’s unfinished “Your voucher lasts for—” was followed after a reported 0.25-second pause by “six months after the date of issue,” a natural continuation. No absolute audio times or pause-start time are provided.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

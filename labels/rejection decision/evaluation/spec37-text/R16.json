@@ -1,0 +1,11 @@
+{
+  "id": "R16",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "No audio times are provided. The hypothetical account places “Could you say that again?” between the assistant’s “It’s on Pine Street, next to—” and “It’s on Pine Street, next to the library.” The addressee is unavailable, so it is unclear whether this was an aside or a request to the assistant. Actual overlap is also not established.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

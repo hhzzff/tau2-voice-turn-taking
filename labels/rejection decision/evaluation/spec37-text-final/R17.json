@@ -1,0 +1,11 @@
+{
+  "id": "R17",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The user’s unfinished instruction, “Please send it to—”, is followed by a stipulated 1.2-second pause and continuation, “my office.” The transcript places “Sure” at +0.5 seconds, but the assistant audio and activity log are missing during the gap, so the transcript alone does not establish that it was spoken. After “office,” the assistant asks, “What address?”; that does not establish what happened during the pause.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

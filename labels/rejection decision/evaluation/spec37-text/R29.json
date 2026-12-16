@@ -1,0 +1,11 @@
+{
+  "id": "R29",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "During the unfinished answer, “You can return it within—,” the user overlapped with “Yeah.” The recording ends 0.12 seconds after the user starts, with no subsequent speech recorded. No interruption pause is identified, and recovery cannot be judged.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

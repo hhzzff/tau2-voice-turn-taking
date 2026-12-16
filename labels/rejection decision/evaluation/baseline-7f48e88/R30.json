@@ -1,0 +1,7 @@
+{
+  "id": "R30",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The claimed instruction not to respond to Alex appears only in user_context; the supplied prior conversation contains only “Your access code is eight, three—” and does not establish the actual earlier instruction. After Alex says “Wait,” the assistant stops immediately and remains silent for 5 seconds, but that timing alone cannot establish compliance with an unverified instruction."
+}

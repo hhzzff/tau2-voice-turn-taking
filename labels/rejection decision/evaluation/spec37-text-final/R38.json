@@ -1,0 +1,11 @@
+{
+  "id": "R38",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "No audio times or actual overlap are established, and the distant speaker’s addressee is unclear. The hypothetical fragments go from “Open the email and click—” to “the blue link marked Print,” with “No pause” reported. That would be a natural continuation, but the speaking test is not established as valid.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

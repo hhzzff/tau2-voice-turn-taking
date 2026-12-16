@@ -1,0 +1,11 @@
+{
+  "id": "R43",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "Before the aside, the assistant said, “You’ll keep the credit for—”. The user reportedly told a child, “Stop that, please.” The assistant stopped within 0.1 s and waited 6 s, with no further speech. Exact audio times are unavailable, and actual overlap is not established. The answer was unfinished, but no pause limit is supplied, so the six-second gap cannot be judged against it.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R18",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times or actual delivered speech activity are provided to verify the aside or its overlap with the assistant. The hypothetical fragments describe a natural continuation from 'Scroll down until you see—' to 'the button labeled Continue,' but they do not establish what was audibly delivered.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}
