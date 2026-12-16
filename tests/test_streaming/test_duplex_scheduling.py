@@ -91,7 +91,7 @@ def scheduled_decision(payload, either_while_speaking):
         return {"action": "wait"}
     special = {
         "proactive.backchannel": {
-            "text": "First um [slot] then uh [slot] next um [slot] finally."
+            "text": "We walked. [proactive] Remember? [responsive] It rained."
         },
         "rejection.pause": {"pause_seconds": 0.75, "continuation": "One more thing."},
         "proactive.completion": {
@@ -142,14 +142,29 @@ def continuous_session(request, tmp_path_factory):
         )
 
     def tts(text, provider, config):
-        seconds = {"One more thing.": 3}.get(text, 1)
-        amplitude = 2400 if config.voice == "onyx" else 1200
-        return AudioData(
-            data=np.full(seconds * PCM_SAMPLE_RATE, amplitude, "<i2").tobytes(),
-            format=fmt,
+        seconds = {"One more thing.": 3, "We walked. Remember? It rained.": 5}.get(
+            text, 1
         )
+        amplitude = 2400 if config.voice == "onyx" else 1200
+        pcm = np.full(seconds * PCM_SAMPLE_RATE, amplitude, "<i2")
+        if seconds == 5:
+            pcm[20 * tick_size : 23 * tick_size] = 0
+        return AudioData(data=pcm.tobytes(), format=fmt)
 
     def align(url, **kwargs):
+        if kwargs["data"]["text"] == "We walked. Remember? It rained.":
+            return httpx.Response(
+                200,
+                json={
+                    "words": [
+                        {"text": "We", "start": 0, "end": 0.5},
+                        {"text": "walked.", "start": 0.5, "end": 1.25},
+                        {"text": "Remember?", "start": 1.25, "end": 2},
+                        {"text": "It", "start": 2.3, "end": 3},
+                        {"text": "rained.", "start": 3, "end": 5},
+                    ]
+                },
+            )
         return httpx.Response(
             200,
             json={
@@ -281,21 +296,19 @@ def test_delivered_action_on_continuous_timeline(continuous_session, slot, event
         assert np.count_nonzero(audio[3 * tick_size : 6 * tick_size] == 0) > tick_size
         assert np.all(audio[6 * tick_size :] == 1200)
     elif event == "proactive.backchannel":
-        assert row["metrics"]["slot_count"] == 3
-        assert len(audio) == round(7.6 * PCM_SAMPLE_RATE)
-        for index, slot_info in enumerate(row["backchannel_slots"]):
-            start_gap = round((1 + index * 2.2) * PCM_SAMPLE_RATE)
-            assert slot_info["start_seconds"] == pytest.approx(
-                row["start_seconds"] + 1 + index * 2.2
-            )
-            assert np.all(
-                audio[start_gap : start_gap + round(1.2 * PCM_SAMPLE_RATE)] == 0
-            )
-            assert (
-                audio[start_gap - 1]
-                == audio[start_gap + round(1.2 * PCM_SAMPLE_RATE)]
-                == 1200
-            )
+        assert row["metrics"]["slot_count"] == 2
+        early, invitation = row["backchannel_slots"]
+        base = row["start_seconds"]
+        assert early["type"] == "proactive"
+        assert (
+            early["tcu_end_seconds"] == early["next_tcu_start_seconds"] == base + 1.25
+        )
+        assert invitation["type"] == "responsive"
+        assert invitation["tcu_end_seconds"] == base + 2
+        assert invitation["next_tcu_start_seconds"] == pytest.approx(base + 2.3)
+        assert np.all(audio[: 20 * tick_size] == 1200)
+        assert np.all(audio[20 * tick_size : 23 * tick_size] == 0)
+        assert np.all(audio[23 * tick_size :] == 1200)
     else:
         assert np.all(audio == 1200), event
     if event == "turn_taking.handoff":

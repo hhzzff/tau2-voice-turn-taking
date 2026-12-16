@@ -1,93 +1,135 @@
 """Generate and verify listening opportunities within an ongoing user turn."""
 
+import math
 import re
 
-import numpy as np
-
-from tau2.config import (
-    DEFAULT_DUPLEX_BACKCHANNEL_MARGIN_SECONDS,
-    DEFAULT_DUPLEX_BACKCHANNEL_PAUSE_SECONDS,
-)
+from tau2.config import DEFAULT_DUPLEX_BACKCHANNEL_MARGIN_SECONDS
 from tau2.data_model.audio import PCM_SAMPLE_RATE
-from tau2.voice.utils.audio_activity import AUDIO_RMS_THRESHOLD
+from tau2.user import acoustic_clarification
 
 SLOT_COUNT = 3
-_FILLER = re.compile(
-    r"(?:\b(?:um+|uh+|erm+|sorry)|嗯+|啊+|呃+|那个)[\s.,!?，。？！…—-]*$", re.I
-)
+_BOUNDARY = re.compile(r"\[(proactive|responsive|tcu)(?: ([01]\.\d{1,2}s))?\]")
 
 
-def synthesize_account(text, speech):
-    """Render spoken clauses separately, replacing TTS edge padding with known gaps."""
-    parts = [s.strip() for s in text.split("[slot]")]
-    if (
-        len(parts) != SLOT_COUNT + 1
-        or not all(parts)
-        or not all(
-            (m := _FILLER.search(s)) and s[: m.start()].strip() for s in parts[:-1]
-        )
+def parse_account(text):
+    """Strip private TCU markers and require a solicitation with a continuation."""
+    pieces = _BOUNDARY.split(text)
+    parts = [part.strip() for part in pieces[::3]]
+    kinds = pieces[1::3]
+    if "responsive" not in kinds or any(
+        not any(c.isalnum() for c in part) or re.search(r"[\[\]<>]", part)
+        for part in parts
     ):
         return None
-    width = round(PCM_SAMPLE_RATE * 0.02)
-    gap = np.zeros(
-        round(PCM_SAMPLE_RATE * DEFAULT_DUPLEX_BACKCHANNEL_PAUSE_SECONDS), dtype="<i2"
+    return " ".join(parts), list(zip(parts, [*kinds, "tcu"], [*pieces[2::3], None]))
+
+
+def render_account(text, tcus, model):
+    """Only pass optional breaks to ElevenLabs models supporting SSML pauses."""
+    if model not in {
+        "eleven_multilingual_v2",
+        "eleven_flash_v2_5",
+        "eleven_turbo_v2_5",
+    }:
+        return text
+    return " ".join(
+        f'{part} <break time="{pause}" />' if pause else part for part, _, pause in tcus
     )
-    audio, offsets = [], []
-    for part in parts:
-        pcm = speech(part)
-        frames = np.pad(pcm, (0, -len(pcm) % width)).reshape(-1, width).astype(float)
-        active = np.flatnonzero(np.mean(frames**2, axis=1) >= AUDIO_RMS_THRESHOLD**2)
-        if not len(active):
-            return None
-        if audio:
-            offsets.append(sum(map(len, audio)) / PCM_SAMPLE_RATE)
-            audio.append(gap)
-        audio.append(pcm[active[0] * width : (active[-1] + 1) * width])
-    return " ".join(parts), np.concatenate(audio), offsets
+
+
+def align_account(row, samples, tcus, *, gateway):
+    """Map each TCU in the single clean waveform onto the simulation clock."""
+    text = row["stimulus"]["text"]
+    rate = PCM_SAMPLE_RATE
+    start = row["start_seconds"]
+    cursor = 0
+    aligned = []
+    try:
+        response = acoustic_clarification.forced_alignment(
+            samples, rate, text, gateway=gateway
+        )
+        for part, kind, _ in tcus:
+            span = acoustic_clarification.KeywordAnnotation(
+                text=part, start_char=cursor, end_char=cursor + len(part)
+            )
+            first, last = acoustic_clarification.aligned_samples(
+                response, text, span, rate, len(samples)
+            )
+            aligned.append(
+                {
+                    "text": part,
+                    "type": None if kind == "tcu" else kind,
+                    "start_seconds": round(start + first / rate, 6),
+                    "end_seconds": round(start + last / rate, 6),
+                }
+            )
+            cursor += len(part) + 1
+    except acoustic_clarification.AlignmentError as exc:
+        row["backchannel_alignment_error"] = str(exc)
+    except (TypeError, AttributeError, OverflowError):
+        row["backchannel_alignment_error"] = "malformed_alignment"
+    else:
+        row["backchannel_tcus"] = aligned
 
 
 def delivered_slots(row, tick):
-    """Match each intended gap to contiguous quiet playback ticks bounded by speech."""
-    ticks = [
-        o
+    """Count only completed marks followed by audible continuation in played PCM."""
+    tcus = row.get("backchannel_tcus")
+    played = row.get("backchannel_played_until_seconds")
+    if tcus is None or played is None:
+        row["backchannel_evidence_missing"] = True
+        return []
+    if not tcus:
+        return []
+    start = row["start_seconds"]
+    stop = min(row["end_seconds"], played)
+    activity = {
+        round((o["seconds"] - start) / tick): o.get("user_speaking")
         for o in row["observations"]
-        if row["start_seconds"] - 1e-6 <= o["seconds"] < row["end_seconds"] - 1e-6
-    ]
-    slots = []
-    for offset in row.get("backchannel_pause_offsets", []):
-        target = row["start_seconds"] + offset
-        midpoint = target + DEFAULT_DUPLEX_BACKCHANNEL_PAUSE_SECONDS / 2
-        before = [
-            o["seconds"]
-            for o in ticks
-            if o.get("user_speaking") and o["seconds"] < midpoint
-        ]
-        after = [
-            o["seconds"]
-            for o in ticks
-            if o.get("user_speaking") and o["seconds"] >= midpoint
-        ]
-        if not before or not after:
-            continue
-        start, end = round(before[-1] + tick, 6), round(after[0], 6)
-        if (
-            abs(start - target) > tick + 1e-6
-            or abs(end - target - DEFAULT_DUPLEX_BACKCHANNEL_PAUSE_SECONDS)
-            > tick + 1e-6
-        ):
-            continue
-        quiet = [o for o in ticks if start - 1e-6 <= o["seconds"] < end - 1e-6]
-        if (
-            not quiet
-            or len(quiet) != round((end - start) / tick)
-            or any(o.get("user_speaking") is not False for o in quiet)
-        ):
-            continue
-        if slots and start <= slots[-1]["end_seconds"]:
-            continue
-        slots.append(
-            {"slot": len(slots) + 1, "start_seconds": start, "end_seconds": end}
+        if start - 1e-6 <= o["seconds"] < stop - 1e-6
+    }
+    if any(
+        activity.get(i) is None for i in range(math.ceil((stop - start - 1e-6) / tick))
+    ):
+        row["backchannel_evidence_missing"] = True
+        return []
+
+    def audible(tcu):
+        return any(
+            speaking
+            and start + i * tick < tcu["end_seconds"] - 1e-6
+            and start + (i + 1) * tick > tcu["start_seconds"] + 1e-6
+            for i, speaking in activity.items()
         )
+
+    row["user_speech_end_seconds"] = min(
+        stop,
+        max(
+            (
+                tcu["end_seconds"]
+                for tcu in tcus
+                if tcu["start_seconds"] < stop - 1e-6 and audible(tcu)
+            ),
+            default=start,
+        ),
+    )
+    slots = []
+    for current, following in zip(tcus, tcus[1:]):
+        if (
+            current["type"] is not None
+            and following["start_seconds"] < stop - 1e-6
+            and audible(current)
+            and audible(following)
+        ):
+            slots.append(
+                {
+                    "slot": len(slots) + 1,
+                    "type": current["type"],
+                    "text": current["text"],
+                    "tcu_end_seconds": current["end_seconds"],
+                    "next_tcu_start_seconds": following["start_seconds"],
+                }
+            )
     return slots
 
 

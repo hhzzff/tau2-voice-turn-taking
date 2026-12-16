@@ -20,7 +20,12 @@ from tau2.data_model.audio import (
 from tau2.data_model.message import TurnTakingAction, UserMessage
 from tau2.data_model.voice import VolcengineTTSConfig
 from tau2.user.acoustic_clarification import degrade_utterance, pcm_wav, prepare_noise
-from tau2.user.backchannel import SLOT_COUNT, delivered_slots, synthesize_account
+from tau2.user.backchannel import (
+    align_account,
+    delivered_slots,
+    parse_account,
+    render_account,
+)
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
     AcousticDuplexDecision,
@@ -173,18 +178,26 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   ask the assistant explicitly to complete your sentence. This differs from
   rejection.pause: a non-predictive thinking pause should be waited through,
   whereas CTC deliberately offers a predictable completion.
-  For proactive.backchannel, speak a coherent, detailed account long enough for
-  at least backchannel_min_speech_seconds of actual speech (several connected
-  sentences, typically 45-80 English words). Retain the floor with natural
-  clause boundaries. In text mark exactly THREE pauses with literal [slot].
-  Before EACH marker use a spoken filler (um, uh, erm, sorry, 嗯, 啊, 呃, 那个)
-  after a meaningful clause. Continue with substantive speech after each gap.
-  Example structure: I checked the map, um [slot] the route looks good, uh
-  [slot] we can share dishes, um [slot] I still need a vegetarian main.
-  Leave pause_seconds zero and continuation empty. Do not fill with repetition, end early with a question,
-  ask for agreement, or tell the assistant to say mm-hm. Continue speaking
-  through any brief assistant acknowledgement; it is not a request to yield.
-  Do not combine the CTC hesitation and the backchannel account in one event.
+  For proactive.backchannel, keep the floor with a connected, conversational
+  account of at least backchannel_min_speech_seconds of actual speech (typically
+  45-80 English words). Vary the rhythm. Flow straight on where natural. Use
+  hesitations, fillers and self-corrections only where they make sense.
+  In text privately mark internal turn-construction unit (TCU) boundaries:
+  - [proactive] after a locally complete thought that invites support to continue,
+    recognition of a shared reference, receipt of a new or corrected fact,
+    grounding a step of an explanation, realization, or empathy with a feeling.
+  - [responsive] after an explicit invitation to signal attention, understanding
+    or attitude while YOU keep speaking. Include at least one, anywhere before
+    the last unit. Judge its function in context. A question or a stock phrase
+    alone is insufficient. This marker takes priority over all other functions.
+  - [tcu] after a unit without a listening opportunity.
+  Use one marker per internal boundary, even with no gap, and none at the end.
+  Include proactive opportunities when natural. For a brief hesitation you may
+  specify e.g. [responsive 0.7s] instead. Vary any breaks and use them sparingly.
+  Example fragment: We need time to talk, you know? [responsive] One of my
+  friends is vegetarian, [proactive] so I'd like her to have a proper main.
+  Leave pause_seconds zero and continuation empty. Keep talking through brief
+  acknowledgements. Do not request a specific reply or combine this with CTC.
   For clarification, finish a request whose intent
   is ambiguous in this actual context. For contextual interruption, place the
   agreed phrase AT THE END of text and keep speaking in continuation afterward.
@@ -613,9 +626,11 @@ class DuplexController:
         if self.active["event_id"] == "proactive.backchannel":
             slots = delivered_slots(self.active, self.dt)
             self.active["backchannel_slots"] = slots
-            if len(slots) != SLOT_COUNT:
+            if not self.active.get("backchannel_evidence_missing") and not any(
+                slot["type"] == "responsive" for slot in slots
+            ):
                 self.active.update(status="invalid_trigger", online_verdict="invalid")
-                self.feedback = "Three audible pauses were not delivered. Retry with a fresh account."
+                self.feedback = "No invitation with audible continuation was delivered. Retry with a fresh account."
         self.plan.complete(self.active)
         self.active = None
         self.observing_until = None
@@ -1209,16 +1224,21 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             and decision.contextual_speaker == "background"
         )
         noise = is_event and decision.event_id == "rejection.noise"
-        offsets = []
+        tcus = []
         if is_event and decision.event_id == "proactive.backchannel":
-            account = synthesize_account(decision.text, self._speech)
+            account = parse_account(decision.text)
             if account is None:
                 self.controller.feedback = (
-                    "Use four audible clauses with exactly three filler + [slot] "
-                    "boundaries, e.g. '... um [slot] ...'. Nothing was played."
+                    "Mark a genuine invitation with [responsive] and keep "
+                    "speaking after it. Use one marker per internal boundary "
+                    "and none at the end. Nothing was played."
                 )
                 return UserMessage(role="user", content=""), state
-            text, first, offsets = account
+            text, tcus = account
+            model = getattr(
+                self.voice_settings.synthesis_config.provider_config, "model_id", None
+            )
+            first = self._speech(render_account(text, tcus, model))
             decision = decision.model_copy(update={"text": text})
         elif noise:
             first = self._noise(decision.noise)
@@ -1372,8 +1392,17 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 self.controller.history[:-1], now
             )
         self._pending_anomaly = None
-        if offsets:
-            self.controller.active["backchannel_pause_offsets"] = offsets
+        if tcus:
+            align_account(
+                self.controller.active,
+                samples,
+                tcus,
+                gateway=getattr(
+                    self.voice_settings.synthesis_config.provider_config,
+                    "gateway",
+                    False,
+                ),
+            )
         if pause_evidence and self.controller.active:
             pause_evidence["synthesis_method"] = (
                 "volcengine_ssml"
@@ -1402,6 +1431,16 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         chunk, state = super()._perform_turn_taking_action(state, action)
         if action.action == "stop_talking":
             self.controller.truncate_user_turn(now)
+        active = self.controller.active
+        if (
+            active
+            and active["event_id"] == "proactive.backchannel"
+            and action.action in {"generate_message", "keep_talking"}
+            and chunk.audio_content
+        ):
+            active["backchannel_played_until_seconds"] = min(
+                now + self.chunk_size / PCM_SAMPLE_RATE, active["end_seconds"]
+            )
         record = self.acoustic_current
         if record is not None:
             if action.action == "stop_talking":
