@@ -606,7 +606,7 @@ def build_parser():
             default=DEFAULT_DUPLEX_ANOMALY_DETECTION
             if subcommand is planning
             else None,
-            help="Passively assess played assistant speech without triggering reactions",
+            help="Assess played assistant speech without triggering reactions",
         )
     source = execution.add_mutually_exclusive_group()
     source.add_argument("--scenario", type=Path)

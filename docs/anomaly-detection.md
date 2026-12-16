@@ -96,3 +96,22 @@ and `missing_evidence` separately from confident Normal judgments.
 
 See the [acceptance report](anomaly-detection-acceptance.md) and
 [review findings](anomaly-detection-review.md).
+
+## Multiple segments and revisions
+
+If two assistant segments arrive before a check, the report can contain
+two rows with the same detection time. Each row covers one changed segment.
+An earlier segment receives an observation-only call without the later
+reply in context. The latest segment can share the ordinary decision. This
+can add calls, but never adds a user action.
+
+An anonymous transcript can arrive before speech. The detector keeps it
+pending until audio plays, ignoring the scheduler's initial silent greeting.
+A cancellation clears pending text. If recognition changes an amount from
+5 to 50, the new amount gets its own evidence time even if both judgments
+are Incorrect.
+
+A user backchannel leaves the floor with the assistant. If the model
+proposes Early Response without an unfinished user turn at onset, the
+report records `invalid_observation` with no suggestion. The ordinary
+user action is validated independently.
