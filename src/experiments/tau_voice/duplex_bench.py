@@ -533,6 +533,7 @@ def build_parser():
     """Expose event selection, preparation, execution and offline assessment."""
     from experiments.tau_voice.local_user_cli import add_parser as add_local_user_parser
     from tau2.config import (
+        DEFAULT_DUPLEX_ANOMALY_DETECTION,
         DEFAULT_DUPLEX_TICK_DURATION_SECONDS,
         DEFAULT_DUPLEX_USER_MODEL,
     )
@@ -588,7 +589,9 @@ def build_parser():
         subcommand.add_argument(
             "--anomaly-detection",
             action=argparse.BooleanOptionalAction,
-            default=False if subcommand is planning else None,
+            default=DEFAULT_DUPLEX_ANOMALY_DETECTION
+            if subcommand is planning
+            else None,
             help="Passively assess played assistant speech without triggering reactions",
         )
     source = execution.add_mutually_exclusive_group()

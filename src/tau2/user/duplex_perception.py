@@ -15,25 +15,42 @@ from tau2.voice.utils.audio_preprocessing import convert_to_pcm16, resample_audi
 
 # A partial amount such as $9 is not evidence of the $9,500 in a transcript.
 _WORD = re.compile(
-    r"[$€£¥]?\d+(?:[.,:]\d+)+%?|[\u3400-\u9fff]|[$€£¥]?[^\W\u3400-\u9fff]+%?"
+    r"(?:[+−-]\s*[$€£¥]?|[$€£¥][+−-]?)?\d+(?:[.,:]\d+)*%?(?![^\W\u3400-\u9fff])"
+    r"|[\u3400-\u9fff]|[$€£¥]?[^\W\u3400-\u9fff]+%?"
 )
+
+
+_SMALL_NUMBERS = {
+    word: str(i)
+    for i, word in enumerate(
+        "zero one two three four five six seven eight nine ten".split()
+    )
+}
+
+
+def _normalized_word(word: str) -> str:
+    folded = word.casefold()
+    return _SMALL_NUMBERS.get(folded, folded)
 
 
 def _aligned_prefix(native: str, asr: str) -> tuple[str, str]:
     """Match complete words while preserving spelling and punctuation."""
     words = list(_WORD.finditer(native))
-    heard = _WORD.findall(asr.casefold())
+    heard = _WORD.findall(asr)
     if not heard:
         return "", "missing_evidence"
     if not words:
         return asr, "ok"
     count = 0
     for token, hypothesis in zip(words, heard):
-        if token.group().casefold() != hypothesis:
+        if _normalized_word(token.group()) != _normalized_word(hypothesis):
             break
         count += 1
+    if not count:
+        return "", "alignment_uncertain"
     end = words[count].start() if count < len(words) else len(native)
-    return native[:end].rstrip(), "ok" if count == len(heard) else "alignment_uncertain"
+    status = "ok" if count == len(heard) else "alignment_uncertain"
+    return native[:end].rstrip(" \t\n+−-$€£¥"), status
 
 
 class PlayedAudioPerception:
@@ -62,8 +79,15 @@ class PlayedAudioPerception:
         self.has_new_evidence = False
         self.current = None
 
-    def start_user_turn(self):
-        """Keep speech heard after a user utterance in a new history entry."""
+    def start_user_turn(self, *, preserve_utterance=False, assistant_speaking=False):
+        """Keep an overlapping reply intact for alignment despite a user interruption."""
+        if preserve_utterance and self.current:
+            if self.current["utterance_ids"]:
+                return
+            if assistant_speaking:
+                # Without IDs, only continuous playback establishes overlap.
+                self.current["anonymous_overlap"] = True
+                return
         self.current = None
 
     def observe(self, chunk, start_seconds: float, *, user_unfinished=False):
@@ -82,6 +106,7 @@ class PlayedAudioPerception:
             self._pending_text.clear()
 
     def _append(self, chunk, start_seconds, user_unfinished):
+        """Associate transcript deltas and played frames with their original onset."""
         ids = tuple(chunk.utterance_ids or [])
         same = self.current is not None and self.current["utterance_ids"] == ids
         # Transcript deltas can precede playback. Do not attach the unnumbered
@@ -101,6 +126,8 @@ class PlayedAudioPerception:
         # transcribe growing trailing silence after an utterance has finished.
         audible = is_audible_chunk(chunk)
         if not ids and not chunk.content and not audible:
+            if same and self.current.get("anonymous_overlap"):
+                self.current = None
             return
         audio = resample_audio(
             convert_to_pcm16(
@@ -215,7 +242,7 @@ class PlayedAudioPerception:
                 asr_text=asr,
                 native_text=native,
                 text_source="aligned_native"
-                if native.strip()
+                if _WORD.search(native)
                 else "asr_of_played_audio",
                 user_was_mid_sentence_at_agent_onset=segment[
                     "user_was_mid_sentence_at_agent_onset"

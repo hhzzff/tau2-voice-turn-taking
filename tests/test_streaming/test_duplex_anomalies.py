@@ -40,10 +40,11 @@ def simulator(
     )
 
 
-def agent(text=None):
+def agent(text=None, *, uid=None):
     return AssistantMessage(
         role="assistant",
         content=text or "",
+        utterance_ids=[uid] if uid else None,
         contains_speech=text is not None,
         is_audio=True,
         audio_content=audio_bytes_to_string(
@@ -107,7 +108,7 @@ def test_wrong_day_observed_at_same_decision_without_future_words(
 
 
 def test_observe_during_user_speech_then_protected_and_empty_queue(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, voice
 ):
     def propose(payload):
         if "action" in payload["decision_schema"]["properties"]:
@@ -129,14 +130,6 @@ def test_observe_during_user_speech_then_protected_and_empty_queue(
         return dict(
             observation=label, action="speak", text="Never play me.", reason="test"
         )
-
-    monkeypatch.setattr(
-        "tau2.user.duplex_scenario_user.synthesize_voice",
-        lambda text, provider, config: AudioData(
-            data=np.full(PCM_SAMPLE_RATE, 1100, dtype="<i2").tobytes(),
-            format=config.output_audio_format,
-        ),
-    )
 
     def run(enabled):
         heard = ["Mm-hmm", "Mm-hmm let me stop you", "Mm-hmm let me stop you there"]
@@ -174,6 +167,11 @@ def test_observe_during_user_speech_then_protected_and_empty_queue(
         "Early Response",
     ]
     assert rows[1]["suggestion"] == "Reclaim Floor"
+    assert rows[2]["heard_text"] == "Mm-hmm let me stop you there"
+    assert rows[2]["supporting_words"] == "Mm-hmm let me stop you"
+    assert rows[2]["evidence_seconds"] == rows[1]["detection_seconds"]
+    assert rows[2]["audio_end_seconds"] == pytest.approx(3.0)
+    assert rows[2]["evidence_seconds"] < rows[2]["audio_end_seconds"]
     assert all(row["user_was_mid_sentence_at_agent_onset"] for row in rows)
     assert all(not row["shared_decision"] for row in rows)
     assert rows[0]["generation_time_seconds"] == 0.75
@@ -195,6 +193,11 @@ def test_extra_asr_failure_never_blocks_silence_only_plan(tmp_path, monkeypatch)
         {"event_id": "proactive.clarification", "status": "not_reached"}
     ]
     assert {row["status"] for row in report["anomaly_observations"]} == {"asr_failed"}
+    row = report["anomaly_observations"][0]
+    assert row["context"] == []
+    assert row["audio_start_seconds"] == 0
+    assert row["audio_end_seconds"] == pytest.approx(0.2)
+    assert row["evidence_seconds"] is row["supporting_words"] is None
 
 
 def test_share_next_normal_decision_and_flush_heard_tail_without_extra_turn(
@@ -244,7 +247,7 @@ def test_shared_call_failure_does_not_look_like_normal_observation(
 
 @pytest.mark.parametrize("onset_tick,unfinished", [(9, True), (10, False)])
 def test_question_during_last_held_pause_frame_and_after_release(
-    tmp_path, monkeypatch, onset_tick, unfinished
+    tmp_path, monkeypatch, onset_tick, unfinished, voice
 ):
     def propose(payload):
         if "user_was_mid_sentence_at_agent_onset" in payload:
@@ -262,13 +265,6 @@ def test_question_during_last_held_pause_frame_and_after_release(
             reason="Hesitate",
         )
 
-    monkeypatch.setattr(
-        "tau2.user.duplex_scenario_user.synthesize_voice",
-        lambda text, provider, config: AudioData(
-            data=np.full(PCM_SAMPLE_RATE, 1100, dtype="<i2").tobytes(),
-            format=config.output_audio_format,
-        ),
-    )
     prompts = providers(monkeypatch, ["Your booking number?"], propose)
     user = simulator(tmp_path, events=("proactive.completion",))
     state = user.get_init_state()
@@ -280,3 +276,51 @@ def test_question_during_last_held_pause_frame_and_after_release(
     assert row["user_was_mid_sentence_at_agent_onset"] is unfinished
     assert row["suggestion"] == ("Cooperate" if unfinished else "None")
     assert "secretpass" not in prompts[-1]
+
+
+@pytest.fixture
+def voice(monkeypatch):
+    monkeypatch.setattr(
+        "tau2.user.duplex_scenario_user.synthesize_voice",
+        lambda text, provider, config: AudioData(
+            data=np.full(PCM_SAMPLE_RATE, 1100, dtype="<i2").tobytes(),
+            format=config.output_audio_format,
+        ),
+    )
+
+
+@pytest.mark.parametrize("uid", ["same-reply", None])
+def test_user_interrupting_does_not_reset_assistant_wording_or_onset(
+    tmp_path, monkeypatch, voice, uid
+):
+    def propose(payload):
+        if not payload["recent_conversation"]:
+            return dict(action="wait", reason="Listen")
+        if "action" in payload["decision_schema"]["properties"]:
+            return dict(
+                action="trigger_event",
+                event_id="interruption.follow_up",
+                text="What time?",
+                reason="Check time",
+                observation="Normal",
+            )
+        return dict(observation="Incorrect" if "Friday" in str(payload) else "Normal")
+
+    prompts = providers(
+        monkeypatch, ["Booked for", "Booked for Friday", "Hello"], propose
+    )
+    user = simulator(tmp_path)
+    _, state = user.get_next_chunk(user.get_init_state(), agent())
+    chunk, state = user.get_next_chunk(state, agent("Booked for Saturday.", uid=uid))
+    assert any(chunk.get_audio_bytes())
+    _, state = user.get_next_chunk(state, agent("", uid=uid))
+    _, state = user.get_next_chunk(state, agent("Hello", uid="new-reply"))
+    first, continuation, fresh = user.save_report()["anomaly_observations"]
+    assert continuation["segment_id"] == first["segment_id"]
+    assert continuation["native_text"] == "Booked for Saturday."
+    assert continuation["status"] == "alignment_uncertain"
+    assert continuation["label"] is None
+    assert "Friday" not in "".join(prompts)
+    assert not continuation["user_was_mid_sentence_at_agent_onset"]
+    assert fresh["user_was_mid_sentence_at_agent_onset"]
+    assert fresh["heard_text"] == "Hello"

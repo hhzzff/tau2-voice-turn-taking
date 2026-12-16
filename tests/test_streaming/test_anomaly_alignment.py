@@ -172,3 +172,43 @@ def test_silent_tail_does_not_advance_the_evidence_clock(tmp_path, monkeypatch):
     )
     assert rows[-1]["evidence_seconds"] == 0.25
     assert all(row["heard_text"] == "Booked for" for row in rows)
+
+
+def test_unheard_sign_and_amount_stay_together(tmp_path, monkeypatch):
+    rows = replay(
+        tmp_path,
+        monkeypatch,
+        [tick("Balance: -50."), tick(), tick(), tick("−$5", uid="next")],
+        ["Balance", "Balance 50", "Balance -50", "$5"],
+    )
+    assert [row["heard_text"] for row in rows] == [
+        "Balance:",
+        "Balance:",
+        "Balance: -50.",
+        "",
+    ]
+    assert rows[1]["status"] == rows[3]["status"] == "alignment_uncertain"
+    assert rows[2]["status"] == "ok"
+
+
+def test_punctuation_only_transcript_uses_asr_with_correct_attribution(
+    tmp_path, monkeypatch
+):
+    (row,) = replay(tmp_path, monkeypatch, [tick("…")], ["Booked for Friday."])
+    assert row["text_source"] == "asr_of_played_audio"
+    assert row["heard_text"] == "Booked for Friday."
+    assert row["native_text"] == "…"
+
+
+def test_spoken_number_keeps_native_spelling(tmp_path, monkeypatch):
+    rows = replay(
+        tmp_path,
+        monkeypatch,
+        [tick("In 5 to 10 days."), tick("In five to ten days.", uid="next")],
+        ["In five to ten days", "In 5 to 10 days"],
+    )
+    assert [row["heard_text"] for row in rows] == [
+        "In 5 to 10 days.",
+        "In five to ten days.",
+    ]
+    assert all(row["status"] == "ok" for row in rows)
