@@ -459,7 +459,9 @@ def _run(args):
                 from tau2.utils.llm_utils import duplex_text_route
 
                 with duplex_text_route(args.judge_route or args.route):
-                    assessment = judge_report(scenario, assessment, args.judge_model)
+                    assessment = judge_report(
+                        scenario, assessment, args.judge_model, reuse_online=True
+                    )
             (args.output / "assessment.json").write_text(
                 json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"
             )

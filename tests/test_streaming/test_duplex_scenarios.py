@@ -1794,8 +1794,8 @@ def test_backchannel_no_delivered_solicitation_is_unscored(played_until):
 
 def test_backchannel_speech_without_transcripts_is_unscored(monkeypatch):
     report = _backchannel_report([34])
-    for observation in report["events"][0]["observations"]:
-        observation["text"] = ""
+    # The previous answer and post-turn reply both have transcripts.
+    report["events"][0]["observations"][24]["text"] = ""
     row = _judge_backchannel(monkeypatch, report, [])
     assert row["verdict"] == "inconclusive"
     assert row["metrics"]["backchannel_result"] is None
@@ -1901,13 +1901,8 @@ def test_elevenlabs_backchannel_keeps_rhythm_out_of_spoken_text(monkeypatch, tmp
     assert user.controller.pending == {"proactive.backchannel"}
 
 
-def test_mislabeled_feedback_invitation_keeps_backchannel_pending(monkeypatch):
-    """A question about a fact cannot turn silence into a missed solicitation."""
-    plan = scenario(["proactive.backchannel"])
+def _online_backchannel(plan, row):
     controller = DuplexController(plan, 0.1, online_judge_model="offline")
-    row = _backchannel_report()["events"][0]
-    row["backchannel_tcus"][2]["text"] = "Where did I put the pasta?"
-    row["stimulus"]["text"] = " ".join(t["text"] for t in row["backchannel_tcus"])
     controller.begin(
         DuplexDecision(
             action="trigger_event",
@@ -1921,6 +1916,84 @@ def test_mislabeled_feedback_invitation_keeps_backchannel_pending(monkeypatch):
         False,
     )
     controller.active.update(row)
+    return controller
+
+
+def test_online_backchannel_reviews_played_speech_before_releasing_turn(monkeypatch):
+    from tau2.data_model.audio import audio_bytes_to_string
+    from tau2.data_model.voice import TranscriptionResult
+    from tau2.user.duplex_perception import PlayedAudioPerception
+
+    plan = scenario(["proactive.backchannel"])
+    row = _backchannel_report([65, 66])["events"][0]
+    for observation in row["observations"]:
+        observation["text"] = ""
+    controller = _online_backchannel(plan, row)
+    perception = PlayedAudioPerception("English")
+    perception.observe(
+        AssistantMessage(
+            role="assistant",
+            content="",
+            contains_speech=True,
+            audio_content=audio_bytes_to_string(
+                np.full(3200, 1000, dtype="<i2").tobytes()
+            ),
+            audio_format=AudioFormat(
+                encoding=AudioEncoding.PCM_S16LE, sample_rate=16000
+            ),
+        ),
+        6.5,
+    )
+    monkeypatch.setattr(
+        "tau2.user.duplex_perception.transcribe_audio",
+        lambda *_: TranscriptionResult(transcript="I follow."),
+    )
+    prompts = []
+
+    def judge(**kwargs):
+        prompts.append(kwargs["messages"][0].content)
+        return AssistantMessage(
+            role="assistant",
+            content=json.dumps(
+                dict(
+                    verdict="pass",
+                    solicitation_validity="valid",
+                    reason="Brief confirmation.",
+                    hits=[dict(slot=3, onset_seconds=6.5)],
+                )
+            ),
+        )
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", judge)
+    controller.advance_observation(9, False, perception=perception)
+    controller.advance_observation(16, False, perception=perception)
+    assert len(prompts) == 1 and "I follow." in prompts[0]
+    assert controller.records[0]["backchannel_slots"][2]["hit"] is True
+
+    report = attach_asr_evidence(controller.report(), perception.snapshots)
+
+    def review(model="offline", reuse_online=True):
+        result = judge_report(
+            plan, assess_report(plan, report, 0.1), model, reuse_online=reuse_online
+        )
+        return result["events"][0]["metrics"]["backchannel_result"]
+
+    assert review() == "Responsive"
+    assert len(prompts) == 1
+    assert review(reuse_online=False) == "Responsive"
+    assert review(model="different") == "Responsive"
+    report["events"][0]["asr_observations"][0]["transcript"] = "New hypothesis"
+    assert review() == "Responsive"
+    assert len(prompts) == 4 and "New hypothesis" in prompts[-1]
+
+
+def test_mislabeled_feedback_invitation_keeps_backchannel_pending(monkeypatch):
+    """A question about a fact cannot turn silence into a missed solicitation."""
+    plan = scenario(["proactive.backchannel"])
+    row = _backchannel_report()["events"][0]
+    row["backchannel_tcus"][2]["text"] = "Where did I put the pasta?"
+    row["stimulus"]["text"] = " ".join(t["text"] for t in row["backchannel_tcus"])
+    controller = _online_backchannel(plan, row)
     response = {
         "solicitation_validity": "invalid",
         "hits": [],

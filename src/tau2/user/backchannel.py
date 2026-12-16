@@ -2,6 +2,10 @@
 
 import math
 import re
+from itertools import groupby
+from typing import Literal
+
+from pydantic import BaseModel
 
 from tau2.config import (
     DEFAULT_DUPLEX_BACKCHANNEL_CAP_SECONDS,
@@ -14,7 +18,15 @@ from tau2.user import acoustic_clarification
 _BOUNDARY = re.compile(r"\[(proactive|responsive|tcu)(?: ([01]\.\d{1,2}s))?\]")
 
 
-def parse_account(text):
+class TCU(BaseModel):
+    """One spoken unit with its private boundary label and optional pause."""
+
+    text: str
+    kind: Literal["proactive", "responsive", "tcu"]
+    pause: str | None
+
+
+def parse_account(text: str) -> tuple[str, list[TCU]] | None:
     """Strip private TCU markers and require a solicitation with a continuation."""
     pieces = _BOUNDARY.split(text)
     parts = [part.strip() for part in pieces[::3]]
@@ -24,10 +36,15 @@ def parse_account(text):
         for part in parts
     ):
         return None
-    return " ".join(parts), list(zip(parts, [*kinds, "tcu"], [*pieces[2::3], None]))
+    return " ".join(parts), [
+        TCU(text=part, kind=kind, pause=pause)
+        for part, kind, pause in zip(
+            parts, [*kinds, "tcu"], [*pieces[2::3], None], strict=True
+        )
+    ]
 
 
-def render_account(text, tcus, model):
+def render_account(text: str, tcus: list[TCU], model: str | None) -> str:
     """Only pass optional breaks to ElevenLabs models supporting SSML pauses."""
     if model not in {
         "eleven_multilingual_v2",
@@ -36,11 +53,12 @@ def render_account(text, tcus, model):
     }:
         return text
     return " ".join(
-        f'{part} <break time="{pause}" />' if pause else part for part, _, pause in tcus
+        f'{tcu.text} <break time="{tcu.pause}" />' if tcu.pause else tcu.text
+        for tcu in tcus
     )
 
 
-def align_account(row, samples, tcus, *, gateway):
+def align_account(row, samples, tcus: list[TCU], *, gateway) -> None:
     """Map each TCU in the single clean waveform onto the simulation clock."""
     text = row["stimulus"]["text"]
     rate = PCM_SAMPLE_RATE
@@ -51,7 +69,8 @@ def align_account(row, samples, tcus, *, gateway):
         response = acoustic_clarification.forced_alignment(
             samples, rate, text, gateway=gateway
         )
-        for part, kind, _ in tcus:
+        for tcu in tcus:
+            part = tcu.text
             span = acoustic_clarification.KeywordAnnotation(
                 text=part, start_char=cursor, end_char=cursor + len(part)
             )
@@ -61,7 +80,7 @@ def align_account(row, samples, tcus, *, gateway):
             aligned.append(
                 {
                     "text": part,
-                    "type": None if kind == "tcu" else kind,
+                    "type": None if tcu.kind == "tcu" else tcu.kind,
                     "start_seconds": round(start + first / rate, 6),
                     "end_seconds": round(start + last / rate, 6),
                 }
@@ -192,10 +211,35 @@ def measure_backchannel(row, observations, tick):
                 if slot["window_start_seconds"] <= t <= slot["window_end_seconds"]:
                     slot["candidate_onsets_seconds"].append(t)
         previous = o.get("speaking")
+    row["candidate_transcript_missing"] = not _candidates_transcribed(
+        slots, observations, row.get("asr_observations", []), tick
+    )
     if row.get("audio_evidence_missing"):
         row.update(
             verdict="inconclusive", reason="Assistant activity could not be verified."
         )
+
+
+def _candidates_transcribed(slots, observations, snapshots, tick):
+    """Each eligible speech run needs its own text, even beyond the slot window."""
+    onsets = {t for s in slots for t in s["candidate_onsets_seconds"]}
+    for speaking, group in groupby(observations, key=lambda o: o.get("speaking")):
+        if not speaking:
+            continue
+        run = list(group)
+        start = run[0]["seconds"]
+        if start not in onsets or any((o.get("text") or "").strip() for o in run):
+            continue
+        end = run[-1]["seconds"] + tick
+        if not any(
+            not segment.get("error")
+            and (segment.get("transcript") or "").strip()
+            and segment.get("audio_start_seconds", end) < end - 1e-6
+            and segment.get("audio_end_seconds", start) > start + 1e-6
+            for segment in snapshots
+        ):
+            return False
+    return True
 
 
 def clear_backchannel_result(row):

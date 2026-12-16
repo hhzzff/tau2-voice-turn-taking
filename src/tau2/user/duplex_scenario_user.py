@@ -639,6 +639,11 @@ class DuplexController:
         row = self.active
         report = {"status": "complete", "events": [row]}
         if perception is not None and self.online_judge_model:
+            if any(o.get("speaking") for o in row["observations"]):
+                try:
+                    perception.history(self.history, row["observation_end_seconds"])
+                except RuntimeError as error:
+                    row["online_asr_error"] = str(error)
             report = attach_asr_evidence(report, perception.snapshots)
         reviewed = assess_report(self.scenario, report, self.dt)
         result = reviewed["events"][0]
@@ -646,6 +651,12 @@ class DuplexController:
             route = self.online_judge_route
             with duplex_text_route(route) if route else nullcontext():
                 judge_report(self.scenario, reviewed, self.online_judge_model)
+        if result["verdict"] in {"pass", "fail"}:
+            row.update(
+                online_judgment=result["event_judgment"],
+                online_judge_model=result["judge_model"],
+                online_input_sha256=result["judge_input_sha256"],
+            )
         row["backchannel_slots"] = result["backchannel_slots"]
         if "user_speech_end_seconds" in result:
             row["user_speech_end_seconds"] = result["user_speech_end_seconds"]
