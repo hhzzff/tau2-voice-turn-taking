@@ -15,9 +15,9 @@ uv run python -m experiments.tau_voice.duplex_bench run \
   --events rejection.noise --no-proactive-opportunities
 ```
 
-`--route official` 是默认渠道。仅配置 `TERUMI_BT_AK` 或同时配置两类凭据均不会启用 ModelHub。默认用户模型为 `gpt-6.1-terra`，沿用 `reasoning_effort=none`。没有 Terra 访问权限时可像上例一样单独指定用户模型和 judge。普通场景默认用 Volcengine TTS（`VOLCENGINE_TTS_API_KEY`）通过 SSML 合成停顿。也可指定 `--tts-provider elevenlabs` 并设置 `ELEVENLABS_API_KEY`，需要第二位说话人的事件请传入可用的 `--background-voice`。官方声学澄清的词对齐使用 ElevenLabs，需额外配置其凭据。
+`--route official` 是默认渠道。仅配置 `TERUMI_BT_AK` 或同时配置两类凭据均不会启用 ModelHub。默认用户模型为 `gpt-6.1-terra`，沿用 `reasoning_effort=none`。没有 Terra 访问权限时可像上例一样单独指定用户模型和 judge。普通场景默认用 Volcengine TTS（`VOLCENGINE_TTS_API_KEY`）通过 SSML 合成停顿。也可指定 `--tts-provider elevenlabs` 并设置 `ELEVENLABS_API_KEY`，需要第二位说话人的事件请传入可用的 `--background-voice`。声学澄清和助手附和的词对齐使用 ElevenLabs。即使选择其他 TTS，运行这两项也需要 ElevenLabs 对齐权限。
 
-`--route modelhub`（别名 `--byted-gateway`）显式选择内部渠道。配置 `TERUMI_BT_AK`，使用该凭据有权访问的文本部署名。模型名与渠道分开传入。实时语音支持 OpenAI Realtime 协议，默认音频模型为 `gpt-realtime-2.1`。用户 TTS、Scribe ASR 和声学澄清的词对齐走 ModelHub 的 ElevenLabs 接口。
+`--route modelhub`（别名 `--byted-gateway`）显式选择内部渠道。配置 `TERUMI_BT_AK`，使用该凭据有权访问的文本部署名。模型名与渠道分开传入。实时语音支持 OpenAI Realtime 协议，默认音频模型为 `gpt-realtime-2.1`。用户 TTS、Scribe ASR、声学澄清和助手附和的词对齐走 ModelHub 的 ElevenLabs 接口。
 
 ```bash
 uv run python -m experiments.tau_voice.duplex_bench run \
@@ -246,11 +246,34 @@ Terra 的助手侧对话文本默认来自模拟器**已经收到并播放的助
 
 #### 助手附和的机会和判分
 
-`proactive.backchannel` 的用户在同一个话轮里讲四段相关内容。前三段各以一个口水词收尾，例如「我查过路线了，嗯 [slot] 回来可以坐公交，啊 [slot] 晚餐打算大家分着吃，呃 [slot] 还得给吃素的朋友留份主菜」。实际脚本仍需满足最低有声时长。模拟器分段合成，去掉首尾静音后在三个标记处各留 1.2 秒，标记不会读出来。脚本能证明请求了口水词，是否合成清楚仍需试听。
+用 ElevenLabs 整段合成用户话轮。下面的命令单独运行助手附和，使用试听 F 的模型和音色。先配置 `ELEVENLABS_API_KEY` 及所选用户模型、助手和裁判的凭据。
 
-报告的 `backchannel_slots` 按播放 tick 记录停顿起止，`user_speech_end_seconds` 记录最后有声帧的结束时间，`end_seconds` 记录整段播放结束时间。三个停顿都要有前后语音佐证，缺失时保留无效尝试并重试。缺少标记的旧录音不能按新标准判失败。
+```bash
+uv run python -m experiments.tau_voice.duplex_bench run \
+  --events proactive.backchannel --no-proactive-opportunities --language English \
+  --tts-provider elevenlabs --tts-model eleven_flash_v2_5 --primary-voice EXAVITQu4vr4xnSDxMaL
+```
 
-停顿前后各放宽 0.3 秒，限用户话轮内新起的助手语音。语义裁判排除残句、抢话和正常答复，返回命中的 `hit_slots`。同一机会只计一次，命中至少一处即通过。事件的 `metrics` 记录 `slot_count`、`hit_count` 和 `hit_rate`。例如一次命中时分别为 3、1 和 1/3。证据不足时命中数和比例为 null。
+用户在局部表达完整、自己还要接着说的话轮构建单位（TCU）末尾标记机会。续说支持、识别确认、信息接收、渐进理解、认知更新和情感共鸣都可以触发 `[proactive]`。邀请听者简短反馈时用 `[responsive]`，即使同时符合其他功能也只标一次。每条样本至少有一次邀请，位置不限。没有机会的中间边界用 `[tcu]`，最终交接处不标。用户提示里的标记只供模拟器使用。
+
+> We can share a few dishes. [proactive] I want everyone to have time to talk, you know? [responsive] One of my friends is vegetarian, [proactive] so I'll make sure she has a full meal.
+
+语速、犹豫和停顿随语境变化。上例中 `vegetarian` 后面可以紧接 `so`。报告用词级对齐和实际播放记录确定每个机会。下一个 TCU 即使没有附和机会，也决定当前窗口的终点。所有时间都用模拟时钟。
+
+```text
+start = TCU_end - 300 ms
+end   = min(next_TCU_start + 500 ms, TCU_end + 1500 ms)
+```
+
+窗口两端都包含。助手新发言必须在窗口内、且在用户最后一个词结束前开始，可以延续到窗口外。语义裁判根据对话判断是否为简短附和，排除上一轮残句、抢话、建议与交接后的回答。窗口重叠时一声附和只能归给语义对应的一处。同一处回应多次只算一次。
+
+| `metrics.backchannel_result` | 条件 | 判定 | 三次主动机会、一次邀请时的 `proactive_rate` 示例 |
+| --- | --- | --- | --- |
+| Proactive | 至少命中一次主动机会 | 通过 | 主动命中两次，邀请是否命中都为 2/3 |
+| Responsive | 只命中邀请 | 通过 | 0/3 |
+| Missed | 有效样本中没有命中 | 失败 | 0/3 |
+
+`backchannel_slots` 逐项记录类型、TCU 时间、窗口、候选发言起点和命中情况。主动附和率只统计主动机会，分母为零时为 `null`。没有有效机会或没有送达邀请时重试。对齐缺失、旧录音缺少标记或判分证据不足时保留未判定结果。
 
 
 ## 可选的配置文件
