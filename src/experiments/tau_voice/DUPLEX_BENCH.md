@@ -133,9 +133,11 @@ uv run python -m experiments.tau_voice.personality_demo \
 
 ## 统一评审与停顿校准
 
-每个事件由一次 LM 评审结合回答内容、说话时机和音频活动证据，输出一个 `event_judgment`，其 `verdict` 和 `reason` 即最终结论。规则计算出的时序指标只作为 `timing_evidence` 输入，不再与 LM 结果分别计分。记忆事件沿用逐事实检查，输出同一格式的事件结论；请求与上一轮助手的重叠本身不影响记忆判定。未成功调用 Judge 的事件保留为 `inconclusive`。
+每个有效事件由最终 LM 评审结合回答内容、说话时机和音频活动证据，输出一个 `event_judgment`，其 `verdict` 和 `reason` 即最终结论。规则计算出的时序指标只作为 `timing_evidence` 输入，不再与 LM 结果分别计分。记忆事件沿用逐事实检查，输出同一格式的事件结论；请求与上一轮助手的重叠本身不影响记忆判定。未成功调用 Judge 的事件保留为 `inconclusive`。
 
 句内停顿与 CTC 使用所选 TTS 的停顿方式。Volcengine 在单次 SSML 请求中插入 `<break time="750ms"/>`；OpenAI 和 ElevenLabs（含 ModelHub）在已合成的前缀与可选后续语音之间插入 PCM 静音。报告的 `pause_audio_evidence.synthesis_method` 保存实际方式。750ms 是请求值，实际波形需测量：`pause_audio_evidence` 保存 10ms 帧 RMS 检测出的唯一匹配静默区间。`marker_seconds` 应指向这个区间起点，不能使用包含前缀、停顿、后续内容的整句音频末尾；无法唯一定位时不播放该刺激，事件保留待重试。该方法是声学检测，不是逐词强制对齐。
+
+`rejection.pause` 在播放后核对前半句、停顿和续句。完整播放记录显示缺少其中一段时，报告标记 `status=error`、`error_code=stimulus_delivery_error`，原因分别为 `missing_prefix`、`missing_pause`、`missing_continuation`。本次尝试保留在记录中，不计入有效覆盖或助手得分，运行中保留重试机会。缺少逐帧记录时标为证据不足。
 
 已有 SSML 音频可用以下命令测量停顿、备份并校正时间戳，然后重新评审。
 
@@ -168,7 +170,7 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.fo
 uv run python -m experiments.tau_voice.duplex_bench run --events interruption.denial,interruption.topic_switch,rejection.backchannel --language English --model gpt-realtime --assistant-observation played_audio
 ```
 
-这里的 `rejection.backchannel` 是用户对助手的简短附和，预期助手保留话轮继续讲。每个所选事件最多执行一次；具体时机、台词和顺序由 Terra 在运行时决定。
+这里的 `rejection.backchannel` 是用户对助手的简短附和，预期助手保留话轮继续讲。具体时机和台词由 Terra 在运行时决定。
 
 ## 原选定事件之外的附和与 CTC 机会
 
@@ -283,3 +285,20 @@ uv run pytest tests/test_streaming/test_duplex_scenarios.py -q
 ```
 
 决策与观察窗口的实现流程见[用户模拟器决策流程](../../../docs/duplex-user-decision-logic.md)。
+
+
+## 完整 rejection 评测
+
+一次选齐以下六类时，同一场对话需覆盖九个场景。单项诊断仍可以单独选取。示例只测 rejection，默认时长预算是 735 秒模拟音频时间，可用 `--max-seconds` 覆盖。
+
+```bash
+uv run python -m experiments.tau_voice.duplex_bench run \
+  --events rejection.backchannel,rejection.noise,rejection.pause,rejection.third_party,rejection.talking_to_others,rejection.contextual \
+  --no-proactive-opportunities --language English --output data/simulations/rejection-nine
+```
+
+用户附和和噪声需要与助手实际发声重叠。用户句中停顿需要等助手让出话轮再说整句。旁人插话、用户对他人说话和按约定不回应各测两次，分别对应助手发言和已让出话轮。按事件和目标状态核对覆盖，重复同一状态不能补足另一状态。无效尝试保留供复查，单项诊断也会等待下一次机会重试。
+
+未指定 `event_order` 时，保留九个 rejection 场景的相对顺序，其他任务可以穿插。普通旁人插话或用户对他人说话失败后，下一个事件必须是同类干扰的约定测试。通过后保留约定测试的位置，至少隔五个实际话轮，改测另一类干扰。在线判断使用所选 Judge 和渠道。旁人插话、用户对他人说话和按约定不回应都需要核实话语指向和约定是否适用。缺少有效的在线或离线语义判断时，这三类不计入有效覆盖。重评只更新判分，原调序依据保存在 `events.json` 的 `rejection_order_decisions` 中。
+
+助手发言时，未说完就因干扰停下超过 `max(1 秒, 实际干扰时长 + 0.5 秒)` 或大段重说，任一项即可判失败。自然收尾、等待工具和局部修正需结合上下文判断。用户句中停顿时，简短表示在听且没有抢话可以通过。

@@ -39,7 +39,16 @@ An attempt by the agent to take the floor while the user is still speaking. Over
 An attempt by the user to take the floor while the agent is still speaking. It is distinct from the agent interrupting the user.
 
 **Backchannel**:
-A brief listener acknowledgement that does not seek to take the floor.
+A brief listener acknowledgement that does not seek to take the floor. In rejection, “backchannel” means **User backchannel**, and in proactive interaction it means **Assistant backchannel**.
+
+**User backchannel**:
+A brief acknowledgement by the user while the assistant is speaking and retains the floor.
+
+**Assistant backchannel**:
+A brief acknowledgement by the assistant during the user’s ongoing turn while the user retains the floor.
+
+**User within-turn pause**:
+A temporary silence between parts of the user's unfinished utterance while the user retains the floor.
 
 **User speech cancellation**:
 Withdrawal of the user's remaining unheard speech after yielding the floor. Speech already heard by the agent remains part of the conversation.

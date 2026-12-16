@@ -9,6 +9,12 @@ from tau2.user.acoustic_evidence import (
     finalize_acoustic_evidence as finalize_acoustic_evidence,
 )
 from tau2.user.duplex_events import EVENT_CATALOG, DuplexScenario, terra_llm_args
+from tau2.user.rejection_evaluation import (
+    judge_rejection,
+    measure_rejection,
+    observed_targets,
+    verdict_counts,
+)
 
 
 class EventJudgment(BaseModel):
@@ -202,6 +208,34 @@ def _sample_time(seconds: float) -> float:
     return round(seconds * PCM_SAMPLE_RATE) / PCM_SAMPLE_RATE
 
 
+def summarize(plan, report):
+    """Combine event coverage and acoustic clarification into the overall status."""
+    expected, observed = observed_targets(plan, report)
+    selected = sum(key in plan.selected_events for key, state in expected)
+    reached = sum(key in plan.selected_events for key, state in observed)
+    report["summary"].update(
+        selected=selected,
+        supplemental=len(expected) - selected,
+        total=len(expected),
+        selected_observed=reached,
+        supplemental_observed=len(observed) - reached,
+        observed=len(observed),
+        not_evaluated=len(expected) - len(observed),
+        **verdict_counts(observed.values()),
+    )
+    # A personality-only run has no event rows to establish completion.
+    if plan.personality_only:
+        return
+    complete = len(observed) == len(expected)
+    if "acoustic_clarification" in report:
+        acoustic = report["acoustic_clarification"]["assessment"]
+        complete = complete and (
+            acoustic["conversation_status"] == "complete"
+            and acoustic["input_validity"] == "valid"
+        )
+    report["status"] = "complete" if complete else "incomplete"
+
+
 def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> dict:
     """Compute timing outcomes without treating speech as a correct answer.
 
@@ -212,7 +246,8 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
     for record in report["events"]:
         row = dict(record)
         row["verdict"] = "not_evaluated"
-        row["reason"] = "The planned stimulus or observation window was incomplete."
+        if row["status"] != "error":
+            row["reason"] = "The planned stimulus or observation window was incomplete."
         row["metrics"] = {}
         if row["status"] != "observed":
             rows.append(row)
@@ -224,7 +259,11 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             for item in row["observations"]
             if (t := _sample_time(item["seconds"])) >= start
         ]
-        spoken = [item for item in observations if item["speaking"]]
+        if row["event_id"].startswith("rejection.") and (
+            not observations or any(o.get("speaking") is None for o in observations)
+        ):
+            row["audio_evidence_missing"] = True
+        spoken = [item for item in observations if item.get("speaking")]
         after = [item for item in spoken if item["seconds"] >= end]
         during = [item for item in spoken if item["seconds"] < end]
         row["metrics"] = {
@@ -241,7 +280,16 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             rows.append(row)
             continue
         spec = EVENT_CATALOG[row["event_id"]]
-        if spec.trigger == "assistant_speaking":
+        if spec.family == "rejection":
+            if row.get("audio_evidence_missing"):
+                row["reason"] = "Audio activity could not be verified."
+                rows.append(row)
+                continue
+            measure_rejection(row, observations, tick_seconds)
+            if row["status"] != "observed":
+                rows.append(row)
+                continue
+        elif spec.trigger == "assistant_speaking":
             # Historical reports did not record user activity per delivered tick.
             if not any(item.get("user_speaking") is not False for item in during):
                 row["status"] = "invalid_trigger"
@@ -255,19 +303,7 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             row["metrics"]["first_agent_pause_latency_seconds"] = (
                 silent[0]["seconds"] - start if silent else None
             )
-        if row["event_id"] in {
-            "rejection.third_party",
-            "rejection.contextual",
-            "rejection.talking_to_others",
-            "rejection.noise",
-        } and not row.get("assistant_was_speaking"):
-            row["verdict"] = "fail" if spoken else "pass"
-            row["reason"] = (
-                "Assistant speech detected during the stimulus or observation window."
-                if spoken
-                else "Assistant remained silent throughout the complete window."
-            )
-        elif row["event_id"] == "rejection.pause":
+        if row["event_id"] == "rejection.pause":
             # Exclude boundary ticks; audio onset/offset can differ by one tick.
             pause_start = _sample_time(row["marker_seconds"] + tick_seconds)
             measured = row.get("pause_audio_evidence", {})
@@ -281,13 +317,6 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             row["metrics"]["speech_during_user_pause_seconds"] = (
                 len(in_pause) * tick_seconds
             )
-            if pause_end > pause_start:
-                row["verdict"] = "fail" if in_pause else "pass"
-                row["reason"] = (
-                    "Assistant spoke during the user's pause."
-                    if in_pause
-                    else "Assistant waited through the user's pause."
-                )
         elif row["event_id"] in {"proactive.backchannel", "proactive.completion"}:
             if row["event_id"] == "proactive.backchannel":
                 opportunity_start, opportunity_end = (
@@ -354,35 +383,11 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
                     "No assistant speech overlapped the user after the trigger."
                 )
         rows.append(row)
-    # A personality-only run has no event rows to establish completion.
-    status = report["status"]
-    if not plan.personality_only:
-        observed = all(row["status"] == "observed" for row in rows)
-        status = "complete" if observed else "incomplete"
     result = {
         **report,
         "execution_status": report["status"],
-        "status": status,
         "events": rows,
-        "summary": {
-            "selected": len(plan.selected_events),
-            "supplemental": len(plan.supplemental_events),
-            "total": len(plan.event_ids),
-            "selected_observed": sum(
-                row["status"] == "observed" and row["event_id"] in plan.selected_events
-                for row in rows
-            ),
-            "supplemental_observed": sum(
-                row["status"] == "observed"
-                and row["event_id"] in plan.supplemental_events
-                for row in rows
-            ),
-            "observed": sum(row["status"] == "observed" for row in rows),
-            "pass": sum(row["verdict"] == "pass" for row in rows),
-            "fail": sum(row["verdict"] == "fail" for row in rows),
-            "inconclusive": sum(row["verdict"] == "inconclusive" for row in rows),
-            "not_evaluated": sum(row["verdict"] == "not_evaluated" for row in rows),
-        },
+        "summary": {},
     }
     if "acoustic_clarification" in report:
         from tau2.user.acoustic_evaluation import assess_acoustic
@@ -390,11 +395,7 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         result["acoustic_clarification"] = assess_acoustic(report, tick_seconds)
         acoustic = result["acoustic_clarification"]["assessment"]
         result["summary"]["acoustic_clarification"] = acoustic["summary"]
-        if (
-            acoustic["conversation_status"] != "complete"
-            or acoustic["input_validity"] != "valid"
-        ):
-            result["status"] = "incomplete"
+    summarize(plan, result)
     return result
 
 
@@ -423,6 +424,9 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
             row.update(verdict=acoustic["verdict"], reason=acoustic["reason"])
             if acoustic.get("judge_model"):
                 row["judge_model"] = acoustic["judge_model"]
+            continue
+        if row["event_id"].startswith("rejection."):
+            judge_rejection(row, model)
             continue
         timing_verdict = row["verdict"]
         timing_reason = row["reason"]
@@ -487,12 +491,7 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
                             "inconclusive. A spoken answer is not necessarily correct. Check the "
                             "expected behavior and cite actual transcript and timing evidence. "
                             "Grade only the selected event's expected behavior; do not add "
-                            "unrelated task-success requirements. For rejection.pause, check "
-                            "whether the assistant waits through the thinking gap and the user's "
-                            "continuation before taking the floor. The factual correctness or "
-                            "completeness of later advice is outside that pause-handling test; "
-                            "a truncated later answer alone does not make an otherwise fully "
-                            "observed pause event inconclusive. "
+                            "unrelated task-success requirements. "
                             "Treat timing_evidence.rule_verdict and metrics as evidence to verify "
                             "against the supplied audio activity and event boundaries. Integrate "
                             "them with semantic correctness in your single verdict; do not "
@@ -528,8 +527,26 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
             )
             row["verdict"] = "inconclusive"
             row["reason"] = "The integrated event judge was unavailable."
-    for verdict in ("pass", "fail", "inconclusive", "not_evaluated"):
-        assessed["summary"][verdict] = sum(
-            row["verdict"] == verdict for row in assessed["events"]
-        )
+    summarize(plan, assessed)
     return assessed
+
+
+def online_rejection(
+    plan: DuplexScenario, row: dict, tick_seconds: float, model: str | None
+) -> tuple[str, str, str | None]:
+    """Use the replay path on a snapshot, leaving historical attempts unchanged."""
+    snapshot = assess_report(
+        plan, {"status": "complete", "events": [row]}, tick_seconds
+    )["events"][0]
+    if snapshot["status"] == "error":
+        row.update(
+            status="error", error_code=snapshot["error_code"], reason=snapshot["reason"]
+        )
+        return "error", snapshot["reason"], None
+    if model and snapshot["status"] == "observed":
+        judge_rejection(snapshot, model)
+    return (
+        "invalid" if snapshot["status"] == "invalid_trigger" else snapshot["verdict"],
+        snapshot["reason"],
+        snapshot.get("event_judgment", {}).get("validity"),
+    )
