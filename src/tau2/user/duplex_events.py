@@ -249,6 +249,7 @@ class DuplexScenario(BaseModel):
     event_guidance: dict[str, str] = Field(default_factory=dict)
     transcription_model: TranscriptionModel = DEFAULT_DUPLEX_TRANSCRIPTION_MODEL
     decision_interval_seconds: float = Field(default=1.0, ge=0.2, le=10)
+    anomaly_detection: bool = False
     assistant_observation: Literal["played_audio", "proportional"] = "played_audio"
     memory_response_timeout_seconds: float = Field(
         default=DEFAULT_DUPLEX_MEMORY_RESPONSE_TIMEOUT_SECONDS, ge=20
@@ -260,6 +261,8 @@ class DuplexScenario(BaseModel):
     @model_validator(mode="after")
     def canonical_events(self):
         """Normalize coverage and validate an optional execution order."""
+        if self.anomaly_detection and self.assistant_observation != "played_audio":
+            raise ValueError("Anomaly detection requires played_audio perception")
         if self.selected_events or (
             self.acoustic_clarification is None and self.personality is None
         ):

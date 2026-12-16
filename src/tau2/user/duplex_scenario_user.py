@@ -19,6 +19,7 @@ from tau2.data_model.audio import (
 )
 from tau2.data_model.message import TurnTakingAction, UserMessage
 from tau2.data_model.voice import VolcengineTTSConfig
+from tau2.user import duplex_anomalies
 from tau2.user.acoustic_clarification import degrade_utterance, pcm_wav, prepare_noise
 from tau2.user.backchannel import (
     BackchannelSpeechTracker,
@@ -298,6 +299,7 @@ class DuplexController:
         self.prepared = set()
         self.records = []
         self.decisions = []
+        self.anomaly_observations = []
         self.history = []
         self.has_task_turn = False
         self.active: dict | None = None
@@ -835,6 +837,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.synthesis_records = []
         self.active_speaker = "primary"
         self.next_check = 0
+        self.next_observation = 0
         self.consecutive_errors = 0
         self.assistant_speaking = False
         self.last_user_speaking = False
@@ -868,6 +871,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.acoustic_assistant_observations = []
         self.acoustic_current = None
         self.next_check = 0
+        self.next_observation = 0
         self.consecutive_errors = 0
         self.last_user_speaking = False
         self.last_stimulus_audible = False
@@ -997,34 +1001,101 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         }
         return policy, payload
 
+    def _request(self, policy, payload, call_name, row):
+        """Keep observer failures separate from validated runtime actions."""
+        if row:
+            policy = duplex_anomalies.add_observation(policy, payload, row)
+        try:
+            result = generate(
+                model=self.scenario.user_model,
+                messages=[
+                    UserMessage(
+                        role="user",
+                        content=policy + "\n" + json.dumps(payload, ensure_ascii=False),
+                    )
+                ],
+                response_format={"type": "json_object"},
+                call_name=call_name,
+                **terra_llm_args(self.scenario.user_model),
+            )
+            if not row:
+                return result, None
+            if not row["shared_decision"]:
+                row["generation_time_seconds"] = result.generation_time_seconds
+            output = json.loads(result.content)
+            duplex_anomalies.read_observation(output, row)
+            return result, output
+        except Exception as exc:
+            if row:
+                row.update(status="observation_failed", error_type=type(exc).__name__)
+            if not row or row["shared_decision"]:
+                raise
+
+    def _heard_context(self, now, *, shared):
+        """Keep unplayed transcript and alternative ASR words out of both prompts."""
+        c = self.controller
+        if not self.scenario.anomaly_detection:
+            if self.perception is None:
+                return c.history[-60:], None
+            return self.perception.history(c.history, now), None
+
+        changed = self.perception.has_new_evidence
+        if changed:
+            self.next_observation = now + self.scenario.decision_interval_seconds
+        try:
+            history = self.perception.aligned_history(c.history, now)
+        except Exception as exc:
+            c.anomaly_observations.append(duplex_anomalies.failed_asr(now, shared, exc))
+            if shared:
+                raise  # Preserve normal decisions' existing ASR error policy.
+            return [], None
+        if not changed:
+            return duplex_anomalies.heard_conversation(history), None
+        row = duplex_anomalies.checkpoint(history, now, shared)
+        c.anomaly_observations.append(row)
+        return row["context"], row if row["heard_text"] else None
+
+    def _observe_only(self, now, *, flush=False):
+        """Observe during a forced action. Never interpret an action in this reply."""
+        if (
+            not self.scenario.anomaly_detection
+            or self.controller.finished
+            or (not flush and now + 1e-6 < max(self.next_check, self.next_observation))
+            or not self.perception.has_new_evidence
+        ):
+            return
+        conversation, row = self._heard_context(now, shared=False)
+        if row is None:
+            return
+        payload = {
+            "language": self.scenario.language,
+            "user_context": self.scenario.user_context,
+            "recent_conversation": conversation,
+            "decision_schema": {"type": "object", "properties": {}, "required": []},
+        }
+        self._request(
+            "Return JSON with observation only. No action is requested.",
+            payload,
+            "duplex_anomaly_observation",
+            row,
+        )
+
     def _decide(self, now):
         c = self.controller
         assistant_turn_open = c.assistant_turn_open(now)
-        perception = getattr(self, "perception", None)
-        conversation = (
-            perception.history(c.history, now)
-            if perception is not None
-            else c.history[-60:]
-        )
+        conversation, row = self._heard_context(now, shared=True)
         decision_type = (
             AcousticDuplexDecision
             if self.scenario.acoustic_clarification is not None
             else DuplexDecision
         )
         policy, payload = self._decision_prompt(now, conversation, decision_type)
-        result = generate(
-            model=self.scenario.user_model,
-            messages=[
-                UserMessage(
-                    role="user",
-                    content=policy + "\n" + json.dumps(payload, ensure_ascii=False),
-                )
-            ],
-            response_format={"type": "json_object"},
-            call_name="duplex_runtime_decision",
-            **terra_llm_args(self.scenario.user_model),
+        result, output = self._request(policy, payload, "duplex_runtime_decision", row)
+        decision = (
+            decision_type.model_validate(output)
+            if row
+            else decision_type.model_validate_json(result.content)
         )
-        decision = decision_type.model_validate_json(result.content)
         if self._pending_anomaly and decision.action != "speak":
             raise ValueError("A correction requires a spoken reply")
         accepted = c.allowed(
@@ -1092,16 +1163,29 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     wav.writeframes(decoded.data)
             self.acoustic_assistant_observations.append(observation)
         c = self.controller
-        onset, restarts = None, ()
+        backchannel_onset, restarts = None, ()
         if c.active and c.active["event_id"] == "proactive.backchannel":
-            onset, restarts = c.backchannel_speech.observe(
+            backchannel_onset, restarts = c.backchannel_speech.observe(
                 incoming, now - c.dt, c.dt, self.assistant_speaking
             )
         if self.perception is not None:
+            onset = max(0, now - self.tick_duration_seconds)
+            # The queue is already empty on the last, silent hesitation tick.
+            holding_pause = (
+                c.active is not None
+                and c.active["event_id"] == "proactive.completion"
+                and onset < c.active["end_seconds"] - 1e-6
+            )
             self.perception.observe(
                 incoming,
-                max(0, now - self.tick_duration_seconds),
-                new_segment=onset is not None,
+                onset,
+                user_unfinished=self.active_speaker == "primary"
+                and (
+                    self.last_user_speaking
+                    or bool(state.output_streaming_queue)
+                    or holding_pause
+                ),
+                new_segment=backchannel_onset is not None,
                 restart_offsets_seconds=restarts,
             )
         c.observe(
@@ -1112,9 +1196,41 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             user_speaking=self.last_user_speaking,
             stimulus_audible=self.last_stimulus_audible,
             tool_pending=bool(incoming and incoming.tool_calls),
-            onset_offset_seconds=onset,
+            onset_offset_seconds=backchannel_onset,
             restart_offsets_seconds=restarts,
         )
+        required = self._required_action(state, now)
+        if required is not None:
+            self._observe_only(now)
+            return required
+        if self._pending_anomaly:
+            # An external correction contains privileged information. Judge
+            # the heard evidence separately before supplying that information.
+            self._observe_only(now, flush=True)
+        self.next_check = now + self.scenario.decision_interval_seconds
+        try:
+            decision = self._decide(now)
+            self.consecutive_errors = 0
+        except Exception as exc:
+            self.consecutive_errors += 1
+            c.feedback = f"Runtime decision failed: {type(exc).__name__}"
+            c.decisions.append({"seconds": now, "error_type": type(exc).__name__})
+            if self.consecutive_errors >= 3:
+                raise RuntimeError(
+                    "Three consecutive runtime user decision failures"
+                ) from exc
+            return TurnTakingAction(action="wait")
+        if decision is None or decision.action == "wait":
+            return TurnTakingAction(action="wait")
+        self.pending_decision = decision
+        return TurnTakingAction(
+            action="generate_message",
+            info=f"duplex_runtime:{decision.event_id or decision.action}",
+        )
+
+    def _required_action(self, state, now):
+        """Return a forced action, or None when a user decision is eligible."""
+        c = self.controller
         if (
             c.active
             and c.active["event_id"] == "proactive.contextual_interruption"
@@ -1168,26 +1284,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             and now - c.last_assistant_audio < 1.0
         ):
             return TurnTakingAction(action="wait")
-        self.next_check = now + self.scenario.decision_interval_seconds
-        try:
-            decision = self._decide(now)
-            self.consecutive_errors = 0
-        except Exception as exc:
-            self.consecutive_errors += 1
-            c.feedback = f"Runtime decision failed: {type(exc).__name__}"
-            c.decisions.append({"seconds": now, "error_type": type(exc).__name__})
-            if self.consecutive_errors >= 3:
-                raise RuntimeError(
-                    "Three consecutive runtime user decision failures"
-                ) from exc
-            return TurnTakingAction(action="wait")
-        if decision is None or decision.action == "wait":
-            return TurnTakingAction(action="wait")
-        self.pending_decision = decision
-        return TurnTakingAction(
-            action="generate_message",
-            info=f"duplex_runtime:{decision.event_id or decision.action}",
-        )
+        return None
 
     def _speech(self, text, background=False, pause_seconds=0.0, continuation=""):
         if not text:
@@ -1665,6 +1762,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if self.perception is not None:
             self.perception.save(self.output_dir)
         report = self.controller.report()
+        if self.scenario.anomaly_detection:
+            report["anomaly_observations"] = self.controller.anomaly_observations
         if self.scenario.personality is not None:
             report["frustration"] = self.controller.frustration.report()
         if self.scenario.acoustic_clarification is not None:
@@ -1704,5 +1803,6 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
 
     def stop(self, participant_chunk=None, state=None, tool_results=None):
         """Save evidence while the existing pipeline saves its own audio data."""
+        self._observe_only(self.controller.now, flush=True)
         self.save_report()
         return super().stop(participant_chunk, state, tool_results)
