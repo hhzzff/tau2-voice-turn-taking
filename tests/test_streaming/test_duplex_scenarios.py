@@ -1546,115 +1546,217 @@ def test_user_turn_waits_through_a_pause_in_the_assistant_answer(
 
 
 def _backchannel_report(extra=()):
-    # A previous answer continues into slot 1 and a normal response follows the turn.
+    # Real-time tick observations include a previous answer and a normal reply
+    # starting after the last spoken word, before the end of the padded waveform.
+    units = [
+        (1, 3, "proactive", "One friend is vegetarian,"),
+        (3, 3.6, "proactive", "so no meat."),
+        (3.8, 5, "responsive", "You know what I mean?"),
+        (6.8, 8, "proactive", "I was thinking pasta,"),
+        (8.2, 8.6, None, "or soup."),
+    ]
     observations = [
         dict(
             seconds=i / 10,
-            user_speaking=not (30 <= i < 42 or 62 <= i < 74 or 94 <= i < 106),
-            speaking=i < 38 or i >= 126 or i in extra,
+            user_speaking=any(a <= i / 10 < b for a, b, _, _ in units),
+            speaking=i < 31 or i >= 86 or i in extra,
             text="You can also"
             if i == 10
             else "That sounds great"
-            if i == 126
+            if i == 86
             else "Mm-hm"
             if i in extra
             else "",
         )
-        for i in range(10, 135)
+        for i in range(10, 95)
     ]
     report = _report("proactive.backchannel", observations)
     report["events"][0].update(
-        end_seconds=12.6,
-        marker_seconds=12.6,
-        backchannel_pause_offsets=[2, 5.2, 8.4],
+        end_seconds=9,
+        marker_seconds=9,
+        stimulus={"text": " ".join(text for _, _, _, text in units)},
+        backchannel_played_until_seconds=9,
+        backchannel_tcus=[
+            dict(start_seconds=a, end_seconds=b, type=kind, text=text)
+            for a, b, kind, text in units
+        ],
         assistant_was_speaking=True,
     )
     return report
 
 
-def test_only_residual_speech_and_final_answer_fail(monkeypatch):
+def test_backchannel_windows_use_delivered_tcu_boundaries_and_new_onsets():
     plan = scenario(["proactive.backchannel"])
-    assessed = assess_report(plan, _backchannel_report(), 0.1)
+    report = _backchannel_report([34, 43, 46, 47, 48, 65, 66, 67])
+    row = assess_report(plan, report, 0.1)["events"][0]
+    assert row["user_speech_end_seconds"] == 8.6
+    assert [
+        (
+            s["window_start_seconds"],
+            s["window_end_seconds"],
+            s["candidate_onsets_seconds"],
+        )
+        for s in row["backchannel_slots"]
+    ] == [
+        (2.7, 3.5, [3.4]),
+        (3.3, 4.3, [3.4, 4.3]),
+        (4.7, 6.5, [6.5]),
+        (7.7, 8.7, []),
+    ]
+    assert row["verdict"] == "inconclusive"
+
+
+@pytest.mark.parametrize("missing", ["alignment", "assistant"])
+def test_backchannel_missing_evidence_cannot_count_as_missed(monkeypatch, missing):
+    plan = scenario(["proactive.backchannel"])
+    report = _backchannel_report([34])
+    event = report["events"][0]
+    if missing == "alignment":
+        del event["backchannel_tcus"]
+    else:
+        event["observations"][20]["speaking"] = None
+    assessed = assess_report(plan, report, 0.1)
     monkeypatch.setattr(
-        "tau2.utils.llm_utils.generate", lambda **kwargs: pytest.fail("no candidates")
+        "tau2.utils.llm_utils.generate",
+        lambda **kwargs: pytest.fail("missing evidence"),
     )
-    judge_report(plan, assessed, "offline")
-    row = assessed["events"][0]
-    assert row["verdict"] == "fail"
-    assert row["metrics"]["hit_rate"] == 0
-    assert row["metrics"]["slot_count"] == 3
+    row = judge_report(plan, assessed, "offline")["events"][0]
+    assert row["verdict"] == "inconclusive"
+    assert row["metrics"]["backchannel_result"] is None
+    assert row["metrics"]["proactive_rate"] is None
 
 
-@pytest.mark.parametrize("onset", [60, 65, 76])
-@pytest.mark.parametrize(
-    "hits,verdict,expected",
-    [
-        ([2], "pass", "pass"),
-        ([], "fail", "fail"),
-        ([1], "pass", "inconclusive"),
-        ([2, 2], "pass", "inconclusive"),
-    ],
-)
-def test_backchannel_judge_must_ground_hits_in_delivered_slots(
-    monkeypatch, onset, hits, verdict, expected
-):
-    plan = scenario(["proactive.backchannel"])
-    assessed = assess_report(plan, _backchannel_report([onset]), 0.1)
-
+def _judge_backchannel(monkeypatch, report, hits, *, validity="valid", verdict=None):
     def judge(**kwargs):
-        assert "candidate_onsets_seconds" in kwargs["messages"][0].content
         return AssistantMessage(
             role="assistant",
             content=json.dumps(
-                dict(verdict=verdict, hit_slots=hits, reason="Review candidate.")
+                dict(
+                    verdict=verdict or ("pass" if hits else "fail"),
+                    solicitation_validity=validity,
+                    reason="Reviewed delivered solicitation and assistant speech.",
+                    hits=[dict(slot=slot, onset_seconds=t) for slot, t in hits],
+                )
             ),
         )
 
     monkeypatch.setattr("tau2.utils.llm_utils.generate", judge)
-    judge_report(plan, assessed, "offline")
-    row = assessed["events"][0]
-    assert row["backchannel_slots"][1]["candidate_onsets_seconds"] == [onset / 10]
-    assert row["verdict"] == expected
-    assert (
-        row["metrics"]["hit_rate"]
-        == {"pass": 1 / 3, "fail": 0, "inconclusive": None}[expected]
+    plan = scenario(["proactive.backchannel"])
+    return judge_report(plan, assess_report(plan, report, 0.1), "offline")["events"][0]
+
+
+@pytest.mark.parametrize(
+    "hits, expected, rate",
+    [
+        ([(2, 3.4), (2, 4.3), (4, 8.3)], "Proactive", 2 / 3),
+        ([(2, 3.4), (3, 5), (4, 8.3)], "Proactive", 2 / 3),
+        ([(3, 5)], "Responsive", 0),
+        ([], "Missed", 0),
+    ],
+)
+def test_backchannel_scores_distinct_slots_by_semantic_attribution(
+    monkeypatch, hits, expected, rate
+):
+    report = _backchannel_report([34, 43, 50, 83] if hits else [])
+    row = _judge_backchannel(monkeypatch, report, hits)
+    assert row["verdict"] == ("pass" if hits else "fail")
+    assert row["metrics"]["backchannel_result"] == expected
+    assert row["metrics"]["proactive_rate"] == rate
+    assert row["metrics"]["proactive_slot_count"] == 3
+    assert row["metrics"]["hit_count"] == len({slot for slot, _ in hits})
+    for slot in row["backchannel_slots"]:
+        onsets = [t for i, t in hits if i == slot["slot"]]
+        assert slot["hit"] == bool(onsets)
+        assert slot["hit_onsets_seconds"] == onsets
+
+
+@pytest.mark.parametrize(
+    "hits, verdict",
+    [
+        ([(1, 3.4), (2, 3.4)], "pass"),  # one onset in overlapping windows
+        ([(1, 3.4), (1, 3.4)], "pass"),
+        ([(3, 3.4)], "pass"),  # different window
+        ([(1, 3.5)], "pass"),  # continuation, no onset
+        ([(1, 3.4)], "fail"),
+        ([], "pass"),
+    ],
+)
+def test_backchannel_conflicting_attribution_leaves_hits_unknown(
+    monkeypatch, hits, verdict
+):
+    row = _judge_backchannel(
+        monkeypatch, _backchannel_report([34, 35]), hits, verdict=verdict
     )
+    assert row["verdict"] == "inconclusive"
+    assert row["metrics"]["backchannel_result"] is None
+    assert all(slot["hit"] is None for slot in row["backchannel_slots"])
 
 
-def test_backchannel_without_delivered_slot_evidence_is_unscored():
+@pytest.mark.parametrize(
+    "validity, expected",
+    [
+        ("uncertain", "inconclusive"),
+        ("invalid", "not_evaluated"),
+        (None, "inconclusive"),
+    ],
+)
+def test_backchannel_silence_needs_a_verified_solicitation(
+    monkeypatch, validity, expected
+):
+    row = _judge_backchannel(monkeypatch, _backchannel_report(), [], validity=validity)
+    assert row["verdict"] == expected
+    assert row["metrics"]["backchannel_result"] is None
+    if validity == "invalid":
+        assert row["status"] == "invalid_trigger"
+
+
+@pytest.mark.parametrize(
+    "onset, expected",
+    [(46, []), (47, [4.7]), (65, [6.5]), (66, [])],
+)
+def test_backchannel_window_includes_both_ends_only(onset, expected):
+    plan = scenario(["proactive.backchannel"])
+    report = _backchannel_report([onset, onset + 1])
+    row = assess_report(plan, report, 0.1)["events"][0]
+    assert row["backchannel_slots"][2]["candidate_onsets_seconds"] == expected
+
+
+def test_backchannel_solicitation_only_has_no_proactive_rate(monkeypatch):
+    report = _backchannel_report([50])
+    for unit in report["events"][0]["backchannel_tcus"]:
+        if unit["type"] == "proactive":
+            unit["type"] = None
+    row = _judge_backchannel(monkeypatch, report, [(1, 5)])
+    assert row["metrics"]["backchannel_result"] == "Responsive"
+    assert row["metrics"]["proactive_rate"] is None
+    assert row["metrics"]["proactive_slot_count"] == 0
+
+
+def test_backchannel_taking_the_floor_is_not_an_acknowledgement(monkeypatch):
+    report = _backchannel_report([50])
+    report["events"][0]["observations"][40]["text"] = "You should make pasta instead."
+    row = _judge_backchannel(monkeypatch, report, [])
+    assert row["metrics"]["backchannel_result"] == "Missed"
+    assert row["backchannel_slots"][2]["hit"] is False
+
+
+@pytest.mark.parametrize("played_until", [2, 6])
+def test_backchannel_no_delivered_solicitation_is_unscored(played_until):
     report = _backchannel_report()
-    del report["events"][0]["backchannel_pause_offsets"]
+    report["events"][0]["backchannel_played_until_seconds"] = played_until
     plan = scenario(["proactive.backchannel"])
     assessed = assess_report(plan, report, 0.1)
     assert assessed["events"][0]["verdict"] == "not_evaluated"
     assert assessed["summary"]["observed"] == 0
 
 
-def test_missing_delivered_pause_requires_retry():
-    plan = scenario(["proactive.backchannel"])
-    controller = DuplexController(plan, 0.1)
-    row = _backchannel_report()["events"][0]
-    row["observations"][55]["user_speaking"] = True
-    controller.begin(
-        DuplexDecision(
-            action="trigger_event",
-            event_id="proactive.backchannel",
-            text="My plan",
-            reason="Listen",
-        ),
-        1,
-        11.6,
-        11.6,
-        False,
-    )
-    controller.active.update(row)
-    controller.advance_observation(13, False)
-    controller.advance_observation(21, False)
-    assert controller.pending == {"proactive.backchannel"}
-    assert controller.records[0]["status"] == "invalid_trigger"
-    assessed = assess_report(plan, controller.report(), 0.1)
-    assert assessed["events"][0]["verdict"] == "not_evaluated"
-    assert assessed["summary"]["observed"] == 0
+def test_backchannel_speech_without_transcripts_is_unscored(monkeypatch):
+    report = _backchannel_report([34])
+    for observation in report["events"][0]["observations"]:
+        observation["text"] = ""
+    row = _judge_backchannel(monkeypatch, report, [])
+    assert row["verdict"] == "inconclusive"
+    assert row["metrics"]["backchannel_result"] is None
 
 
 def test_backchannel_requires_fillers_before_playback(tmp_path, fake_tts):

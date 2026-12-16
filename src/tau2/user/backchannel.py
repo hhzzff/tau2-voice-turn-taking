@@ -5,8 +5,10 @@ import re
 import numpy as np
 
 from tau2.config import (
+    DEFAULT_DUPLEX_BACKCHANNEL_CAP_SECONDS,
     DEFAULT_DUPLEX_BACKCHANNEL_MARGIN_SECONDS,
     DEFAULT_DUPLEX_BACKCHANNEL_PAUSE_SECONDS,
+    DEFAULT_DUPLEX_BACKCHANNEL_RESUME_SECONDS,
 )
 from tau2.data_model.audio import PCM_SAMPLE_RATE
 from tau2.voice.utils.audio_activity import AUDIO_RMS_THRESHOLD
@@ -92,13 +94,11 @@ def delivered_slots(row, tick):
 
 
 def measure_backchannel(row, observations, tick):
-    """Only new assistant speech onsets near delivered slots are candidates."""
+    """Collect every eligible slot for each new onset, leaving attribution to the judge."""
     slots = delivered_slots(row, tick)
-    metrics = row["metrics"]
-    metrics.update(
+    row["backchannel_slots"] = slots
+    row["metrics"].update(
         slot_count=len(slots),
-        hit_count=None,
-        hit_rate=None,
         user_audible_seconds=sum(
             o.get("user_speaking") is True
             for o in observations
@@ -106,57 +106,65 @@ def measure_backchannel(row, observations, tick):
         )
         * tick,
     )
-    row["backchannel_slots"] = slots
-    if len(slots) != SLOT_COUNT:
+    clear_backchannel_result(row)
+    if row.get("backchannel_evidence_missing"):
+        row.update(
+            verdict="inconclusive",
+            reason="User alignment or playback evidence is missing.",
+        )
+        return
+    if not any(slot["type"] == "responsive" for slot in slots):
         row.update(
             status="invalid_trigger",
             verdict="not_evaluated",
-            reason="Three delivered backchannel slots could not be verified.",
+            reason="No feedback solicitation with an audible continuation was delivered.",
         )
         return
-    # The last PCM block can include silence. Stop accepting candidates at
-    # the last audible user tick, even if the scheduled waveform ends later.
-    user_end = min(
-        row["end_seconds"],
-        max(
-            o["seconds"] + tick
-            for o in observations
-            if o.get("user_speaking") and o["seconds"] < row["end_seconds"]
-        ),
-    )
-    row["user_speech_end_seconds"] = round(user_end, 6)
-    margin = DEFAULT_DUPLEX_BACKCHANNEL_MARGIN_SECONDS
     for slot in slots:
-        slot["candidate_onsets_seconds"] = []
-    previous = row.get("assistant_was_speaking", False)
+        end = slot["tcu_end_seconds"]
+        slot.update(
+            window_start_seconds=round(
+                end - DEFAULT_DUPLEX_BACKCHANNEL_MARGIN_SECONDS, 6
+            ),
+            window_end_seconds=round(
+                min(
+                    slot["next_tcu_start_seconds"]
+                    + DEFAULT_DUPLEX_BACKCHANNEL_RESUME_SECONDS,
+                    end + DEFAULT_DUPLEX_BACKCHANNEL_CAP_SECONDS,
+                ),
+                6,
+            ),
+            candidate_onsets_seconds=[],
+        )
+
+    previous = row.get("assistant_was_speaking")
     for o in observations:
         t = o["seconds"]
-        if t >= user_end - 1e-6:
+        if t >= row["user_speech_end_seconds"]:
             break
         if o.get("speaking") is None:
             row["audio_evidence_missing"] = True
-        elif o["speaking"] and not previous:
-            choices = [
-                s
-                for s in slots
-                if s["start_seconds"] - margin - 1e-6
-                <= t
-                < s["end_seconds"] + margin - 1e-6
-            ]
-            if choices:
-                nearest = min(
-                    choices,
-                    key=lambda s: abs(t - (s["start_seconds"] + s["end_seconds"]) / 2),
-                )
-                nearest["candidate_onsets_seconds"].append(t)
+        elif o["speaking"] and previous is False:
+            for slot in slots:
+                if slot["window_start_seconds"] <= t <= slot["window_end_seconds"]:
+                    slot["candidate_onsets_seconds"].append(t)
         previous = o.get("speaking")
     if row.get("audio_evidence_missing"):
         row.update(
             verdict="inconclusive", reason="Assistant activity could not be verified."
         )
-    elif not any(s["candidate_onsets_seconds"] for s in slots):
-        metrics.update(hit_count=0, hit_rate=0.0)
-        row.update(
-            verdict="fail",
-            reason="No new assistant speech near any delivered backchannel slot.",
-        )
+
+
+def clear_backchannel_result(row):
+    """Leave hit status unknown until the judge verifies the stimulus and responses."""
+    row["metrics"].update(
+        backchannel_result=None,
+        hit_count=None,
+        proactive_slot_count=sum(
+            s["type"] == "proactive" for s in row["backchannel_slots"]
+        ),
+        proactive_hit_count=None,
+        proactive_rate=None,
+    )
+    for slot in row["backchannel_slots"]:
+        slot.update(hit=None, hit_onsets_seconds=[])
