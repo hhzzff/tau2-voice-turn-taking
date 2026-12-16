@@ -64,3 +64,61 @@ The outcome the user is currently trying to obtain, including the request still 
 
 **Conversation repair**:
 A user or assistant response that corrects a consequential misunderstanding or recovers an abandoned request so the conversation can continue toward the user's goal.
+
+## Planned duplex behavior
+
+**Duplex event queue**:
+The list of specific user behaviors planned for a conversation. Each entry is one **Duplex event**.
+
+**Duplex event family**:
+A category of planned user behaviors, such as **Interruption**, Rejection, Proactive or Turn Taking.
+
+**Duplex event**:
+One specific planned user behavior in the **Duplex event queue**. For example, a deliberate pause within an unfinished utterance is one **Duplex event** in the Rejection family.
+
+**Interruption** (打断事件):
+The **Duplex event family** covering planned interruptions of the agent. A planned follow-up question during agent speech is one **Duplex event** in this family.
+
+## Agent response anomalies
+
+**User Reaction**:
+A user's response to a perceived **Agent response anomaly**. It may involve a **User interruption of agent** even when no **Duplex event** from the **Interruption** family is planned.
+
+**Agent response anomaly**:
+A problem in what the agent understands, says, or leaves unanswered, or in when it responds. A user may notice an anomaly without attempting **Conversation repair**.
+
+### Perception and content
+
+**Incorrect**:
+A mistake the user can establish from their own knowledge or the conversation. It covers **Mishearing**, **Wrong** and **Contradictory** without requiring the user to infer the cause.
+
+**Mishearing**:
+The agent interprets something the user clearly said as something else.
+
+**Wrong**:
+The agent makes a demonstrably false claim.
+
+**Missing**:
+The agent replies but leaves an explicit user question unanswered.
+
+**Irrelevant**:
+The agent clearly departs from the **Current user goal**. Necessary clarification and relevant setup remain part of the goal.
+
+**Contradictory**:
+The agent makes a claim incompatible with its own earlier answer.
+
+### Expression
+
+**Verbose**:
+The agent uses unnecessarily elaborate wording to express a simple idea. Extra useful details alone do not establish verbosity.
+
+**Repetitive**:
+The agent repeats information it has already conveyed.
+
+### Interaction
+
+**Early Response**:
+The agent attempts to take the floor before the user has finished their turn. Overlap during a **Backchannel** or other collaborative contribution that leaves the floor with the user does not qualify.
+
+**No Response**:
+The user explicitly requests a response and receives none.
