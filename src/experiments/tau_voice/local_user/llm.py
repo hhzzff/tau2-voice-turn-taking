@@ -93,6 +93,14 @@ def expression_violations(text, guard):
     ]
 
 
+def field_question_matches(definition, evidence):
+    """Match a field against heard question terms and configured ASR aliases."""
+    patterns = definition.get("question_terms", []) + definition.get(
+        "question_aliases", []
+    )
+    return any(re.search(pattern, evidence, re.I) for pattern in patterns)
+
+
 class ScenarioSpeaker:
     """Express one accepted intent while enforcing the scene disclosure guards."""
 
@@ -474,16 +482,16 @@ async def requested_private_fields(session, state, stage):
             raise ValueError(
                 "private field disclosure without actual question evidence"
             )
-        anchors = fields[key].get("question_terms", [])
         known_choice = key in session.progress.profile and re.search(
             r"你更想|更想哪|倾向哪|选哪|哪一种|哪个", row["evidence"]
         )
         if (
-            anchors
-            and not known_choice
-            and not any(
-                re.search(pattern, row["evidence"], re.I) for pattern in anchors
+            (
+                fields[key].get("question_terms", [])
+                or fields[key].get("question_aliases", [])
             )
+            and not known_choice
+            and not field_question_matches(fields[key], row["evidence"])
         ):
             session.rec.emit(
                 "scenario_private_field_rejected",

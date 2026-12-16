@@ -3330,6 +3330,9 @@
                 "金额",
                 "各",
                 "分别"
+              ],
+              "question_aliases": [
+                "范前"
               ]
             },
             "taxi_amount": {
@@ -3416,6 +3419,9 @@
                 "金额",
                 "各",
                 "分别"
+              ],
+              "question_aliases": [
+                "范前"
               ]
             },
             "taxi_amount": {
@@ -3502,6 +3508,9 @@
                 "金额",
                 "各",
                 "分别"
+              ],
+              "question_aliases": [
+                "范前"
               ]
             },
             "taxi_amount": {
@@ -3588,6 +3597,9 @@
                 "金额",
                 "各",
                 "分别"
+              ],
+              "question_aliases": [
+                "范前"
               ]
             },
             "taxi_amount": {
