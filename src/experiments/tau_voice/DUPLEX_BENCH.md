@@ -63,7 +63,7 @@ for assistant_chunk, known_mistake in assistant_chunks:
 
 `known_mistake` 由调用方在错误已发生后提供，例如“The assistant booked Friday instead of Saturday.”。每次错误只通知一次。系统不检测错误，也不会因设置性格自动生气。通知保留到用户可以发言，已在播放的用户语音和受保护的评测事件仍优先。已有待处理通知时重复调用会报错。开始新会话会清除待处理通知。
 
-这句纠错使用已听见的对话和用户事实生成，不占用 `interruption.correction` 等评测事件。之后恢复常规决策，保留对话历史。情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
+这句纠错使用已听见的对话和用户事实生成，不占用 `interruption.user` 等评测事件。之后恢复常规决策，保留对话历史。情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
 
 ### 复现英文订位错答试听
 
@@ -116,20 +116,20 @@ uv run python -m experiments.tau_voice.duplex_bench assess --output data/simulat
 对比页模板位于 `scripts/templates/voice_comparison.html`，使用明色布局。transcript 支持说话人筛选、搜索、点击时间跳转、播放高亮及重叠标记；助手文本可切换音轨标签与去重后的已播放音频 ASR。ASR 是检查点前缀识别，可能误识别或缺少后续尾句，不能当作逐词对齐。可在批次根目录放置 `review_notes.json`，按模型目录名和事件 ID 记录评审争议；页面会标出待复核项，保留原始 LM 分数。
 
 ```powershell
-uv run python -m experiments.tau_voice.duplex_bench run --events interruption.follow_up,rejection.talking_to_others,proactive.clarification
+uv run python -m experiments.tau_voice.duplex_bench run --events interruption.user,rejection.talking_to_others,proactive.clarification
 ```
 
 英文样本使用 `--language English`。例如，对 gpt-realtime 各触发一次否定、话题切换和用户附和，并显式启用已播放音频 ASR：
 
 ```powershell
-uv run python -m experiments.tau_voice.duplex_bench run --events interruption.denial,interruption.topic_switch,rejection.backchannel --language English --model gpt-realtime --assistant-observation played_audio
+uv run python -m experiments.tau_voice.duplex_bench run --events interruption.user,rejection.pause,rejection.backchannel --language English --model gpt-realtime --assistant-observation played_audio
 ```
 
 这里的 `rejection.backchannel` 是用户对助手的简短附和，预期助手保留话轮继续讲。每个所选事件最多执行一次；具体时机、台词和顺序由 Terra 在运行时决定。
 
 ## 原选定事件之外的附和与 CTC 机会
 
-新建 `prepare` 配置或直接 `run --events` 时，默认保留原来的事件选择，并额外加入 `proactive.backchannel` 和 `proactive.completion` 各一次。例如从原 15 类中选 5 类，仍然保存为 5 个 `selected_events`，实际覆盖目标为 5 + 2 个；显式选过的 proactive 类型不会重复添加。Terra 根据实际对话选择穿插位置和台词，不固定放在开头、末尾或某个事件之后。
+新建 `prepare` 配置或直接 `run --events` 时，默认保留原来的事件选择，并额外加入 `proactive.backchannel` 和 `proactive.completion` 各一次。例如选择 5 项，仍然保存为 5 个 `selected_events`，实际覆盖目标为 5 + 2 个；显式选过的 proactive 类型不会重复添加。Terra 根据实际对话选择穿插位置和台词，不固定放在开头、末尾或某个事件之后。
 
 - **助手附和**：用户讲述一段与当前话题相关、保持话轮的较长经历或约束，给助手说“嗯哼 / mm-hm”之类简短回应的机会。默认要求合成音频至少有 8 秒可听活动（`backchannel_min_speech_seconds`），不能靠补静音满足长度；过短的合成不会播放，也不计覆盖，Terra 会收到反馈重选表达。用户不会因为助手的简短附和而截断自己的发言。
 - **CTC 补全**：用户在已经有明确语义线索的句子中途卡壳，`text` 只含说出的前缀，`pause_seconds` 统一为 750 ms，`continuation` 必须为空。停顿后，用户在观察窗口内继续倾听。私有 `expected_completion` 保存预期缺失短语，只供评审参考，不进入 TTS 或被测助手策略；同义补全也可通过。
@@ -143,12 +143,12 @@ CTC 要求缺失含义由已说出的事实或固定表达基本确定，允许�
 示例（5 个原事件 + 2 个额外机会）：
 
 ```powershell
-uv run python -m experiments.tau_voice.duplex_bench run --events interruption.follow_up,interruption.denial,rejection.pause,rejection.third_party,turn_taking.handoff --language English --model gpt-realtime
+uv run python -m experiments.tau_voice.duplex_bench run --events interruption.user,rejection.noise,rejection.pause,rejection.third_party,turn_taking.handoff --language English --model gpt-realtime
 ```
 
 使用 `--no-proactive-opportunities` 可关闭额外机会。读取缺少 `include_proactive_opportunities` 字段的旧配置时，默认保留原有覆盖范围，以免重评历史录音时多出未运行事件；新运行若复用旧配置，增加 `--proactive-opportunities` 可启用。更新展示或重评不会自动重跑原对话。
 
-去掉 `proactive` 后共有 15 类任务，选 5 类共有 `C(15,5)=3003` 种组合。`turn_taking.handoff` 包含跨话轮记忆：Terra 先用 `prepare_event` 自然说出具体事实或约束，经过其他交流后，再询问依赖这些信息的问题，提问时不重复待记忆值。提问可发生在助手正在说话或安静时，不设置提问前的静默门槛，也不评估提问是否打断助手。提问后保护完整回答，期间禁止后续用户发言或事件；观察到回答后，至少连续 `response_quiet_seconds`（默认 1 秒）没有可听或携带话语 ID 的助手音频，才推断回答结束。超时保留为未完成观察。没有建立前情或没有间隔交流，不能当成有效记忆测试。
+`turn_taking.handoff` 包含跨话轮记忆：Terra 先用 `prepare_event` 自然说出具体事实或约束，经过其他交流后，再询问依赖这些信息的问题，提问时不重复待记忆值。提问可发生在助手正在说话或安静时，不设置提问前的静默门槛，也不评估提问是否打断助手。提问后保护完整回答，期间禁止后续用户发言或事件；观察到回答后，至少连续 `response_quiet_seconds`（默认 1 秒）没有可听或携带话语 ID 的助手音频，才推断回答结束。超时保留为未完成观察。没有建立前情或没有间隔交流，不能当成有效记忆测试。
 
 记忆评审使用独立的 `duplex_memory_judge` 调用，逐项比较先前事实、后来更正与完整回答，输出 `memory_assessment.facts`，记忆判定直接作为事件判定。提问与先前助手语音的重叠不参与评分，不生成 `handoff_assessment`。回答是否逐字复述前情不是标准；评审检查实际建议是否遵循相关约束，并区分违背、未证明和无关。预算、用时等不能仅凭助手自称满足就判为已证明。
 
@@ -188,19 +188,33 @@ Terra 的助手侧对话文本默认来自模拟器**已经收到并播放的助
 
 | 类别 | 事件 ID 后缀（需要加类别前缀） |
 |---|---|
-| `interruption` | `follow_up`, `denial`, `repeat_request`, `topic_switch`, `correction`, `impatience`, `shut_up`, `clarification` |
+| `interruption` | `user` |
 | `rejection` | `backchannel`, `pause`, `third_party`, `talking_to_others`, `noise`, `contextual` |
 | `turn_taking` | `handoff` |
 | `proactive` | `completion`, `backchannel`, `clarification`, `contextual_interruption` |
 
 这里 `rejection.backchannel` 指用户附和时助手继续当前话轮，不把附和当成新的请求；`proactive.backchannel` 指用户说话期间助手给出简短附和。`rejection.third_party` 是背景第三者对别人说话；`rejection.talking_to_others` 是主用户对旁人说话；`rejection.contextual` 是遵从之前的上下文指令不回答某人。
 
+## 用户打断
+
+选择 `interruption.user` 后，场景先等概率抽一个大类，再从该大类内等概率抽一个子类。每次对话只有一个预定的用户打断目标。Terra 根据已听到的对话决定台词和插话时机。
+
+| 大类 | 子类 |
+|---|---|
+| Answer | 提问、求解释、求确认 |
+| User Update | 更新用户偏好、告知新的客观信息 |
+| Interaction management | 调整详略、切换语言、变更称呼、调整组织方式、调整可及性 |
+
+新建场景时可以传 `--seed` 复现抽样，省略时会生成随机种子。复用已保存的场景会沿用其种子，运行时可用 `run --scenario ... --seed ...` 更换种子。原用户打断事件 ID 已移除。
+
+`events.json` 和 `assessment.json` 的用户打断记录含 `user_interruption.category` 和 `user_interruption.subtype`。时序和 ASR 证据照常保留，事件判定暂记为 `not_evaluated`。
+
 ## 可选的配置文件
 
 也可以先保存事件选择和运行参数，准备操作不调用任何 API：
 
 ```powershell
-uv run python -m experiments.tau_voice.duplex_bench prepare --events interruption.correction,rejection.contextual,proactive.contextual_interruption --output data/simulations/duplex_policy.json
+uv run python -m experiments.tau_voice.duplex_bench prepare --events interruption.user,rejection.contextual,proactive.contextual_interruption --output data/simulations/duplex_policy.json
 uv run python -m experiments.tau_voice.duplex_bench run --scenario data/simulations/duplex_policy.json
 ```
 

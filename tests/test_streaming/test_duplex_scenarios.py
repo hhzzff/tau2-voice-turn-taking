@@ -45,26 +45,78 @@ def scenario(events):
 
 def test_catalog_and_selection_do_not_create_a_script():
     families = [spec.family for spec in EVENT_CATALOG.values()]
-    assert families.count("interruption") == 8
+    assert families.count("interruption") == 1
     assert families.count("rejection") == 6
     assert families.count("proactive") == 4
     assert families.count("turn_taking") == 1
-    config = scenario(["follow_up", "rejection.noise"])
-    assert config.selected_events == ["interruption.follow_up", "rejection.noise"]
+    config = scenario(["user", "rejection.noise"])
+    assert config.selected_events == ["interruption.user", "rejection.noise"]
     assert "events" not in config.model_dump()
     assert "opening" not in config.model_dump()
     assert "text" not in config.model_dump()
     assert config.user_model == DEFAULT_DUPLEX_USER_MODEL
     with pytest.raises(ValueError, match="ambiguous"):
-        select_events(["clarification"])
+        select_events(["backchannel"])
     with pytest.raises(ValueError, match="Duplicate"):
-        select_events(["follow_up", "interruption.follow_up"])
+        select_events(["user", "interruption.user"])
+    with pytest.raises(ValueError, match="Unknown"):
+        select_events(["interruption.follow_up"])
+
+
+def test_user_interruption_samples_category_then_subtype(monkeypatch):
+    from tau2.user import duplex_events
+
+    choices = []
+
+    class FixedRandom:
+        def __init__(self, seed):
+            assert seed == "duplex-user-interruption:123"
+
+        def choice(self, options):
+            choices.append(options)
+            return options[-1]
+
+    monkeypatch.setattr(duplex_events, "Random", FixedRandom)
+    plan = DuplexScenario(selected_events=["interruption.user"], seed=123)
+    target = plan.user_interruption
+    assert target.category == "interaction_management"
+    assert target.subtype == "accessibility"
+    context = plan.event_context("interruption.user")["user_interruption"]
+    assert "digit by digit" in context["stimulus_guidance"]
+    row = DuplexController(plan, 0.2).report()["events"][0]
+    assert row["user_interruption"] == target.model_dump()
+    assert choices == [
+        ("answer", "user_update", "interaction_management"),
+        (
+            "level_of_detail",
+            "language",
+            "form_of_address",
+            "organization",
+            "accessibility",
+        ),
+    ]
+    assert (
+        DuplexScenario.model_validate_json(plan.model_dump_json()).user_interruption
+        == target
+    )
+
+
+def test_user_interruption_default_seeds_are_independent(monkeypatch):
+    from tau2.user import duplex_events
+
+    seeds = iter([11, 12])
+    monkeypatch.setattr(duplex_events, "randbits", lambda bits: next(seeds))
+    first = DuplexScenario(selected_events=["interruption.user"])
+    second = DuplexScenario(selected_events=["interruption.user"])
+    assert [first.seed, second.seed] == [11, 12]
+    assert DuplexScenario.model_validate_json(first.model_dump_json()).seed == 11
+    assert DuplexScenario(selected_events=["rejection.noise"]).seed == 42
 
 
 def test_five_selected_events_get_two_separate_opportunities_without_duplicates():
     selected = [
-        "interruption.follow_up",
-        "interruption.denial",
+        "interruption.user",
+        "rejection.third_party",
         "rejection.pause",
         "rejection.noise",
         "turn_taking.handoff",
@@ -86,14 +138,14 @@ def test_five_selected_events_get_two_separate_opportunities_without_duplicates(
 
 
 def test_fixed_event_order_must_be_a_permutation_of_all_coverage_events():
-    selected = ["follow_up", "rejection.pause"]
+    selected = ["user", "rejection.pause"]
     plan = DuplexScenario(
         selected_events=selected,
         include_proactive_opportunities=True,
         event_order=[
             "rejection.pause",
             "proactive.completion",
-            "interruption.follow_up",
+            "interruption.user",
             "proactive.backchannel",
         ],
     )
@@ -102,7 +154,7 @@ def test_fixed_event_order_must_be_a_permutation_of_all_coverage_events():
         DuplexScenario(
             selected_events=selected,
             include_proactive_opportunities=True,
-            event_order=["follow_up", "rejection.pause"],
+            event_order=["user", "rejection.pause"],
         )
 
 
@@ -127,7 +179,7 @@ def test_matched_scenario_uses_shared_story_and_audio_perception():
     assert plan.assistant_observation == "played_audio"
     assert plan.transcription_model == "gemini-3.8-flash"
     assert set(plan.event_guidance) == set(plan.event_order)
-    assert plan.event_order[0] == "interruption.follow_up"
+    assert plan.event_order[0] == "interruption.user"
     assert plan.event_order[-1] == "proactive.completion"
     assert plan.conversation_outline
 
@@ -157,20 +209,18 @@ def test_completion_requires_hesitation_and_private_target():
 def test_prepare_saves_only_event_types_and_options(tmp_path):
     path = tmp_path / "scenario.json"
     args = build_parser().parse_args(
-        ["prepare", "--events", "follow_up,rejection.noise", "--output", str(path)]
+        ["prepare", "--events", "user,rejection.noise", "--output", str(path)]
     )
     assert args.func(args) == 0
     saved = DuplexScenario.model_validate_json(path.read_text(encoding="utf-8"))
     assert saved.topic == ""
-    assert saved.selected_events == ["interruption.follow_up", "rejection.noise"]
+    assert saved.selected_events == ["interruption.user", "rejection.noise"]
     assert len(saved.event_ids) == 4
     assert saved.include_proactive_opportunities is True
-    assert (
-        build_parser().parse_args(["run", "--events", "follow_up"]).user_model is None
-    )
+    assert build_parser().parse_args(["run", "--events", "user"]).user_model is None
     assert (
         build_parser()
-        .parse_args(["run", "--events", "follow_up", "--no-proactive-opportunities"])
+        .parse_args(["run", "--events", "user", "--no-proactive-opportunities"])
         .proactive_opportunities
         is False
     )
@@ -221,7 +271,7 @@ def test_topic_generation_uses_terra_without_generating_event_lines(monkeypatch)
         )
 
     monkeypatch.setattr("tau2.utils.llm_utils.generate", fake_generate)
-    topic = generate_topic(DuplexScenario(selected_events=["follow_up"]))
+    topic = generate_topic(DuplexScenario(selected_events=["user"]))
     assert topic.topic == "同学聚会"
     assert calls[0]["model"] == "gpt-6.1-terra"
     assert calls[0]["reasoning_effort"] == "none"
@@ -235,11 +285,11 @@ def test_structured_topic_context_preserves_facts():
 
 
 def test_controller_does_not_pick_events_or_consume_proposals():
-    c = DuplexController(scenario(["follow_up", "rejection.noise"]), 0.2)
+    c = DuplexController(scenario(["user", "rejection.noise"]), 0.2)
     assert c.next_required_event is None
     decision = DuplexDecision(
         action="trigger_event",
-        event_id="interruption.follow_up",
+        event_id="interruption.user",
         text="等等，具体在哪集合？",
         reason="助手正在介绍地点。",
     )
@@ -253,19 +303,19 @@ def test_controller_does_not_pick_events_or_consume_proposals():
 
 def test_controller_rejects_out_of_order_event_and_reports_observed_order():
     plan = DuplexScenario(
-        selected_events=["follow_up", "rejection.noise"],
+        selected_events=["user", "rejection.noise"],
         include_proactive_opportunities=False,
         assistant_observation="proportional",
-        event_order=["rejection.noise", "interruption.follow_up"],
+        event_order=["rejection.noise", "interruption.user"],
     )
     c = DuplexController(plan, 0.2)
-    follow_up = DuplexDecision(
+    user_interruption = DuplexDecision(
         action="trigger_event",
-        event_id="interruption.follow_up",
+        event_id="interruption.user",
         text="One more question.",
         reason="The assistant is explaining the location.",
     )
-    assert not c.allowed(follow_up, True)
+    assert not c.allowed(user_interruption, True)
     assert "rejection.noise next" in c.feedback
     assert c.allowed(
         DuplexDecision(
@@ -343,7 +393,7 @@ def test_memory_handoff_requires_prior_facts_and_keeps_evidence():
 
 def test_memory_answer_blocks_the_next_event_until_playback_is_quiet():
     """A long recall answer outlives six seconds and includes quiet audio frames."""
-    c = DuplexController(scenario(["turn_taking.handoff", "topic_switch"]), 0.2)
+    c = DuplexController(scenario(["turn_taking.handoff", "user"]), 0.2)
     c.begin(
         DuplexDecision(
             action="trigger_event",
@@ -358,8 +408,8 @@ def test_memory_answer_blocks_the_next_event_until_playback_is_quiet():
     )
     next_event = DuplexDecision(
         action="trigger_event",
-        event_id="interruption.topic_switch",
-        text="Let's discuss transport instead.",
+        event_id="interruption.user",
+        text="Could you say what that last step means?",
         reason="Another selected event.",
     )
     # Earlier answer leaking into the start of the request is not the recall answer.
@@ -439,7 +489,7 @@ def test_asr_review_keeps_original_window_and_memory_answer_separate():
                 "start_seconds": 10,
                 "observation_end_seconds": 20,
             }
-            for key in ["interruption.follow_up", "turn_taking.handoff"]
+            for key in ["interruption.user", "turn_taking.handoff"]
         ],
         "decisions": [
             {"seconds": 30, "accepted": True, "decision": {"action": "finish"}}
@@ -571,28 +621,42 @@ def test_interrupt_requires_overlap_in_half_open_playback_window(speaking_at, ex
 
 def test_assistant_finishing_during_tts_leading_silence_is_not_an_interruption():
     report = _report(
-        "interruption.follow_up",
+        "interruption.user",
         [
             {"seconds": 1.0, "speaking": True, "user_speaking": False},
             {"seconds": 1.1, "speaking": False, "user_speaking": True},
         ],
     )
-    result = assess_report(scenario(["interruption.follow_up"]), report, 0.1)
+    result = assess_report(scenario(["interruption.user"]), report, 0.1)
     assert result["events"][0]["status"] == "invalid_trigger"
 
 
-def test_response_activity_does_not_count_as_semantic_success():
+def test_user_interruption_records_timing_without_grading(monkeypatch):
     observations = [
-        {"seconds": 1.0, "speaking": True, "text": "ongoing answer"},
+        {
+            "seconds": 1.0,
+            "speaking": True,
+            "user_speaking": True,
+            "text": "ongoing answer",
+        },
         {"seconds": 3.2, "speaking": True, "text": "unrelated answer"},
     ]
     result = assess_report(
-        scenario(["follow_up"]), _report("interruption.follow_up", observations), 0.2
+        scenario(["user"]), _report("interruption.user", observations), 0.2
     )
-    assert result["events"][0]["verdict"] == "inconclusive"
+
+    def unexpected_judge(**kwargs):
+        pytest.fail("The interruption should not be sent to the judge")
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", unexpected_judge)
+    row = judge_report(scenario(["user"]), result, "test-model")["events"][0]
+    assert row["status"] == "observed"
+    assert row["verdict"] == "not_evaluated"
+    assert "criteria are pending" in row["reason"]
+    assert row["metrics"]["agent_speech_during_stimulus_seconds"] == 0.2
     result = assess_report(
-        scenario(["follow_up"]),
-        _report("interruption.follow_up", observations[1:]),
+        scenario(["user"]),
+        _report("interruption.user", observations[1:]),
         0.2,
     )
     assert result["events"][0]["verdict"] == "not_evaluated"
@@ -854,7 +918,7 @@ def test_preserve_original_tts_before_resampling(monkeypatch, tmp_path):
         ),
     )
     user = build_dynamic_user(
-        scenario(["interruption.denial"]),
+        scenario(["interruption.user"]),
         tmp_path,
         AudioNativeConfig(),
         "nova",
@@ -1057,11 +1121,11 @@ def test_runtime_model_controls_order_and_contextual_content(
                 noise="phone_ring",
                 reason="此时旁边的手机响了。",
             )
-        elif "interruption.follow_up" in pending and payload["assistant_speaking"]:
+        elif "interruption.user" in pending and payload["assistant_speaking"]:
             heard = payload["recent_conversation"][-1]["text"]
             answer = DuplexDecision(
                 action="trigger_event",
-                event_id="interruption.follow_up",
+                event_id="interruption.user",
                 text=f"等一下，关于你说的{heard}，能具体说明吗？",
                 reason="刚才的实际回答产生了追问。",
             )
@@ -1074,7 +1138,7 @@ def test_runtime_model_controls_order_and_contextual_content(
 
     monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", decide)
     user = build_dynamic_user(
-        scenario(["follow_up", "rejection.noise"]),
+        scenario(["user", "rejection.noise"]),
         tmp_path,
         AudioNativeConfig(),
         "nova",
@@ -1085,7 +1149,7 @@ def test_runtime_model_controls_order_and_contextual_content(
     state = user.get_init_state()
     for _ in range(500):
         speaking = (
-            user.controller.pending == {"interruption.follow_up"}
+            user.controller.pending == {"interruption.user"}
             and user.controller.active is None
         )
         incoming = AssistantMessage(
@@ -1100,7 +1164,7 @@ def test_runtime_model_controls_order_and_contextual_content(
         pytest.fail("Runtime did not finish")
     assert [record["event_id"] for record in user.controller.records] == [
         "rejection.noise",
-        "interruption.follow_up",
+        "interruption.user",
     ]
     assert assistant_text in fake_tts[0][0]
     assert user.controller.finished
@@ -1197,7 +1261,7 @@ def test_model_wait_is_respected_without_forcing_an_event(
         ),
     )
     user = build_dynamic_user(
-        scenario(["follow_up"]),
+        scenario(["user"]),
         tmp_path,
         AudioNativeConfig(),
         "nova",
@@ -1212,7 +1276,7 @@ def test_model_wait_is_respected_without_forcing_an_event(
                 role="assistant", content="继续解释。", contains_speech=True
             ),
         )
-    assert user.controller.pending == {"interruption.follow_up"}
+    assert user.controller.pending == {"interruption.user"}
     assert not user.controller.records
     assert not fake_tts
 
@@ -1267,8 +1331,8 @@ def test_all_event_types_execute_from_runtime_model_actions(
     monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", decide)
     plan = scenario(
         [
-            "follow_up",
-            "denial",
+            "user",
+            "rejection.contextual",
             "rejection.noise",
             "rejection.pause",
             "rejection.third_party",
@@ -1837,11 +1901,11 @@ def test_timeout_uses_the_end_of_the_user_request_and_first_reply():
 
 @pytest.mark.parametrize("yield_tick", [None, 5])
 def test_task_interruption_anomaly_uses_user_speech_onset(yield_tick):
-    c = DuplexController(scenario(["interruption.follow_up"]), 0.1)
+    c = DuplexController(scenario(["interruption.user"]), 0.1)
     c.begin(
         DuplexDecision(
             action="trigger_event",
-            event_id="interruption.follow_up",
+            event_id="interruption.user",
             text="What about the sesame allergy?",
             reason="Ask a follow-up.",
         ),
@@ -1858,16 +1922,14 @@ def test_task_interruption_anomaly_uses_user_speech_onset(yield_tick):
             # stimulus started earlier with leading silence.
             assert (
                 c.identify_anomaly(
-                    AssistantAnomaly(
-                        event_id="interruption.follow_up", reason="Overlap"
-                    ),
+                    AssistantAnomaly(event_id="interruption.user", reason="Overlap"),
                     c.history,
                     2,
                 )
                 is None
             )
     key = c.identify_anomaly(
-        AssistantAnomaly(event_id="interruption.follow_up", reason="Overlap"),
+        AssistantAnomaly(event_id="interruption.user", reason="Overlap"),
         c.history,
         3.4,
     )

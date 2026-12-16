@@ -6,9 +6,10 @@ import wave
 from functools import lru_cache
 from pathlib import Path
 
-from tau2.user.duplex_events import EVENT_CATALOG
 from tau2.utils.utils import DATA_DIR
 
+# These labels belong to the recorded controlled suite, which has its own IDs
+# and runs fixed audio without the dynamic benchmark's event catalog.
 SCENE_EVENTS = dict(
     zip(
         [f"I{i:02}" for i in range(1, 9)]
@@ -48,8 +49,6 @@ def load_scenes(path: Path | None = None) -> list[dict]:
     ids = [case["id"] for case in cases]
     if len(ids) != len(set(ids)) or set(ids) != set(SCENE_EVENTS):
         raise ValueError("The controlled suite must contain each of the 19 scenes once")
-    if not set(SCENE_EVENTS.values()) <= set(EVENT_CATALOG):
-        raise ValueError("A controlled scene references an unknown tau event")
     for case in cases:
         stages = case["scenario_runtime"]["stages"]
         if not stages or len({stage["id"] for stage in stages}) != len(stages):

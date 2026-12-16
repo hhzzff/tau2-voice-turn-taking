@@ -31,6 +31,7 @@ from tau2.user.duplex_anomalies import (
 )
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
+    USER_INTERRUPTION_EVENT,
     AcousticDuplexDecision,
     DuplexDecision,
     DuplexRuntimeDecision,
@@ -65,9 +66,7 @@ facts naturally. You may prepare a later event without triggering it. Avoid
 unnecessary tangents and repeated requests once the needed opportunity exists.
 Never
 pretend an event occurred merely because it was selected. Use what the assistant
-actually said; do not invent an assistant mistake. Correction may revise a fact
-YOU previously gave. Follow-up adds a question; clarification asks about an
-unclear meaning; denial rejects a suggestion; impatience expresses urgency.
+actually said; do not invent an assistant mistake.
 
 Natural interruption timing is mandatory for primary-user interruptions:
 - assistant_speaking is only a physical prerequisite, never a reason to interrupt.
@@ -77,14 +76,17 @@ Natural interruption timing is mandatory for primary-user interruptions:
   recommendation, claim or unclear expression before reacting to it. Greetings,
   acknowledgements, sentence openings and unfinished words are insufficient.
   For example, hearing only "Sure. The fr..." is not a cooling recommendation.
-- Follow-up must grow naturally from a specific point already heard. Denial must
-  reject an identifiable proposal already heard; clarification must target an
-  expression already heard; correction must address an actual claim or clearly
-  relevant previously supplied fact. Do not anticipate the rest of a sentence.
-- Repeat requests, topic switches, impatience and stop requests also need a
-  credible motive in the actual exchange, such as sustained repetition,
-  irrelevance, an established urgent constraint or a genuine changed need.
-  Never manufacture frustration just because the assistant has begun answering.
+- For interruption.user, use only the sampled user_interruption category and
+  subtype in the pending event. Follow its stimulus_guidance. Keep Answer in
+  the same task, and distinguish asking for new information, an explanation,
+  and verification. For User Update, disclose information not yet said, or a
+  changed value; do not merely repeat what you already said. For Interaction
+  management, ask for a change to how the current answer is delivered. A
+  request to organize it must refer to the same explanation, not a new topic.
+  The sampled subtype takes precedence over optional scenario guidance.
+- Keep ordinary turns in the configured language. For the language subtype,
+  an interruption may request a different language and subsequent turns may
+  follow that request.
 - Prefer a local clause boundary after the relevant point, while the assistant
   is still speaking. You need not wait for the entire answer, but must not cut
   off the very explanation needed to justify your interruption. No fixed number
@@ -740,6 +742,10 @@ class DuplexController:
                 "observations": [],
                 "user_stopped_for_agent": False,
             }
+            if decision.event_id == USER_INTERRUPTION_EVENT:
+                self.active["user_interruption"] = (
+                    self.scenario.user_interruption.model_dump()
+                )
             if decision.event_id == "turn_taking.handoff":
                 self.active["memory_response_completion"] = {
                     "status": "waiting",
@@ -881,6 +887,14 @@ class DuplexController:
             for key in self.scenario.event_ids
             if key not in reached
         ]
+        target = self.scenario.user_interruption
+        if target is not None:
+            for row in rows:
+                if (
+                    row["event_id"] == USER_INTERRUPTION_EVENT
+                    and row["status"] == "not_reached"
+                ):
+                    row["user_interruption"] = target.model_dump()
         return {
             "status": "complete"
             if not self.pending
@@ -996,11 +1010,17 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if self.scenario.assistant_observation == "played_audio":
             from tau2.user.duplex_perception import PlayedAudioPerception
 
-            return PlayedAudioPerception(
+            perception = PlayedAudioPerception(
                 self.scenario.language,
                 model=self.scenario.transcription_model,
                 config=self.perception_config,
             )
+            target = self.scenario.user_interruption
+            if target is not None and target.subtype == "language":
+                perception.config = perception.config.model_copy(
+                    update={"language": None}
+                )
+            return perception
         return None
 
     def speech_detection(self, chunk):
@@ -1107,7 +1127,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 else "proportional_estimate"
             ),
             "pending_events": [
-                EVENT_CATALOG[key].model_dump() for key in sorted(c.pending)
+                self.scenario.event_context(key) for key in sorted(c.pending)
             ],
             "selected_events": self.scenario.selected_events,
             "supplemental_events": self.scenario.supplemental_events,

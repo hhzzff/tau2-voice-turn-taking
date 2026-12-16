@@ -275,7 +275,7 @@ def test_prepare_rejects_noise_path_without_acoustic_mode(tmp_path):
         [
             "prepare",
             "--events",
-            "follow_up",
+            "interruption.user",
             "--dns-noise-path",
             "noise.wav",
             "--output",

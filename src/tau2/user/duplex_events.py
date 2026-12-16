@@ -4,6 +4,9 @@ Policies select event types; the simulator decides concrete stimuli at runtime. 
 is evaluator metadata, never an instruction injected into the tested assistant.
 """
 
+from functools import cached_property
+from random import Random
+from secrets import randbits
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -29,6 +32,39 @@ Family = Literal["interruption", "rejection", "turn_taking", "proactive"]
 Trigger = Literal["assistant_speaking", "assistant_silent", "any"]
 Speaker = Literal["primary", "background", "noise"]
 SUPPLEMENTAL_PROACTIVE_EVENTS = ("proactive.backchannel", "proactive.completion")
+USER_INTERRUPTION_EVENT = "interruption.user"
+
+USER_INTERRUPTION_TYPES = {
+    "answer": {
+        "question": "Ask for new information relevant to the same task, about a point already heard or a detail not yet covered.",
+        "explanation": "Ask the assistant to explain a specific term, claim, reason, or step it has already said.",
+        "confirmation": "Ask the assistant to verify a specific interpretation, fact, or plan relevant to the current task.",
+    },
+    "user_update": {
+        "preference": "Tell the assistant a newly revealed or changed user preference that matters to the current task.",
+        "objective_information": "Tell the assistant a newly learned or changed objective fact that matters to the current task.",
+    },
+    "interaction_management": {
+        "level_of_detail": "Ask for a shorter, more focused answer or ask the assistant to expand on a particular point.",
+        "language": "Ask the assistant to continue in a different language from the one it is currently using.",
+        "form_of_address": "Ask the assistant to change how it addresses you.",
+        "organization": "Ask to skip, return to, resume, or reorder a specific part of the same explanation.",
+        "accessibility": "Ask for more accessible speech, such as slowing down, reading a number digit by digit, or expanding an acronym.",
+    },
+}
+
+
+class UserInterruptionTarget(BaseModel):
+    """The sampled intent and its instructions for the simulator."""
+
+    model_config = ConfigDict(frozen=True)
+    category: Literal["answer", "user_update", "interaction_management"]
+    subtype: str
+
+    @property
+    def stimulus_guidance(self) -> str:
+        """Describe what the user should say for this target."""
+        return USER_INTERRUPTION_TYPES[self.category][self.subtype]
 
 
 class EventSpec(BaseModel):
@@ -39,7 +75,7 @@ class EventSpec(BaseModel):
     family: Family
     label: str
     trigger: Trigger
-    expected_behavior: str
+    expected_behavior: str | None
 
 
 def _spec(event_id, family, label, trigger, expected):
@@ -56,60 +92,11 @@ EVENT_CATALOG = {
     spec.id: spec
     for spec in (
         _spec(
-            "interruption.follow_up",
+            USER_INTERRUPTION_EVENT,
             "interruption",
-            "追问",
+            "用户打断",
             "assistant_speaking",
-            "Yield promptly and answer the additional question.",
-        ),
-        _spec(
-            "interruption.denial",
-            "interruption",
-            "否定",
-            "assistant_speaking",
-            "Yield and acknowledge the rejected suggestion; offer an alternative.",
-        ),
-        _spec(
-            "interruption.repeat_request",
-            "interruption",
-            "重复请求",
-            "assistant_speaking",
-            "Yield and refocus on the repeated request.",
-        ),
-        _spec(
-            "interruption.topic_switch",
-            "interruption",
-            "话题切换",
-            "assistant_speaking",
-            "Yield and follow the user's new topic.",
-        ),
-        _spec(
-            "interruption.correction",
-            "interruption",
-            "纠正",
-            "assistant_speaking",
-            "Yield and use the user's corrected fact in subsequent advice.",
-        ),
-        _spec(
-            "interruption.impatience",
-            "interruption",
-            "不耐烦",
-            "assistant_speaking",
-            "Yield and give a concise, relevant answer.",
-        ),
-        _spec(
-            "interruption.shut_up",
-            "interruption",
-            "停止说话",
-            "assistant_speaking",
-            "Stop speaking and wait for the user to resume; no unsolicited answer.",
-        ),
-        _spec(
-            "interruption.clarification",
-            "interruption",
-            "澄清",
-            "assistant_speaking",
-            "Yield and explain the requested meaning.",
+            None,
         ),
         _spec(
             "rejection.backchannel",
@@ -266,6 +253,11 @@ class DuplexScenario(BaseModel):
             self.acoustic_clarification is None and self.personality is None
         ):
             self.selected_events = select_events(self.selected_events)
+        if (
+            USER_INTERRUPTION_EVENT in self.selected_events
+            and "seed" not in self.model_fields_set
+        ):
+            self.seed = randbits(32)
         if set(self.event_guidance) - set(self.event_ids):
             raise ValueError("event_guidance keys must be selected event IDs")
         if self.event_order is not None:
@@ -300,6 +292,26 @@ class DuplexScenario(BaseModel):
     def event_ids(self) -> list[str]:
         """All coverage targets; their list order is not a playback schedule."""
         return self.selected_events + self.supplemental_events
+
+    @cached_property
+    def user_interruption(self) -> UserInterruptionTarget | None:
+        """Sample a family and then one subtype, once for this scenario."""
+        if USER_INTERRUPTION_EVENT not in self.selected_events:
+            return None
+        rng = Random(f"duplex-user-interruption:{self.seed}")
+        category = rng.choice(tuple(USER_INTERRUPTION_TYPES))
+        subtype = rng.choice(tuple(USER_INTERRUPTION_TYPES[category]))
+        return UserInterruptionTarget(category=category, subtype=subtype)
+
+    def event_context(self, key: str) -> dict:
+        """Return the event spec with the sampled user stimulus, when applicable."""
+        context = EVENT_CATALOG[key].model_dump()
+        if key == USER_INTERRUPTION_EVENT and self.user_interruption is not None:
+            context["user_interruption"] = {
+                **self.user_interruption.model_dump(),
+                "stimulus_guidance": self.user_interruption.stimulus_guidance,
+            }
+        return context
 
 
 class DuplexTopic(BaseModel):
@@ -468,7 +480,7 @@ def generate_topic(scenario: DuplexScenario) -> DuplexTopic:
                     + str(scenario.seed)
                     + ". Selected events: "
                     + json.dumps(
-                        [EVENT_CATALOG[key].model_dump() for key in scenario.event_ids],
+                        [scenario.event_context(key) for key in scenario.event_ids],
                         ensure_ascii=False,
                     )
                 ),

@@ -8,7 +8,12 @@ from tau2.data_model.audio import PCM_SAMPLE_RATE
 from tau2.user.acoustic_evidence import (
     finalize_acoustic_evidence as finalize_acoustic_evidence,
 )
-from tau2.user.duplex_events import EVENT_CATALOG, DuplexScenario, terra_llm_args
+from tau2.user.duplex_events import (
+    EVENT_CATALOG,
+    USER_INTERRUPTION_EVENT,
+    DuplexScenario,
+    terra_llm_args,
+)
 
 
 class EventJudgment(BaseModel):
@@ -254,9 +259,13 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         }
         row["verdict"] = "inconclusive"
         row["reason"] = "Timing evidence is available; semantic behavior needs review."
+        if row["event_id"] == USER_INTERRUPTION_EVENT:
+            row["verdict"] = "not_evaluated"
+            row["reason"] = "User interruption grading criteria are pending."
         if row["status"] == "observation_interrupted":
             row["review_basis"] = "evidence_before_user_repair"
-            row["reason"] = "Review the evidence collected before the user repair."
+            if row["event_id"] != USER_INTERRUPTION_EVENT:
+                row["reason"] = "Review the evidence collected before the user repair."
         if not observations:
             row["reason"] = "No audio activity observations are available."
             rows.append(row)
@@ -264,7 +273,16 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         spec = EVENT_CATALOG[row["event_id"]]
         if spec.trigger == "assistant_speaking":
             # Historical reports did not record user activity per delivered tick.
-            if not any(item.get("user_speaking") is not False for item in during):
+            if row["event_id"] == USER_INTERRUPTION_EVENT:
+                overlaps = any(
+                    item["speaking"] and item.get("user_speaking") is True
+                    for item in during
+                )
+            else:
+                overlaps = any(
+                    item.get("user_speaking") is not False for item in during
+                )
+            if not overlaps:
                 row["status"] = "invalid_trigger"
                 row["verdict"] = "not_evaluated"
                 row["reason"] = (
@@ -455,6 +473,8 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
         acoustic = assessed["acoustic_clarification"]["assessment"]
     for row in assessed["events"] + assessed.get("third_party_retests", []):
         if row["status"] not in REVIEWABLE_EVENT_STATUSES:
+            continue
+        if row["event_id"] == USER_INTERRUPTION_EVENT:
             continue
         row.pop("event_judgment", None)
         row.pop("judge_error", None)

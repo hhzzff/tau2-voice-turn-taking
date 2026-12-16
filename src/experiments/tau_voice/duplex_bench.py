@@ -20,14 +20,19 @@ from tau2.user.duplex_events import (
 
 
 @contextmanager
-def conversation_environment(language):
+def conversation_environment(language, *, allow_language_change=False):
     """Scope existing free-conversation hooks without exposing the private plan."""
+    language_policy = (
+        f"Start in {language} and follow the user's language preference."
+        if allow_language_change
+        else f"Speak {language}."
+    )
     updates = {
         "TAU2_DISABLE_DOMAIN_TOOLS": "1",
         "TAU2_FREE_CONVERSATION_USER_INSTRUCTIONS": "Private dynamic voice conversation.",
         "TAU2_FREE_CONVERSATION_AGENT_POLICY": (
             "You are a helpful voice assistant having an ordinary conversation. "
-            f"Speak {language}. Respond naturally to the user."
+            f"{language_policy} Respond naturally to the user."
         ),
         "TAU2_CONTEXTUAL_TURN_TAKING_PLAN": "",
         "TAU2_INTERRUPT_EXPERIMENT_SEQUENCE": "",
@@ -74,7 +79,7 @@ def prepare(args):
             value.strip() for value in (args.events or "").split(",") if value.strip()
         ],
         acoustic_clarification=_acoustic_config(args),
-        seed=args.seed,
+        **({"seed": args.seed} if args.seed is not None else {}),
         language=args.language,
         user_model=args.user_model,
         assistant_observation=args.assistant_observation,
@@ -268,12 +273,15 @@ def _run(args):
                 if value.strip()
             ],
             acoustic_clarification=_acoustic_config(args),
+            **({"seed": args.seed} if args.seed is not None else {}),
         )
     )
     if args.scenario:
         scenario.acoustic_clarification = _acoustic_config(
             args, scenario.acoustic_clarification
         )
+        if args.seed is not None:
+            scenario.seed = args.seed
     if args.user_model:
         scenario.user_model = args.user_model
     if args.language:
@@ -339,7 +347,11 @@ def _run(args):
             (args.output / "scenario.json").write_text(
                 scenario.model_dump_json(indent=2), encoding="utf-8"
             )
-        with conversation_environment(scenario.language):
+        target = scenario.user_interruption
+        with conversation_environment(
+            scenario.language,
+            allow_language_change=target is not None and target.subtype == "language",
+        ):
             environment = build_environment("mock")
             task = Task(
                 id="duplex_event_subset",
@@ -537,7 +549,9 @@ def build_parser():
     planning.add_argument(
         "--dns-noise-path", help="DNS WAV file or directory to preload for dns_noise"
     )
-    planning.add_argument("--seed", type=int, default=42)
+    planning.add_argument(
+        "--seed", type=int, help="Seed for reproducible scenario sampling"
+    )
     planning.add_argument(
         "--language", choices=["Chinese", "English"], default="Chinese"
     )
@@ -564,6 +578,9 @@ def build_parser():
     source.add_argument(
         "--events",
         help="Comma-separated event types; no scripted content or trigger timing",
+    )
+    execution.add_argument(
+        "--seed", type=int, help="Override the scenario sampling seed"
     )
     execution.add_argument(
         "--acoustic-clarification",

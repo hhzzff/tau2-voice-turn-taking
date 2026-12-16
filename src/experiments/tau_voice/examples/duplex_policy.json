@@ -1,7 +1,7 @@
 {
   "version": 1,
   "selected_events": [
-    "interruption.follow_up",
+    "interruption.user",
     "rejection.talking_to_others",
     "proactive.clarification"
   ],
