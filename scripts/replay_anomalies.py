@@ -36,7 +36,7 @@ from tau2.data_model.voice import TranscriptionResult
 from tau2.user import duplex_perception, duplex_scenario_user
 from tau2.user.duplex_events import DuplexDecision, DuplexScenario
 
-FIXTURES = Path(__file__).resolve().parents[1] / "expert labels"
+FIXTURES = Path(__file__).resolve().parents[1] / "labels" / "anomoly-detection"
 FORMAT = AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=PCM_SAMPLE_RATE)
 TONE = (
     (2500 * np.sin(440 * np.pi * np.arange(PCM_SAMPLE_RATE) / PCM_SAMPLE_RATE))

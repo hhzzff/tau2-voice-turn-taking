@@ -58,7 +58,7 @@ does not request a new turn. See [ADR 0003](adr/0003-anomaly-detection.md).
 
 ## English replay
 
-The [development set](../expert%20labels/README.md) contains 100 cases.
+The [development set](../labels/anomoly-detection/README.md) contains 100 cases.
 This command makes paid model calls using `OPENAI_API_KEY`.
 
 ```bash
