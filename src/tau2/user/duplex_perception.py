@@ -53,6 +53,13 @@ def _aligned_prefix(native: str, asr: str) -> tuple[str, str]:
     return native[:end].rstrip(" \t\n+−-$€£¥"), status
 
 
+def retains_words(text: str, prefix: str) -> bool:
+    """Reject a revision that extends the last word or amount in the prefix."""
+    return text.startswith(prefix) and not any(
+        token.start() < len(prefix) < token.end() for token in _WORD.finditer(text)
+    )
+
+
 class PlayedAudioPerception:
     """Transcribe growing played audio prefixes at user decision checkpoints.
 
@@ -68,6 +75,7 @@ class PlayedAudioPerception:
         model: TranscriptionModel = DEFAULT_DUPLEX_TRANSCRIPTION_MODEL,
         *,
         config: TranscriptionConfig | None = None,
+        anomaly_detection: bool = False,
     ):
         self.config = config or TranscriptionConfig(
             model=model,
@@ -76,11 +84,25 @@ class PlayedAudioPerception:
         self.segments = []
         self.snapshots = []
         self._pending_text = {}
-        self.has_new_evidence = False
+        self.anomaly_detection = anomaly_detection
+        self._changed_segments = set()
         self.current = None
 
+    @property
+    def has_new_evidence(self) -> bool:
+        """Whether any played segment changed since the last aligned history."""
+        return bool(self._changed_segments)
+
+    def failed_snapshot(self, now):
+        """Return the failed recognition at this checkpoint, if recorded."""
+        if self.snapshots:
+            last = self.snapshots[-1]
+            if last["decision_seconds"] == now and last["error"]:
+                return last
+        return None
+
     def start_user_turn(self, *, preserve_utterance=False, assistant_speaking=False):
-        """Keep an overlapping reply intact for alignment despite a user interruption."""
+        """Keep overlapping speech intact for alignment across an interruption."""
         if preserve_utterance and self.current:
             if self.current["utterance_ids"]:
                 return
@@ -94,7 +116,7 @@ class PlayedAudioPerception:
         """Append this delivered audio chunk, including quiet speech frames."""
         if chunk is None:
             return
-        raw = chunk.raw_data or {}
+        raw = (chunk.raw_data or {}) if self.anomaly_detection else {}
         # Open workers can replace the canceled audio in this same tick.
         if raw.get("pending_playback_cancelled"):
             self.current = None
@@ -111,12 +133,15 @@ class PlayedAudioPerception:
         same = self.current is not None and self.current["utterance_ids"] == ids
         # Transcript deltas can precede playback. Do not attach the unnumbered
         # text-only initial greeting to the first audible assistant reply.
-        if chunk.content:
+        if ids:
+            self._pending_text.pop((), None)
+        greeting = not ids and chunk.chunk_id == 0 and not chunk.is_audio
+        if self.anomaly_detection and chunk.content and not greeting:
             if same:
                 self.current["native_text"] += chunk.content
                 if self.current["audible_bytes"]:
-                    self.has_new_evidence = True
-            elif ids:
+                    self._changed_segments.add(self.current["segment_id"])
+            else:
                 self._pending_text[ids] = (
                     self._pending_text.get(ids, "") + chunk.content
                 )
@@ -148,17 +173,15 @@ class PlayedAudioPerception:
                 "seconds": start_seconds,
                 "audio": bytearray(),
                 "recognized_bytes": 0,
-                "native_text": self._pending_text.pop(ids, "")
-                if ids
-                else chunk.content or "",
+                "native_text": self._pending_text.pop(ids, ""),
                 "audible_bytes": 0,
                 "text": "",
             }
             self.segments.append(self.current)
         self.current["audio"].extend(audio.data)
         self.current["audio_end_seconds"] = start_seconds + audio.duration
-        if audible:
-            self.has_new_evidence = True
+        if audible and self.anomaly_detection:
+            self._changed_segments.add(self.current["segment_id"])
             self.current.setdefault(
                 "user_was_mid_sentence_at_agent_onset", user_unfinished
             )
@@ -228,7 +251,6 @@ class PlayedAudioPerception:
         history = self.history(
             user_history, decision_seconds, through_last_audible=True
         )
-        self.has_new_evidence = False
         for row in history:
             if row["role"] != "assistant":
                 continue
@@ -237,6 +259,7 @@ class PlayedAudioPerception:
             asr = row["text"]
             prefix, status = _aligned_prefix(native, asr)
             row.update(
+                new_evidence=row["segment_id"] in self._changed_segments,
                 text=prefix,
                 status=status,
                 asr_text=asr,
@@ -248,6 +271,7 @@ class PlayedAudioPerception:
                     "user_was_mid_sentence_at_agent_onset"
                 ],
             )
+        self._changed_segments.clear()
         return history
 
     @property

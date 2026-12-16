@@ -65,7 +65,7 @@ def request(*, messages, model, reasoning_effort, response_format, **kwargs):
 
 
 def replay(case_id, context, chunks, unfinished, output, recordings=None):
-    """Run one independent dialogue and retain the simulator report and raw proposals."""
+    """Run a dialogue and retain the simulator report and raw proposals."""
     directory = output / f"{case_id:03d}"
     directory.mkdir()
     scenario = DuplexScenario(
@@ -105,6 +105,7 @@ def replay(case_id, context, chunks, unfinished, output, recordings=None):
         return TranscriptionResult(transcript=" ".join(heard))
 
     def generate(**kwargs):
+        """Verify or record the request, then force listening during playback."""
         if not heard:
             decision = next(setup)
             return AssistantMessage(

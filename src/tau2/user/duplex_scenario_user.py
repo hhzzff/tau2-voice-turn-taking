@@ -243,7 +243,7 @@ class DuplexController:
         self.prepared = set()
         self.records = []
         self.decisions = []
-        self.anomaly_observations = []
+        self.anomaly_observations: list[duplex_anomalies.Observation] = []
         self.history = []
         self.has_task_turn = False
         self.active = None
@@ -489,6 +489,23 @@ class DuplexController:
             self.active["natural_end_seconds"] = self.active["end_seconds"]
             self.active["end_seconds"] = now
 
+    @property
+    def user_takes_floor(self) -> bool:
+        """Exclude listener cues, asides and background audio from user turns."""
+        turn = self.user_turn
+        return bool(turn) and (
+            turn["action"] == "prepare_event"
+            or (
+                turn["source"] == "primary"
+                and turn["event_id"]
+                not in {
+                    "rejection.backchannel",
+                    "rejection.talking_to_others",
+                    "rejection.contextual",
+                }
+            )
+        )
+
     def observe(
         self,
         now,
@@ -509,15 +526,7 @@ class DuplexController:
             self.last_assistant_audio = now
         if self.user_turn and user_speaking and not self.user_turn.get("audible"):
             self.user_turn["audible"] = True
-            if self.user_turn["action"] == "prepare_event" or (
-                self.user_turn["source"] == "primary"
-                and self.user_turn["event_id"]
-                not in {
-                    "rejection.backchannel",
-                    "rejection.talking_to_others",
-                    "rejection.contextual",
-                }
-            ):
+            if self.user_takes_floor:
                 if self.last_turn != "user":
                     self.plan.turn()
                 self.last_turn = "user"
@@ -790,6 +799,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 self.scenario.language,
                 model=self.scenario.transcription_model,
                 config=self.perception_config,
+                anomaly_detection=self.scenario.anomaly_detection,
             )
         return None
 
@@ -897,17 +907,18 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             )
             if not row:
                 return result, None
-            if not row["shared_decision"]:
-                row["generation_time_seconds"] = result.generation_time_seconds
+            if not row.shared_decision:
+                row.generation_time_seconds = result.generation_time_seconds
             output = json.loads(result.content)
-            duplex_anomalies.read_observation(
-                output, self.controller.anomaly_observations
-            )
+            observations = self.controller.anomaly_observations
+            prior = observations[-2] if len(observations) > 1 else None
+            row.record(output.pop("observation", None), prior)
             return result, output
         except Exception as exc:
             if row:
-                row.update(status="observation_failed", error_type=type(exc).__name__)
-            if not row or row["shared_decision"]:
+                row.status = "observation_failed"
+                row.error_type = type(exc).__name__
+            if not row or row.shared_decision:
                 raise
 
     def _heard_context(self, now, *, shared):
@@ -924,12 +935,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         try:
             history = self.perception.aligned_history(c.history, now)
         except Exception as exc:
-            snapshots = self.perception.snapshots
-            snapshot = (
-                snapshots[-1]
-                if snapshots and snapshots[-1]["decision_seconds"] == now
-                else None
-            )
+            snapshot = self.perception.failed_snapshot(now)
             c.anomaly_observations.append(
                 duplex_anomalies.checkpoint(
                     c.history, now, shared, failure=exc, snapshot=snapshot
@@ -940,9 +946,17 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             return [], None
         if not changed:
             return duplex_anomalies.heard_conversation(history), None
+        # More than one assistant segment can play between checks. Judge each
+        # earlier segment without its successors, sharing only the latest
+        # with the ordinary user decision.
+        updates = [i for i, entry in enumerate(history) if entry.get("new_evidence")]
+        for i in updates[:-1]:
+            earlier = duplex_anomalies.checkpoint(history[: i + 1], now, False)
+            c.anomaly_observations.append(earlier)
+            self._request_observation(earlier)
         row = duplex_anomalies.checkpoint(history, now, shared)
         c.anomaly_observations.append(row)
-        return row["context"], row if row["heard_text"] else None
+        return row.context, row if row.heard_text else None
 
     def _observe_only(self, now, *, flush=False):
         """Observe during a forced action. Never interpret an action in this reply."""
@@ -953,13 +967,18 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             or not self.perception.has_new_evidence
         ):
             return
-        conversation, row = self._heard_context(now, shared=False)
-        if row is None:
+        _, row = self._heard_context(now, shared=False)
+        if row is not None:
+            self._request_observation(row)
+
+    def _request_observation(self, row):
+        """Request only a passive judgment for an audible segment."""
+        if not row.heard_text:
             return
         payload = {
             "language": self.scenario.language,
             "user_context": self.scenario.user_context,
-            "recent_conversation": conversation,
+            "recent_conversation": row.context,
             "decision_schema": {"type": "object", "properties": {}, "required": []},
         }
         self._request(
@@ -1062,7 +1081,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             self.perception.observe(
                 incoming,
                 onset,
-                user_unfinished=self.active_speaker == "primary"
+                user_unfinished=c.user_takes_floor
                 and (
                     self.last_user_speaking
                     or bool(state.output_streaming_queue)
@@ -1615,7 +1634,9 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             self.perception.save(self.output_dir)
         report = self.controller.report()
         if self.scenario.anomaly_detection:
-            report["anomaly_observations"] = self.controller.anomaly_observations
+            report["anomaly_observations"] = [
+                entry.model_dump() for entry in self.controller.anomaly_observations
+            ]
         if self.scenario.personality is not None:
             report["frustration"] = self.controller.frustration.report()
         if self.scenario.acoustic_clarification is not None:

@@ -6,77 +6,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from experiments.tau_voice.duplex_bench import build_dynamic_user
-from tau2.data_model.audio import (
-    PCM_SAMPLE_RATE,
-    AudioData,
-    AudioEncoding,
-    AudioFormat,
-    audio_bytes_to_string,
-)
-from tau2.data_model.message import AssistantMessage
-from tau2.data_model.simulation import AudioNativeConfig
-from tau2.user.duplex_events import DuplexScenario
+from tau2.data_model.audio import PCM_SAMPLE_RATE, AudioData
 
-
-def simulator(
-    output, *, events=("interruption.follow_up",), enabled=True, interval=0.2
-):
-    return build_dynamic_user(
-        DuplexScenario(
-            selected_events=list(events),
-            include_proactive_opportunities=False,
-            language="English",
-            user_context="I asked for Saturday.",
-            anomaly_detection=enabled,
-            decision_interval_seconds=interval,
-        ),
-        output,
-        AudioNativeConfig(tick_duration_seconds=0.2),
-        "primary",
-        "background",
-        "eleven_v3",
-        tts_provider="elevenlabs",
-    )
-
-
-def agent(text=None, *, uid=None):
-    return AssistantMessage(
-        role="assistant",
-        content=text or "",
-        utterance_ids=[uid] if uid else None,
-        contains_speech=text is not None,
-        is_audio=True,
-        audio_content=audio_bytes_to_string(
-            np.full(
-                PCM_SAMPLE_RATE // 5, 1000 if text is not None else 0, dtype="<i2"
-            ).tobytes()
-        ),
-        audio_format=AudioFormat(
-            encoding=AudioEncoding.PCM_S16LE, sample_rate=PCM_SAMPLE_RATE
-        ),
-    )
-
-
-def providers(monkeypatch, transcripts, propose):
-    responses = iter(transcripts)
-    prompts = []
-
-    def generate(*, messages, **kwargs):
-        prompts.append(messages[0].content)
-        payload = json.loads(prompts[-1].splitlines()[-1])
-        return AssistantMessage(
-            role="assistant",
-            content=json.dumps(propose(payload)),
-            generation_time_seconds=0.75,
-        )
-
-    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", generate)
-    monkeypatch.setattr(
-        "tau2.user.duplex_perception.transcribe_audio",
-        lambda *_: SimpleNamespace(error=None, transcript=next(responses)),
-    )
-    return prompts
+from .anomaly_fixtures import agent, providers, simulator
 
 
 def test_wrong_day_observed_at_same_decision_without_future_words(
@@ -324,3 +256,121 @@ def test_user_interrupting_does_not_reset_assistant_wording_or_onset(
     assert not continuation["user_was_mid_sentence_at_agent_onset"]
     assert fresh["user_was_mid_sentence_at_agent_onset"]
     assert fresh["heard_text"] == "Hello"
+
+
+@pytest.mark.parametrize("revision", ["50", "5.50", "5,000", "5%"])
+def test_asr_revised_amount_resets_evidence(tmp_path, monkeypatch, revision):
+    providers(
+        monkeypatch,
+        ["It costs 5", f"It costs {revision}"],
+        lambda payload: dict(action="wait", reason="Listen", observation="Incorrect")
+        if payload["recent_conversation"]
+        else dict(action="wait", reason="Listen"),
+    )
+    user = simulator(tmp_path)
+    state = user.get_init_state()
+    for incoming in [agent(), agent(""), agent("")]:
+        _, state = user.get_next_chunk(state, incoming)
+    first, second = user.save_report()["anomaly_observations"]
+    assert first["supporting_words"] == "It costs 5"
+    assert second["supporting_words"] == f"It costs {revision}"
+    assert second["evidence_seconds"] == pytest.approx(0.4)
+
+
+def test_assistant_keeps_floor_through_user_backchannel(tmp_path, monkeypatch, voice):
+    def propose(payload):
+        if not payload["recent_conversation"]:
+            return dict(action="wait", reason="Listen")
+        if "action" in payload["decision_schema"]["properties"]:
+            return dict(
+                action="trigger_event",
+                event_id="rejection.backchannel",
+                text="Mm-hmm.",
+                reason="Listening",
+                observation="Normal",
+            )
+        return dict(observation="Normal")
+
+    providers(monkeypatch, ["Sure.", "Saturday."], propose)
+    user = simulator(tmp_path, events=("rejection.backchannel",))
+    _, state = user.get_next_chunk(user.get_init_state(), agent())
+    chunk, state = user.get_next_chunk(state, agent("Sure.", uid="one"))
+    assert any(chunk.get_audio_bytes())
+    _, state = user.get_next_chunk(state, agent("Saturday.", uid="two"))
+    first, second = user.save_report()["anomaly_observations"]
+    assert first["segment_id"] != second["segment_id"]
+    assert second["user_was_mid_sentence_at_agent_onset"] is False
+
+
+@pytest.mark.parametrize("code", ["EarlyUseful", "EarlyDisruptive"])
+def test_impossible_takeover_does_not_invalidate_user_action(
+    tmp_path, monkeypatch, code
+):
+    providers(
+        monkeypatch,
+        ["Saturday."],
+        lambda payload: dict(action="wait", reason="Listen", observation=code)
+        if payload["recent_conversation"]
+        else dict(action="wait", reason="Listen"),
+    )
+    user = simulator(tmp_path)
+    _, state = user.get_next_chunk(user.get_init_state(), agent())
+    user.get_next_chunk(state, agent("Saturday."))
+    report = user.save_report()
+    (row,) = report["anomaly_observations"]
+    assert row["status"] == "invalid_observation"
+    assert row["label"] is row["suggestion"] is None
+    assert report["decisions"][-1]["accepted"]
+
+
+def test_two_segments_in_one_interval_keep_their_own_evidence(tmp_path, monkeypatch):
+    def propose(payload):
+        if not payload["recent_conversation"]:
+            return dict(action="wait", reason="Listen")
+        latest = payload["recent_conversation"][-1]["text"]
+        return dict(
+            action="wait",
+            reason="Listen",
+            observation="Incorrect" if "Friday" in latest else "Normal",
+        )
+
+    prompts = providers(monkeypatch, ["Booked for Friday.", "Thanks!"], propose)
+    user = simulator(tmp_path, interval=1)
+    state = user.get_init_state()
+    for incoming in [
+        agent(),
+        agent("Booked for Friday.", uid="a"),
+        agent("Thanks!", uid="b"),
+        agent(),
+        agent(),
+        agent(),
+    ]:
+        _, state = user.get_next_chunk(state, incoming)
+    report = user.save_report()
+    first, second = report["anomaly_observations"]
+    assert first["label"] == "Incorrect" and second["label"] == "Normal"
+    assert first["supporting_words"] == "Booked for Friday."
+    assert first["evidence_seconds"] == pytest.approx(0.2)
+    assert first["detection_seconds"] == second["detection_seconds"] == 1
+    assert "Thanks!" not in prompts[-2]
+    assert not first["shared_decision"] and second["shared_decision"]
+    assert len(report["decisions"]) == 2
+
+
+@pytest.mark.parametrize("marker", ["was_truncated", "pending_playback_cancelled"])
+def test_disabled_detection_preserves_asr_segments(tmp_path, monkeypatch, marker):
+    providers(
+        monkeypatch,
+        ["Hello", "Hello there"],
+        lambda _: dict(action="wait", reason="Listen"),
+    )
+    user = simulator(tmp_path, enabled=False)
+    state = user.get_init_state()
+    marker_tick = agent()
+    marker_tick.raw_data = {marker: True}
+    for incoming in [agent(), agent("Hello"), marker_tick, agent(" there"), agent()]:
+        _, state = user.get_next_chunk(state, incoming)
+    user.save_report()
+    snapshots = json.loads((tmp_path / "perception.json").read_text())["snapshots"]
+    assert [s["segment_id"] for s in snapshots] == [0, 0]
+    assert snapshots[1]["audio_bytes"] == 2 * snapshots[0]["audio_bytes"]

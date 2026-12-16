@@ -2,65 +2,27 @@
 
 import json
 
-import numpy as np
-
-import tau2.user.duplex_perception as perception
-import tau2.user.duplex_scenario_user as simulator
-from experiments.tau_voice.duplex_bench import build_dynamic_user
-from tau2.data_model.audio import AudioEncoding, AudioFormat, audio_bytes_to_string
-from tau2.data_model.message import AssistantMessage
-from tau2.data_model.simulation import AudioNativeConfig
-from tau2.data_model.voice import TranscriptionResult
-from tau2.user.duplex_events import DuplexScenario
+from .anomaly_fixtures import agent, providers, simulator
 
 
 def tick(text="", *, value=1000, uid="reply", truncated=False):
-    return AssistantMessage(
-        role="assistant",
-        content=text,
-        utterance_ids=[uid] if uid else None,
-        raw_data={"was_truncated": truncated},
-        contains_speech=value != 0,
-        audio_content=audio_bytes_to_string(
-            np.full(4000, value, dtype="<i2").tobytes()
-        ),
-        audio_format=AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=16000),
-    )
+    """Use quarter-second frames for the playback boundary checks."""
+    return agent(text, value=value, uid=uid, truncated=truncated, tick_seconds=0.25)
 
 
 def replay(tmp_path, monkeypatch, ticks, transcripts):
-    results = iter(transcripts)
-    monkeypatch.setattr(
-        perception,
-        "transcribe_audio",
-        lambda *args: TranscriptionResult(transcript=next(results)),
-    )
+    """Flag Friday only when the assistant's wording reaches the user."""
 
-    def generate(*, messages, **kwargs):
-        request = messages[0].content
-        payload = json.loads(request.splitlines()[-1])
+    def propose(payload):
         response = {"action": "wait", "reason": "listen"}
         if "observation" in payload["decision_schema"]["properties"]:
-            response["observation"] = "Incorrect" if "Friday" in request else "Normal"
-        return AssistantMessage(role="assistant", content=json.dumps(response))
+            response["observation"] = (
+                "Incorrect" if "Friday" in str(payload) else "Normal"
+            )
+        return response
 
-    monkeypatch.setattr(simulator, "generate", generate)
-    user = build_dynamic_user(
-        DuplexScenario(
-            language="English",
-            user_context="I want to book a table for Saturday.",
-            selected_events=["interruption.follow_up"],
-            include_proactive_opportunities=False,
-            anomaly_detection=True,
-            decision_interval_seconds=0.25,
-        ),
-        tmp_path,
-        AudioNativeConfig(tick_duration_seconds=0.25),
-        "primary",
-        "background",
-        "eleven_v3",
-        tts_provider="elevenlabs",
-    )
+    providers(monkeypatch, transcripts, propose)
+    user = simulator(tmp_path, interval=0.25, tick_seconds=0.25)
     _, state = user.get_next_chunk(user.get_init_state(), tick(value=0, uid=None))
     for incoming in ticks:
         _, state = user.get_next_chunk(state, incoming)
@@ -212,3 +174,29 @@ def test_spoken_number_keeps_native_spelling(tmp_path, monkeypatch):
         "In five to ten days.",
     ]
     assert all(row["status"] == "ok" for row in rows)
+
+
+def test_early_anonymous_text_prevents_asr_only_correction(tmp_path, monkeypatch):
+    (row,) = replay(
+        tmp_path,
+        monkeypatch,
+        [tick("Booked for Saturday.", value=0, uid=None), tick(uid=None)],
+        ["Booked for Friday."],
+    )
+    assert row["native_text"] == "Booked for Saturday."
+    assert row["heard_text"] == "Booked for"
+    assert row["status"] == "alignment_uncertain"
+    assert row["label"] is None
+
+
+def test_initial_silent_greeting_does_not_bind_to_anonymous_reply(
+    tmp_path, monkeypatch
+):
+    greeting = tick("Hi! How can I help?", value=0, uid=None)
+    greeting.chunk_id = 0
+    greeting.is_audio = False
+    (row,) = replay(
+        tmp_path, monkeypatch, [greeting, tick(uid=None)], ["Booked for Friday."]
+    )
+    assert row["native_text"] == ""
+    assert row["heard_text"] == "Booked for Friday."
