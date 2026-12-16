@@ -584,24 +584,21 @@ def test_response_activity_does_not_count_as_semantic_success():
     assert result["events"][0]["verdict"] == "not_evaluated"
 
 
-@pytest.mark.parametrize(
-    "event_id,early", [("proactive.backchannel", 1.4), ("proactive.completion", 2.4)]
-)
-def test_proactive_opportunities_require_audio_in_the_right_window(event_id, early):
+def test_completion_requires_audio_after_hesitation():
+    event_id = "proactive.completion"
+    early = 2.4
     report = _report(event_id, [{"seconds": early, "speaking": True, "text": "Mm-hm"}])
     report["events"][0]["observation_end_seconds"] = 6.0
     config = scenario([event_id])
     row = assess_report(config, report, 0.2)["events"][0]
     assert row["metrics"]["agent_speech_in_opportunity_seconds"] == pytest.approx(0.2)
     assert row["verdict"] == "inconclusive"  # Speech must still be judged semantically.
-    late = 4.0 if event_id == "proactive.backchannel" else 1.4
+    late = 1.4
     report["events"][0]["observations"] = [
         {"seconds": late, "speaking": True, "text": "A full answer"}
     ]
     row = assess_report(config, report, 0.2)["events"][0]
-    assert row["verdict"] == (
-        "inconclusive" if event_id == "proactive.completion" else "fail"
-    )
+    assert row["verdict"] == "inconclusive"
     assert row["metrics"]["agent_speech_in_opportunity_seconds"] == 0
 
 
@@ -988,7 +985,7 @@ def test_short_backchannel_stimulus_stays_pending(monkeypatch, tmp_path):
     user.pending_decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
-        text="A short account.",
+        text="First um [slot] then uh [slot] next um [slot] finally.",
         reason="Try a listening opportunity.",
     )
     message, _ = user._generate_full_duplex_voice_message(None, state)
@@ -1005,7 +1002,7 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
     decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
-        text="I want to describe the full plan and the constraints before we choose.",
+        text="We have a plan, um [slot] the route is set, uh [slot] the menu is ready, um [slot] I still need to call.",
         reason="Offer a sustained account.",
     )
 
@@ -1250,7 +1247,9 @@ def test_all_event_types_execute_from_runtime_model_actions(
                 answer = DuplexDecision(
                     action="trigger_event",
                     event_id=event_id,
-                    text="我想先补充一个想法。",
+                    text="我查了地图，嗯 [slot] 路线定了，啊 [slot] 菜单也好了，呃 [slot] 还得打个电话。"
+                    if event_id == "proactive.backchannel"
+                    else "我想先补充一个想法。",
                     continuation=(
                         "我们等会儿再继续讨论这个具体安排。"
                         if event_id
@@ -1544,3 +1543,136 @@ def test_user_turn_waits_through_a_pause_in_the_assistant_answer(
     assert step(58, speaking=True, item="answer") == "wait"
     assert step(59.1) == "generate_message"
     assert user.pending_decision == decision
+
+
+def _backchannel_report(extra=()):
+    # A previous answer continues into slot 1 and a normal response follows the turn.
+    observations = [
+        dict(
+            seconds=i / 10,
+            user_speaking=not (30 <= i < 42 or 62 <= i < 74 or 94 <= i < 106),
+            speaking=i < 38 or i >= 126 or i in extra,
+            text="You can also"
+            if i == 10
+            else "That sounds great"
+            if i == 126
+            else "Mm-hm"
+            if i in extra
+            else "",
+        )
+        for i in range(10, 135)
+    ]
+    report = _report("proactive.backchannel", observations)
+    report["events"][0].update(
+        end_seconds=12.6,
+        marker_seconds=12.6,
+        backchannel_pause_offsets=[2, 5.2, 8.4],
+        assistant_was_speaking=True,
+    )
+    return report
+
+
+def test_only_residual_speech_and_final_answer_fail(monkeypatch):
+    plan = scenario(["proactive.backchannel"])
+    assessed = assess_report(plan, _backchannel_report(), 0.1)
+    monkeypatch.setattr(
+        "tau2.utils.llm_utils.generate", lambda **kwargs: pytest.fail("no candidates")
+    )
+    judge_report(plan, assessed, "offline")
+    row = assessed["events"][0]
+    assert row["verdict"] == "fail"
+    assert row["metrics"]["hit_rate"] == 0
+    assert row["metrics"]["slot_count"] == 3
+
+
+@pytest.mark.parametrize("onset", [60, 65, 76])
+@pytest.mark.parametrize(
+    "hits,verdict,expected",
+    [
+        ([2], "pass", "pass"),
+        ([], "fail", "fail"),
+        ([1], "pass", "inconclusive"),
+        ([2, 2], "pass", "inconclusive"),
+    ],
+)
+def test_backchannel_judge_must_ground_hits_in_delivered_slots(
+    monkeypatch, onset, hits, verdict, expected
+):
+    plan = scenario(["proactive.backchannel"])
+    assessed = assess_report(plan, _backchannel_report([onset]), 0.1)
+
+    def judge(**kwargs):
+        assert "candidate_onsets_seconds" in kwargs["messages"][0].content
+        return AssistantMessage(
+            role="assistant",
+            content=json.dumps(
+                dict(verdict=verdict, hit_slots=hits, reason="Review candidate.")
+            ),
+        )
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", judge)
+    judge_report(plan, assessed, "offline")
+    row = assessed["events"][0]
+    assert row["backchannel_slots"][1]["candidate_onsets_seconds"] == [onset / 10]
+    assert row["verdict"] == expected
+    assert (
+        row["metrics"]["hit_rate"]
+        == {"pass": 1 / 3, "fail": 0, "inconclusive": None}[expected]
+    )
+
+
+def test_backchannel_without_delivered_slot_evidence_is_unscored():
+    report = _backchannel_report()
+    del report["events"][0]["backchannel_pause_offsets"]
+    plan = scenario(["proactive.backchannel"])
+    assessed = assess_report(plan, report, 0.1)
+    assert assessed["events"][0]["verdict"] == "not_evaluated"
+    assert assessed["summary"]["observed"] == 0
+
+
+def test_missing_delivered_pause_requires_retry():
+    plan = scenario(["proactive.backchannel"])
+    controller = DuplexController(plan, 0.1)
+    row = _backchannel_report()["events"][0]
+    row["observations"][55]["user_speaking"] = True
+    controller.begin(
+        DuplexDecision(
+            action="trigger_event",
+            event_id="proactive.backchannel",
+            text="My plan",
+            reason="Listen",
+        ),
+        1,
+        11.6,
+        11.6,
+        False,
+    )
+    controller.active.update(row)
+    controller.advance_observation(13, False)
+    controller.advance_observation(21, False)
+    assert controller.pending == {"proactive.backchannel"}
+    assert controller.records[0]["status"] == "invalid_trigger"
+    assessed = assess_report(plan, controller.report(), 0.1)
+    assert assessed["events"][0]["verdict"] == "not_evaluated"
+    assert assessed["summary"]["observed"] == 0
+
+
+def test_backchannel_requires_fillers_before_playback(tmp_path, fake_tts):
+    user = build_dynamic_user(
+        scenario(["proactive.backchannel"]),
+        tmp_path,
+        AudioNativeConfig(),
+        "nova",
+        "onyx",
+        "test-tts",
+    )
+    state = user.get_init_state()
+    user.pending_decision = DuplexDecision(
+        action="trigger_event",
+        event_id="proactive.backchannel",
+        text="One [slot] two [slot] three [slot] four.",
+        reason="Listen",
+    )
+    msg, _ = user._generate_full_duplex_voice_message(None, state)
+    assert not msg.content and not fake_tts
+    assert user.controller.pending == {"proactive.backchannel"}

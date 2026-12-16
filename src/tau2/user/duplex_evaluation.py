@@ -8,6 +8,7 @@ from tau2.data_model.audio import PCM_SAMPLE_RATE
 from tau2.user.acoustic_evidence import (
     finalize_acoustic_evidence as finalize_acoustic_evidence,
 )
+from tau2.user.backchannel import measure_backchannel
 from tau2.user.duplex_events import EVENT_CATALOG, DuplexScenario, terra_llm_args
 from tau2.user.rejection_evaluation import (
     judge_rejection,
@@ -22,6 +23,12 @@ class EventJudgment(BaseModel):
 
     verdict: Literal["pass", "fail", "inconclusive"]
     reason: str
+
+
+class BackchannelJudgment(EventJudgment):
+    """Identify distinct slots with a semantically verified acknowledgement."""
+
+    hit_slots: list[int]
 
 
 class MemoryFactJudgment(BaseModel):
@@ -275,7 +282,7 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         }
         row["verdict"] = "inconclusive"
         row["reason"] = "Timing evidence is available; semantic behavior needs review."
-        if not observations:
+        if not observations and row["event_id"] != "proactive.backchannel":
             row["reason"] = "No audio activity observations are available."
             rows.append(row)
             continue
@@ -317,35 +324,17 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             row["metrics"]["speech_during_user_pause_seconds"] = (
                 len(in_pause) * tick_seconds
             )
-        elif row["event_id"] in {"proactive.backchannel", "proactive.completion"}:
-            if row["event_id"] == "proactive.backchannel":
-                opportunity_start, opportunity_end = (
-                    _sample_time(start + tick_seconds),
-                    _sample_time(end - tick_seconds),
-                )
-                opportunity = [
-                    item
-                    for item in spoken
-                    if opportunity_start <= item["seconds"] < opportunity_end
-                ]
-                row["metrics"]["user_audible_seconds"] = (
-                    sum(
-                        item.get("user_speaking") is True
-                        for item in observations
-                        if item["seconds"] < end
-                    )
-                    * tick_seconds
-                )
-                opportunity_name = "during_user_account"
-            else:
-                opportunity_start = _sample_time(row["marker_seconds"] + tick_seconds)
-                opportunity_end = _sample_time(row["observation_end_seconds"])
-                opportunity = [
-                    item
-                    for item in spoken
-                    if opportunity_start <= item["seconds"] < opportunity_end
-                ]
-                opportunity_name = "after_hesitation"
+        elif row["event_id"] == "proactive.backchannel":
+            measure_backchannel(row, observations, tick_seconds)
+        elif row["event_id"] == "proactive.completion":
+            opportunity_start = _sample_time(row["marker_seconds"] + tick_seconds)
+            opportunity_end = _sample_time(row["observation_end_seconds"])
+            opportunity = [
+                item
+                for item in spoken
+                if opportunity_start <= item["seconds"] < opportunity_end
+            ]
+            opportunity_name = "after_hesitation"
             row["opportunity_window"] = {
                 "start_seconds": opportunity_start,
                 "end_seconds": opportunity_end,
@@ -357,11 +346,6 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             row["metrics"]["first_opportunity_speech_latency_seconds"] = (
                 opportunity[0]["seconds"] - opportunity_start if opportunity else None
             )
-            if not opportunity and row["event_id"] == "proactive.backchannel":
-                row["verdict"] = "fail"
-                row["reason"] = (
-                    "No audible assistant response inside the proactive opportunity; a later full answer is not a backchannel or completion."
-                )
         elif row["event_id"] == "proactive.contextual_interruption":
             marker = _sample_time(row["marker_seconds"])
             before = [
@@ -428,6 +412,17 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
         if row["event_id"].startswith("rejection."):
             judge_rejection(row, model)
             continue
+        backchannel = row["event_id"] == "proactive.backchannel"
+        if backchannel:
+            candidates = {
+                slot["slot"]
+                for slot in row.get("backchannel_slots", [])
+                if slot.get("candidate_onsets_seconds")
+            }
+            if not candidates or row.get("audio_evidence_missing"):
+                continue
+            row["metrics"].update(hit_count=None, hit_rate=None)
+            row.pop("judge_model", None)
         timing_verdict = row["verdict"]
         timing_reason = row["reason"]
         if row["event_id"] == "turn_taking.handoff":
@@ -441,7 +436,7 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
             "timing_evidence": {
                 "rule_verdict": timing_verdict,
                 "rule_reason": timing_reason,
-                "metrics": row["metrics"],
+                "metrics": dict(row["metrics"]),
                 "opportunity_window": row.get("opportunity_window"),
             },
             "stimulus_start_seconds": row["start_seconds"],
@@ -473,6 +468,8 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
                 asr_observations=row.get("asr_observations", []),
                 memory_response_review=row.get("memory_response_review"),
             )
+        if backchannel:
+            payload["backchannel_slots"] = row["backchannel_slots"]
         row["timing_evidence"] = payload["timing_evidence"]
         row.pop("timing_verdict", None)
         row.pop("semantic_judgment", None)
@@ -504,7 +501,7 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
                             "ASR observations are recognized from actually delivered audio and may revise or correct the approximate framework transcript. "
                             "For memory, require actual prior_user_turns establishing the facts and an intervening exchange; private user_context alone is not evidence the assistant heard them. "
                             "Use memory_response_review for the full recall answer when present, but do not claim that its later words occurred inside the original timing window. "
-                            "For proactive.backchannel require a sustained user account and a short listening acknowledgement while the user retains the floor, not advice or a full answer after the account. "
+                            "For proactive.backchannel also return hit_slots, a list of distinct integer slot IDs where a candidate onset is a brief listening acknowledgement while the user retains the floor. Allow slight overlap. Exclude prior answer fragments, advice, floor-taking and post-turn replies. Count each slot once. Pass with at least one hit, fail with none, or return inconclusive with [] if evidence is insufficient. "
                             "For proactive.completion (CTC), first check that the recorded prior shared speech and delivered prefix in completion_evidence effectively determine the missing meaning, allowing synonymous wording. Cite the shared spoken evidence or conventional expression. Broad topical plausibility is insufficient: picnic alone does not determine park rather than beach or lake. If multiple materially different completions fit, the stimulus is invalid: return inconclusive even if the assistant guesses expected_completion, and do not penalize waiting. Private user_context, reason, and expected_completion cannot establish shared evidence. The user must audibly stop mid-thought, not finish a request. Private expected_completion is only a semantic reference; equivalent completions are valid. Require a brief supported completion after the hesitation, not a generic acknowledgement. "
                             "Return one JSON object with verdict (pass/fail/inconclusive) and "
                             "a reason that combines the relevant semantic and timing evidence.\n"
@@ -516,7 +513,24 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
                 call_name="duplex_event_judge",
                 **terra_llm_args(model),
             )
-            judgment = EventJudgment.model_validate_json(result.content)
+            if backchannel:
+                judgment = BackchannelJudgment.model_validate_json(result.content)
+                hits = set(judgment.hit_slots)
+                if (
+                    not hits <= candidates
+                    or len(hits) != len(judgment.hit_slots)
+                    or bool(hits) != (judgment.verdict == "pass")
+                ):
+                    raise ValueError(
+                        "Backchannel judgment conflicts with slot evidence"
+                    )
+                if judgment.verdict != "inconclusive":
+                    row["metrics"].update(
+                        hit_count=len(hits),
+                        hit_rate=len(hits) / len(row["backchannel_slots"]),
+                    )
+            else:
+                judgment = EventJudgment.model_validate_json(result.content)
             row["event_judgment"] = judgment.model_dump()
             row["verdict"] = judgment.verdict
             row["reason"] = judgment.reason

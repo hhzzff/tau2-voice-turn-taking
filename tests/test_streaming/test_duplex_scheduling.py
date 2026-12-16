@@ -90,6 +90,9 @@ def scheduled_decision(payload, either_while_speaking):
     if not offer:
         return {"action": "wait"}
     special = {
+        "proactive.backchannel": {
+            "text": "First um [slot] then uh [slot] next um [slot] finally."
+        },
         "rejection.pause": {"pause_seconds": 0.75, "continuation": "One more thing."},
         "proactive.completion": {
             "pause_seconds": 0.75,
@@ -139,7 +142,7 @@ def continuous_session(request, tmp_path_factory):
         )
 
     def tts(text, provider, config):
-        seconds = {"proactive.backchannel": 8, "One more thing.": 3}.get(text, 1)
+        seconds = {"One more thing.": 3}.get(text, 1)
         amplitude = 2400 if config.voice == "onyx" else 1200
         return AudioData(
             data=np.full(seconds * PCM_SAMPLE_RATE, amplitude, "<i2").tobytes(),
@@ -165,6 +168,7 @@ def continuous_session(request, tmp_path_factory):
     monkeypatch.setattr("tau2.user.duplex_scenario_user.synthesize_voice", tts)
     plan = DuplexScenario(
         selected_events=ORDER,
+        backchannel_min_speech_seconds=4,
         event_order=ORDER,
         language="English",
         assistant_observation="proportional",
@@ -276,10 +280,24 @@ def test_delivered_action_on_continuous_timeline(continuous_session, slot, event
         assert np.all(audio[: 3 * tick_size] == 1200)
         assert np.count_nonzero(audio[3 * tick_size : 6 * tick_size] == 0) > tick_size
         assert np.all(audio[6 * tick_size :] == 1200)
+    elif event == "proactive.backchannel":
+        assert row["metrics"]["slot_count"] == 3
+        assert len(audio) == round(7.6 * PCM_SAMPLE_RATE)
+        for index, slot_info in enumerate(row["backchannel_slots"]):
+            start_gap = round((1 + index * 2.2) * PCM_SAMPLE_RATE)
+            assert slot_info["start_seconds"] == pytest.approx(
+                row["start_seconds"] + 1 + index * 2.2
+            )
+            assert np.all(
+                audio[start_gap : start_gap + round(1.2 * PCM_SAMPLE_RATE)] == 0
+            )
+            assert (
+                audio[start_gap - 1]
+                == audio[start_gap + round(1.2 * PCM_SAMPLE_RATE)]
+                == 1200
+            )
     else:
         assert np.all(audio == 1200), event
-    if event == "proactive.backchannel":
-        assert len(audio) == 8 * PCM_SAMPLE_RATE
     if event == "turn_taking.handoff":
         completion = row["memory_response_completion"]
         assert completion["status"] == "completed"

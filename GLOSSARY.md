@@ -47,6 +47,12 @@ A brief acknowledgement by the user while the assistant is speaking and retains 
 **Assistant backchannel**:
 A brief acknowledgement by the assistant during the user’s ongoing turn while the user retains the floor.
 
+**Assistant backchannel opportunity**:
+A point in the user's ongoing turn where the assistant can briefly acknowledge what it has heard while the user retains the floor. A user can create such a slot by saying a filler such as “um” at a clause boundary, pausing, then continuing the same thought.
+
+**Backchannel slot**:
+An **Assistant backchannel opportunity** counted once whether the assistant stays silent or gives one or more acknowledgements. A brief acknowledgement can overlap the user's speech at either edge of the pause.
+
 **User within-turn pause**:
 A temporary silence between parts of the user's unfinished utterance while the user retains the floor.
 

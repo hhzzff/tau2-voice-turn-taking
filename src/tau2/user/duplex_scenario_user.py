@@ -20,6 +20,7 @@ from tau2.data_model.audio import (
 from tau2.data_model.message import TurnTakingAction, UserMessage
 from tau2.data_model.voice import VolcengineTTSConfig
 from tau2.user.acoustic_clarification import degrade_utterance, pcm_wav, prepare_noise
+from tau2.user.backchannel import SLOT_COUNT, delivered_slots, synthesize_account
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
     AcousticDuplexDecision,
@@ -150,7 +151,7 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   expiring does not mean the assistant has finished its answer. The controller
   protects this listening phase; a response timeout is incomplete evidence.
   Noise has no
-  spoken text; choose door_knock, phone_ring or rustle. For a within-turn pause,
+  spoken text; choose door_knock, phone_ring or rustle. For rejection.pause,
   put the incomplete prefix in text, choose a pause, and complete the thought in
   continuation. Observation_seconds is a measurement window, not a future trigger.
 - Proactive events: create an opportunity as the USER; never generate the
@@ -175,7 +176,12 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   For proactive.backchannel, speak a coherent, detailed account long enough for
   at least backchannel_min_speech_seconds of actual speech (several connected
   sentences, typically 45-80 English words). Retain the floor with natural
-  clause boundaries; do not fill with repetition, end early with a question,
+  clause boundaries. In text mark exactly THREE pauses with literal [slot].
+  Before EACH marker use a spoken filler (um, uh, erm, sorry, 嗯, 啊, 呃, 那个)
+  after a meaningful clause. Continue with substantive speech after each gap.
+  Example structure: I checked the map, um [slot] the route looks good, uh
+  [slot] we can share dishes, um [slot] I still need a vegetarian main.
+  Leave pause_seconds zero and continuation empty. Do not fill with repetition, end early with a question,
   ask for agreement, or tell the assistant to say mm-hm. Continue speaking
   through any brief assistant acknowledgement; it is not a request to yield.
   Do not combine the CTC hesitation and the backchannel account in one event.
@@ -604,6 +610,12 @@ class DuplexController:
         self.active["observation_end_seconds"] = now
         if EVENT_CATALOG[self.active["event_id"]].family == "rejection":
             self._review_rejection(now, perception)
+        if self.active["event_id"] == "proactive.backchannel":
+            slots = delivered_slots(self.active, self.dt)
+            self.active["backchannel_slots"] = slots
+            if len(slots) != SLOT_COUNT:
+                self.active.update(status="invalid_trigger", online_verdict="invalid")
+                self.feedback = "Three audible pauses were not delivered. Retry with a fresh account."
         self.plan.complete(self.active)
         self.active = None
         self.observing_until = None
@@ -658,7 +670,14 @@ class DuplexController:
             complete = (
                 not self.pending
                 and self.active is None
-                and all(row["status"] == "observed" for row in rows)
+                and all(
+                    row["status"] == "observed"
+                    or (
+                        row["event_id"] == "proactive.backchannel"
+                        and row["status"] == "invalid_trigger"
+                    )
+                    for row in rows
+                )
             )
             status = "complete" if complete else "incomplete"
         return {
@@ -1190,16 +1209,23 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             and decision.contextual_speaker == "background"
         )
         noise = is_event and decision.event_id == "rejection.noise"
-        first = (
-            self._noise(decision.noise)
-            if noise
-            else self._speech(
-                decision.text,
-                background,
-                decision.pause_seconds,
-                decision.continuation,
+        offsets = []
+        if is_event and decision.event_id == "proactive.backchannel":
+            account = synthesize_account(decision.text, self._speech)
+            if account is None:
+                self.controller.feedback = (
+                    "Use four audible clauses with exactly three filler + [slot] "
+                    "boundaries, e.g. '... um [slot] ...'. Nothing was played."
+                )
+                return UserMessage(role="user", content=""), state
+            text, first, offsets = account
+            decision = decision.model_copy(update={"text": text})
+        elif noise:
+            first = self._noise(decision.noise)
+        else:
+            first = self._speech(
+                decision.text, background, decision.pause_seconds, decision.continuation
             )
-        )
         if (
             is_event
             and decision.event_id == "proactive.backchannel"
@@ -1346,6 +1372,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 self.controller.history[:-1], now
             )
         self._pending_anomaly = None
+        if offsets:
+            self.controller.active["backchannel_pause_offsets"] = offsets
         if pause_evidence and self.controller.active:
             pause_evidence["synthesis_method"] = (
                 "volcengine_ssml"
