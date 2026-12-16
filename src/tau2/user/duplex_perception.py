@@ -1,6 +1,7 @@
 """Observe only assistant audio already delivered to the user simulator."""
 
 import json
+import re
 import time
 import wave
 from pathlib import Path
@@ -11,6 +12,28 @@ from tau2.data_model.voice import TranscriptionConfig, TranscriptionModel
 from tau2.voice.transcription.transcribe import transcribe_audio
 from tau2.voice.utils.audio_activity import is_audible_chunk
 from tau2.voice.utils.audio_preprocessing import convert_to_pcm16, resample_audio
+
+# A partial amount such as $9 is not evidence of the $9,500 in a transcript.
+_WORD = re.compile(
+    r"[$€£¥]?\d+(?:[.,:]\d+)+%?|[\u3400-\u9fff]|[$€£¥]?[^\W\u3400-\u9fff]+%?"
+)
+
+
+def _aligned_prefix(native: str, asr: str) -> tuple[str, str]:
+    """Match complete words while preserving spelling and punctuation."""
+    words = list(_WORD.finditer(native))
+    heard = _WORD.findall(asr.casefold())
+    if not heard:
+        return "", "missing_evidence"
+    if not words:
+        return asr, "ok"
+    count = 0
+    for token, hypothesis in zip(words, heard):
+        if token.group().casefold() != hypothesis:
+            break
+        count += 1
+    end = words[count].start() if count < len(words) else len(native)
+    return native[:end].rstrip(), "ok" if count == len(heard) else "alignment_uncertain"
 
 
 class PlayedAudioPerception:
@@ -35,20 +58,49 @@ class PlayedAudioPerception:
         )
         self.segments = []
         self.snapshots = []
+        self._pending_text = {}
+        self.has_new_evidence = False
         self.current = None
 
     def start_user_turn(self):
         """Keep speech heard after a user utterance in a new history entry."""
         self.current = None
 
-    def observe(self, chunk, start_seconds: float):
+    def observe(self, chunk, start_seconds: float, *, user_unfinished=False):
         """Append this delivered audio chunk, including quiet speech frames."""
-        if chunk is None or not chunk.audio_content or chunk.audio_format is None:
+        if chunk is None:
             return
+        raw = chunk.raw_data or {}
+        # Open workers can replace the canceled audio in this same tick.
+        if raw.get("pending_playback_cancelled"):
+            self.current = None
+            self._pending_text.clear()
+        self._append(chunk, start_seconds, user_unfinished)
+        # A truncated final frame can still contain played audio from the old turn.
+        if raw.get("was_truncated") and not raw.get("pending_playback_cancelled"):
+            self.current = None
+            self._pending_text.clear()
+
+    def _append(self, chunk, start_seconds, user_unfinished):
         ids = tuple(chunk.utterance_ids or [])
+        same = self.current is not None and self.current["utterance_ids"] == ids
+        # Transcript deltas can precede playback. Do not attach the unnumbered
+        # text-only initial greeting to the first audible assistant reply.
+        if chunk.content:
+            if same:
+                self.current["native_text"] += chunk.content
+                if self.current["audible_bytes"]:
+                    self.has_new_evidence = True
+            elif ids:
+                self._pending_text[ids] = (
+                    self._pending_text.get(ids, "") + chunk.content
+                )
+        if not chunk.audio_content or chunk.audio_format is None:
+            return
         # An idle padded tick has no item, text or energy. Do not repeatedly
         # transcribe growing trailing silence after an utterance has finished.
-        if not ids and not chunk.content and not is_audible_chunk(chunk):
+        audible = is_audible_chunk(chunk)
+        if not ids and not chunk.content and not audible:
             return
         audio = resample_audio(
             convert_to_pcm16(
@@ -58,26 +110,37 @@ class PlayedAudioPerception:
         )
         if not audio.data:
             return
-        if not audio.data.strip(b"\x00") and (
-            self.current is None or self.current["utterance_ids"] != ids
-        ):
+        if not audio.data.strip(b"\x00") and not same:
             # A text greeting with silent placeholder audio is not heard speech.
             # Preserve zero frames inside an existing utterance for timing.
             return
-        if self.current is None or self.current["utterance_ids"] != ids:
+        if not same:
             self.current = {
                 "segment_id": len(self.segments),
                 "utterance_ids": ids,
                 "seconds": start_seconds,
                 "audio": bytearray(),
                 "recognized_bytes": 0,
+                "native_text": self._pending_text.pop(ids, "")
+                if ids
+                else chunk.content or "",
+                "audible_bytes": 0,
                 "text": "",
             }
             self.segments.append(self.current)
         self.current["audio"].extend(audio.data)
         self.current["audio_end_seconds"] = start_seconds + audio.duration
+        if audible:
+            self.has_new_evidence = True
+            self.current.setdefault(
+                "user_was_mid_sentence_at_agent_onset", user_unfinished
+            )
+            self.current["audible_bytes"] = len(self.current["audio"])
+            self.current["audible_end_seconds"] = self.current["audio_end_seconds"]
 
-    def history(self, user_history: list, decision_seconds: float) -> list:
+    def history(
+        self, user_history: list, decision_seconds: float, *, through_last_audible=False
+    ) -> list:
         """Return user turns and ASR text from the delivered assistant prefixes.
 
         Recognition failure blocks this decision. Falling back to proportional
@@ -85,8 +148,20 @@ class PlayedAudioPerception:
         """
         heard = []
         for segment in self.segments:
-            data = bytes(segment["audio"])
-            if len(data) != segment["recognized_bytes"]:
+            # Keep internal pauses for timing. A silent tail must not move an
+            # anomaly checkpoint forward or solicit a fresh ASR hypothesis.
+            size = (
+                segment["audible_bytes"]
+                if through_last_audible
+                else len(segment["audio"])
+            )
+            if not size:
+                continue
+            end_seconds = segment[
+                "audible_end_seconds" if through_last_audible else "audio_end_seconds"
+            ]
+            if size != segment["recognized_bytes"]:
+                data = bytes(memoryview(segment["audio"])[:size])
                 started = time.perf_counter()
                 result = transcribe_audio(
                     AudioData(data=data, format=self.audio_format), self.config
@@ -95,7 +170,7 @@ class PlayedAudioPerception:
                     "segment_id": segment["segment_id"],
                     "decision_seconds": decision_seconds,
                     "audio_start_seconds": segment["seconds"],
-                    "audio_end_seconds": segment["audio_end_seconds"],
+                    "audio_end_seconds": end_seconds,
                     "audio_bytes": len(data),
                     "audio_file": f"heard_audio/assistant_{segment['segment_id']:03d}.wav",
                     "model": self.config.model,
@@ -112,7 +187,7 @@ class PlayedAudioPerception:
                 {
                     "role": "assistant",
                     "seconds": segment["seconds"],
-                    "audio_end_seconds": segment["audio_end_seconds"],
+                    "audio_end_seconds": end_seconds,
                     "text": segment["text"],
                     "text_source": "asr_of_played_audio",
                     "segment_id": segment["segment_id"],
@@ -120,6 +195,33 @@ class PlayedAudioPerception:
             )
         users = [dict(entry) for entry in user_history if entry["role"] == "user"]
         return sorted(users + heard, key=lambda entry: entry["seconds"])[-60:]
+
+    def aligned_history(self, user_history: list, decision_seconds: float) -> list:
+        """Attach evidence for review. Only the aligned text is safe for decisions."""
+        history = self.history(
+            user_history, decision_seconds, through_last_audible=True
+        )
+        self.has_new_evidence = False
+        for row in history:
+            if row["role"] != "assistant":
+                continue
+            segment = self.segments[row["segment_id"]]
+            native = segment["native_text"]
+            asr = row["text"]
+            prefix, status = _aligned_prefix(native, asr)
+            row.update(
+                text=prefix,
+                status=status,
+                asr_text=asr,
+                native_text=native,
+                text_source="aligned_native"
+                if native.strip()
+                else "asr_of_played_audio",
+                user_was_mid_sentence_at_agent_onset=segment[
+                    "user_was_mid_sentence_at_agent_onset"
+                ],
+            )
+        return history
 
     @property
     def audio_format(self) -> AudioFormat:
