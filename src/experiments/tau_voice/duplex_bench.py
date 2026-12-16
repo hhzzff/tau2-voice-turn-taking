@@ -78,6 +78,7 @@ def prepare(args):
         language=args.language,
         user_model=args.user_model,
         assistant_observation=args.assistant_observation,
+        anomaly_detection=args.anomaly_detection,
         include_proactive_opportunities=args.proactive_opportunities,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -281,6 +282,9 @@ def _run(args):
         scenario.language = args.language
     if args.assistant_observation:
         scenario.assistant_observation = args.assistant_observation
+    if args.anomaly_detection is not None:
+        scenario.anomaly_detection = args.anomaly_detection
+    scenario = DuplexScenario.model_validate(scenario.model_dump())
     if args.proactive_opportunities is not None:
         scenario.include_proactive_opportunities = args.proactive_opportunities
     # Refuse accidental reuse of artifacts, including an interrupted earlier run.
@@ -580,6 +584,13 @@ def build_parser():
     execution = commands.add_parser(
         "run", help="Let Terra choose live duplex actions against a voice model"
     )
+    for subcommand in (planning, execution):
+        subcommand.add_argument(
+            "--anomaly-detection",
+            action=argparse.BooleanOptionalAction,
+            default=False if subcommand is planning else None,
+            help="Passively assess played assistant speech without triggering reactions",
+        )
     source = execution.add_mutually_exclusive_group()
     source.add_argument("--scenario", type=Path)
     source.add_argument(
