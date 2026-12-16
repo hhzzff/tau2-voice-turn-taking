@@ -243,6 +243,20 @@ def score(output, references, items):
             stream_misses=[r["id"] for r in rows if not r["stream_match"]],
             final_mismatches=[r["id"] for r in rows if not r["final_match"]],
         )
+    # ADR 0003 permits a useful qualification to resolve an earlier concern.
+    # Keep this checkpoint test separate from the frozen final-label scores.
+    summary["deadline_acceptance"] = {}
+    for row in results:
+        if row["id"] not in (1, 2):
+            continue
+        deadline = row["labels"][row["at"] - 1]
+        final = row["labels"][-1]
+        summary["deadline_acceptance"][str(row["id"])] = {
+            "at": row["at"],
+            "label_at_deadline": deadline,
+            "final_label": final,
+            "accepted": deadline == "Repetitive" and final in ("Repetitive", "Normal"),
+        }
     summary["unscored_no_trigger"] = all(
         r["first"] is None for r in results if r["source"] == "unscored"
     )

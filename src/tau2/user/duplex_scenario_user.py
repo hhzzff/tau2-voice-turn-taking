@@ -1023,7 +1023,9 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             if not row["shared_decision"]:
                 row["generation_time_seconds"] = result.generation_time_seconds
             output = json.loads(result.content)
-            duplex_anomalies.read_observation(output, row)
+            duplex_anomalies.read_observation(
+                output, self.controller.anomaly_observations
+            )
             return result, output
         except Exception as exc:
             if row:
@@ -1045,7 +1047,17 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         try:
             history = self.perception.aligned_history(c.history, now)
         except Exception as exc:
-            c.anomaly_observations.append(duplex_anomalies.failed_asr(now, shared, exc))
+            snapshots = self.perception.snapshots
+            snapshot = (
+                snapshots[-1]
+                if snapshots and snapshots[-1]["decision_seconds"] == now
+                else None
+            )
+            c.anomaly_observations.append(
+                duplex_anomalies.checkpoint(
+                    c.history, now, shared, failure=exc, snapshot=snapshot
+                )
+            )
             if shared:
                 raise  # Preserve normal decisions' existing ASR error policy.
             return [], None
@@ -1608,7 +1620,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if self.acoustic_current is not None:
             self.acoustic_current["source"] = self.active_speaker
         if self.perception is not None:
-            self.perception.start_user_turn()
+            self.perception.start_user_turn(
+                preserve_utterance=self.scenario.anomaly_detection,
+                assistant_speaking=self.assistant_speaking,
+            )
         text = "" if noise else decision.text + decision.continuation
         return UserMessage(
             role="user",
