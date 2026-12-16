@@ -999,7 +999,10 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
     monkeypatch, tmp_path, fake_tts
 ):
     calls = []
-    spoken = "We have a plan, right? The route is set. The menu is ready so I just need to call."
+    spoken = (
+        "We have a plan, right? The route is set. The menu is ready "
+        "so I just need to call."
+    )
 
     def align(samples, sample_rate, text, **kwargs):
         assert text == spoken
@@ -1014,7 +1017,10 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
     decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
-        text="We have a plan, right? [responsive] The route is set. [tcu] The menu is ready [proactive] so I just need to call.",
+        text=(
+            "We have a plan, right? [responsive] The route is set. [tcu] "
+            "The menu is ready [proactive] so I just need to call."
+        ),
         reason="Offer a sustained account.",
     )
 
@@ -1030,10 +1036,11 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
     user = build_dynamic_user(
         scenario(["proactive.backchannel"]),
         tmp_path,
-        AudioNativeConfig(),
+        AudioNativeConfig(tick_duration_seconds=0.1),
         "nova",
         "onyx",
         "test-tts",
+        tts_provider="volcengine",
     )
     state = user.get_init_state()
     _, state = user.get_next_chunk(
@@ -1050,12 +1057,32 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
     assert user.controller.active is not None
     assert [text for text, *_ in fake_tts] == [spoken]
     assert user.controller.active["stimulus"]["text"] == spoken
-    for _ in range(200):
+    from tau2.data_model.audio import audio_bytes_to_string
+    from tau2.data_model.voice import TranscriptionResult
+    from tau2.user.duplex_perception import PlayedAudioPerception
+
+    user.perception = PlayedAudioPerception("English")
+    monkeypatch.setattr(
+        "tau2.user.duplex_perception.transcribe_audio",
+        lambda *_: TranscriptionResult(transcript="Mm-hm"),
+    )
+    # Include 2.5 s, but exclude 5.71 s even though the tick starts at 5.7 s.
+    offsets = {23: 160, 25: 0, 57: 160}
+    for tick in range(1, 200):
         if user.controller.active is None:
             break
-        _, state = user.get_next_chunk(
-            state, AssistantMessage(role="assistant", content="", contains_speech=False)
+        pcm = np.zeros(1600, dtype="<i2")
+        if tick in offsets:
+            pcm[offsets[tick] :] = 1200
+        incoming = AssistantMessage(
+            role="assistant",
+            content="Mm-hm" if tick in offsets else "",
+            audio_content=audio_bytes_to_string(pcm.tobytes()),
+            audio_format=AudioFormat(
+                encoding=AudioEncoding.PCM_S16LE, sample_rate=16000
+            ),
         )
+        _, state = user.get_next_chunk(state, incoming)
     row = user.controller.report()["events"][0]
     assert row["status"] == "observed"
     assert row["backchannel_played_until_seconds"] == pytest.approx(10)
@@ -1065,6 +1092,12 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
     assert first["tcu_end_seconds"] == first["next_tcu_start_seconds"] == 2
     assert second["type"] == "proactive"
     assert second["tcu_end_seconds"] == 5.2
+    assert first["candidate_onsets_seconds"] == [2.31, 2.5]
+    assert second["candidate_onsets_seconds"] == []
+    user.perception.history([], 17)
+    assert [
+        s["audio_start_seconds"] for s in user.perception.snapshots
+    ] == pytest.approx([2.3, 2.5, 5.7])
 
 
 @pytest.mark.parametrize("assistant_text", ["周六九点在南门集合", "周日十点在北门集合"])
@@ -1873,12 +1906,16 @@ def test_elevenlabs_backchannel_keeps_rhythm_out_of_spoken_text(monkeypatch, tmp
     user.pending_decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
-        text="We took the train. [proactive 0.61s] Remember? [responsive 1.09s] The last train.",
+        text=(
+            "We took the train. [proactive 0.61s] Remember? "
+            "[responsive 1.09s] The last train."
+        ),
         reason="Shared memory.",
     )
     message, _ = user._generate_full_duplex_voice_message(None, state)
     assert scripts == [
-        'We took the train. <break time="0.61s" /> Remember? <break time="1.09s" /> The last train.'
+        'We took the train. <break time="0.61s" /> Remember? '
+        '<break time="1.09s" /> The last train.'
     ]
     assert message.content == message.audio_script_gold == transcript
     row = user.controller.report()["events"][0]
@@ -2011,3 +2048,21 @@ def test_mislabeled_feedback_invitation_keeps_backchannel_pending(monkeypatch):
     assert controller.pending == {"proactive.backchannel"}
     assert controller.records[0]["status"] == "invalid_trigger"
     assert assess_report(plan, controller.report(), 0.1)["summary"]["observed"] == 0
+
+
+@pytest.mark.parametrize(
+    "start, end, transcript",
+    [(1, 3.5, "You can also"), (3.4, 9.5, "That sounds great")],
+)
+def test_backchannel_shared_asr_cannot_verify_an_isolated_sound(
+    monkeypatch, start, end, transcript
+):
+    report = _backchannel_report([34])
+    event = report["events"][0]
+    event["observations"][24]["text"] = ""
+    event["asr_observations"] = [
+        dict(audio_start_seconds=start, audio_end_seconds=end, transcript=transcript)
+    ]
+    row = _judge_backchannel(monkeypatch, report, [])
+    assert row["verdict"] == "inconclusive"
+    assert row["metrics"]["proactive_rate"] is None

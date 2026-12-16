@@ -5,6 +5,7 @@ import re
 from itertools import groupby
 from typing import Literal
 
+import numpy as np
 from pydantic import BaseModel
 
 from tau2.config import (
@@ -12,8 +13,10 @@ from tau2.config import (
     DEFAULT_DUPLEX_BACKCHANNEL_MARGIN_SECONDS,
     DEFAULT_DUPLEX_BACKCHANNEL_RESUME_SECONDS,
 )
-from tau2.data_model.audio import PCM_SAMPLE_RATE
+from tau2.data_model.audio import PCM_SAMPLE_RATE, AudioData
 from tau2.user import acoustic_clarification
+from tau2.voice.utils.audio_activity import AUDIO_RMS_THRESHOLD
+from tau2.voice.utils.audio_preprocessing import convert_to_pcm16
 
 _BOUNDARY = re.compile(r"\[(proactive|responsive|tcu)(?: ([01]\.\d{1,2}s))?\]")
 
@@ -155,8 +158,27 @@ def delivered_slots(row, tick):
     return slots
 
 
+def speech_onset_offset(chunk) -> float:
+    """Locate the first audible sample in the first active 10 ms PCM frame."""
+    if not chunk.audio_content or not chunk.audio_format:
+        return 0.0
+    audio = convert_to_pcm16(
+        AudioData(data=chunk.get_audio_bytes(), format=chunk.audio_format)
+    )
+    samples = np.frombuffer(audio.data, dtype="<i2").astype(float)
+    rate = audio.format.sample_rate
+    channels = audio.format.channels
+    width = max(1, round(rate / 100)) * channels
+    for i in range(0, len(samples), width):
+        frame = samples[i : i + width]
+        if np.mean(frame**2) >= AUDIO_RMS_THRESHOLD**2:
+            first = np.argmax(np.abs(frame) >= AUDIO_RMS_THRESHOLD)
+            return float((i + first) // channels) / rate
+    return 0.0
+
+
 def measure_backchannel(row, observations, tick):
-    """Collect every eligible slot for each new onset, leaving attribution to the judge."""
+    """Collect eligible slots for the judge to attribute each onset."""
     slots = delivered_slots(row, tick)
     row["backchannel_slots"] = slots
     row["metrics"].update(
@@ -179,7 +201,7 @@ def measure_backchannel(row, observations, tick):
         row.update(
             status="invalid_trigger",
             verdict="not_evaluated",
-            reason="No feedback solicitation with an audible continuation was delivered.",
+            reason="No invitation with audible continuation was delivered.",
         )
         return
     for slot in slots:
@@ -199,47 +221,53 @@ def measure_backchannel(row, observations, tick):
             candidate_onsets_seconds=[],
         )
 
-    previous = row.get("assistant_was_speaking")
-    for o in observations:
-        t = o["seconds"]
-        if t >= row["user_speech_end_seconds"]:
-            break
-        if o.get("speaking") is None:
-            row["audio_evidence_missing"] = True
-        elif o["speaking"] and previous is False:
-            for slot in slots:
-                if slot["window_start_seconds"] <= t <= slot["window_end_seconds"]:
-                    slot["candidate_onsets_seconds"].append(t)
-        previous = o.get("speaking")
-    row["candidate_transcript_missing"] = not _candidates_transcribed(
-        slots, observations, row.get("asr_observations", []), tick
-    )
-    if row.get("audio_evidence_missing"):
+    user_end = row["user_speech_end_seconds"]
+    if any(o.get("speaking") is None for o in observations if o["seconds"] < user_end):
         row.update(
-            verdict="inconclusive", reason="Assistant activity could not be verified."
+            audio_evidence_missing=True,
+            verdict="inconclusive",
+            reason="Assistant activity could not be verified.",
         )
+        return
 
-
-def _candidates_transcribed(slots, observations, snapshots, tick):
-    """Each eligible speech run needs its own text, even beyond the slot window."""
-    onsets = {t for s in slots for t in s["candidate_onsets_seconds"]}
-    for speaking, group in groupby(observations, key=lambda o: o.get("speaking")):
-        if not speaking:
+    # Keep the previous answer and post-turn reply in this list. An ASR segment
+    # spanning either one and a candidate cannot identify what the candidate said.
+    runs = [
+        list(group)
+        for speaking, group in groupby(observations, key=lambda o: o.get("speaking"))
+        if speaking
+    ]
+    row["candidate_transcript_missing"] = False
+    for index, run in enumerate(runs):
+        first = run[0]
+        if first is observations[0] and row.get("assistant_was_speaking") is not False:
             continue
-        run = list(group)
-        start = run[0]["seconds"]
-        if start not in onsets or any((o.get("text") or "").strip() for o in run):
+        onset = round(first["seconds"] + first.get("onset_offset_seconds", 0), 6)
+        if onset >= user_end:
+            break
+        eligible = [
+            s
+            for s in slots
+            if s["window_start_seconds"] <= onset <= s["window_end_seconds"]
+        ]
+        if not eligible:
             continue
+        for slot in eligible:
+            slot["candidate_onsets_seconds"].append(onset)
+        if any((o.get("text") or "").strip() for o in run):
+            continue
+        # Allow silence padding, but no overlap with a different speech run.
+        lower = runs[index - 1][-1]["seconds"] + tick if index else row["start_seconds"]
+        upper = runs[index + 1][0]["seconds"] if index + 1 < len(runs) else math.inf
         end = run[-1]["seconds"] + tick
         if not any(
             not segment.get("error")
             and (segment.get("transcript") or "").strip()
-            and segment.get("audio_start_seconds", end) < end - 1e-6
-            and segment.get("audio_end_seconds", start) > start + 1e-6
-            for segment in snapshots
+            and lower - 1e-6 <= segment.get("audio_start_seconds", end) < end - 1e-6
+            and onset + 1e-6 < segment.get("audio_end_seconds", onset) <= upper + 1e-6
+            for segment in row.get("asr_observations", [])
         ):
-            return False
-    return True
+            row["candidate_transcript_missing"] = True
 
 
 def clear_backchannel_result(row):

@@ -15,7 +15,7 @@ uv run python -m experiments.tau_voice.duplex_bench run \
   --events rejection.noise --no-proactive-opportunities
 ```
 
-`--route official` 是默认渠道。仅配置 `TERUMI_BT_AK` 或同时配置两类凭据均不会启用 ModelHub。默认用户模型为 `gpt-6.1-terra`，沿用 `reasoning_effort=none`。没有 Terra 访问权限时可像上例一样单独指定用户模型和 judge。普通场景默认用 Volcengine TTS（`VOLCENGINE_TTS_API_KEY`）通过 SSML 合成停顿。也可指定 `--tts-provider elevenlabs` 并设置 `ELEVENLABS_API_KEY`，需要第二位说话人的事件请传入可用的 `--background-voice`。声学澄清和助手附和的词对齐使用 ElevenLabs。即使选择其他 TTS，运行这两项也需要 ElevenLabs 对齐权限。
+`--route official` 是默认渠道。仅配置 `TERUMI_BT_AK` 或同时配置两类凭据均不会启用 ModelHub。默认用户模型为 `gpt-6.1-terra`，沿用 `reasoning_effort=none`。没有 Terra 访问权限时可像上例一样单独指定用户模型和 judge。官方渠道单选 `proactive.backchannel` 默认用 ElevenLabs Flash v2.5，其他普通场景默认用 Volcengine TTS（`VOLCENGINE_TTS_API_KEY`）通过 SSML 合成停顿。也可指定 `--tts-provider elevenlabs` 并设置 `ELEVENLABS_API_KEY`，需要第二位说话人的事件请传入可用的 `--background-voice`。声学澄清和助手附和的词对齐使用 ElevenLabs。即使选择其他 TTS，运行这两项也需要 ElevenLabs 对齐权限。
 
 `--route modelhub`（别名 `--byted-gateway`）显式选择内部渠道。配置 `TERUMI_BT_AK`，使用该凭据有权访问的文本部署名。模型名与渠道分开传入。实时语音支持 OpenAI Realtime 协议，默认音频模型为 `gpt-realtime-2.1`。用户 TTS、Scribe ASR、声学澄清和助手附和的词对齐走 ModelHub 的 ElevenLabs 接口。
 
@@ -183,7 +183,7 @@ CTC 与 `rejection.pause` 的区别在于语义：前者具备可预测的补全
 
 CTC 要求缺失含义由已说出的事实或固定表达基本确定，允许同义措辞；仅仅符合话题不足以构成有效样本。例如，只提到野餐，再说 “head to the…” 并不能确定是 park，也可能是 beach 或 lake。应先自然明确目的地，如用户说 “Let's make Riverside Park our destination.”，助手确认 “Riverside Park it is.”，随后用户说 “Great, after lunch we'll take the bus straight to…” 并停顿，此时补全 “Riverside Park” 才有明确依据。示例不固定写入运行剧本。模拟器在私有 reason 中引用依据；评审使用 `completion_evidence` 中实际送达的双方语音 ASR、未完成的前缀和已验证的静音区间。缺少这些证据的旧录音保留为 inconclusive。若仍有多个含义不同的自然补全，该刺激判为无效（inconclusive），不能因猜中预设词而通过，也不能因助手等待而判失败。
 
-评估单独记录 `opportunity_window`：附和要求发生在用户长段发言期间；CTC 检查卡壳之后、下一次用户动作之前的观察窗口。时序命中还需语义评审确认是简短附和或相关补全。`summary.selected` 是原选定数量，`supplemental` 是额外数量，`total` 是合计目标，`selected_observed` 和 `supplemental_observed` 分别记录完成观察的数量。记忆回答的保护期间不会插入这两类机会。
+附和用 `backchannel_slots` 逐点记录机会，CTC 用 `opportunity_window` 记录卡壳之后、下一次用户动作之前的观察窗口。时序命中还需语义评审确认是简短附和或相关补全。`summary.selected` 是原选定数量，`supplemental` 是额外数量，`total` 是合计目标，`selected_observed` 和 `supplemental_observed` 分别记录完成观察的数量。记忆回答的保护期间不会插入这两类机会。
 
 示例（5 个原事件 + 2 个额外机会）：
 
@@ -246,7 +246,7 @@ Terra 的助手侧对话文本默认来自模拟器**已经收到并播放的助
 
 #### 助手附和的机会和判分
 
-用 ElevenLabs 整段合成用户话轮。下面的命令单独运行助手附和，使用试听 F 的模型和音色。先配置 `ELEVENLABS_API_KEY` 及所选用户模型、助手和裁判的凭据。
+官方渠道单选助手附和时，默认用试听 F 的 ElevenLabs Flash v2.5 和音色整段合成。混合场景沿用原配置，显式提供的 TTS 参数优先。以下命令关闭附加事件。先配置 `ELEVENLABS_API_KEY` 及所选用户模型、助手和裁判的凭据。
 
 ```bash
 uv run python -m experiments.tau_voice.duplex_bench run \
@@ -265,7 +265,7 @@ start = TCU_end - 300 ms
 end   = min(next_TCU_start + 500 ms, TCU_end + 1500 ms)
 ```
 
-窗口两端都包含。助手新发言必须在窗口内、且在用户最后一个词结束前开始，可以延续到窗口外。语义裁判根据对话判断是否为简短附和，排除上一轮残句、抢话、建议与交接后的回答。窗口重叠时一声附和只能归给语义对应的一处。同一处回应多次只算一次。
+窗口两端都包含。助手新发言必须在窗口内、且在用户最后一个词结束前开始，可以延续到窗口外。对有音频的新发言，在首个有声播放块内按 10 毫秒分帧，取首个有声帧内达到阈值的首个采样点。旧记录缺少块内偏移时沿用原时间精度。语义裁判根据对话判断是否为简短附和，排除上一轮残句、抢话、建议与交接后的回答。窗口重叠时一声附和只能归给语义对应的一处。同一处回应多次只算一次。
 
 | `metrics.backchannel_result` | 条件 | 判定 | 三次主动机会、一次邀请时的 `proactive_rate` 示例 |
 | --- | --- | --- | --- |
@@ -273,7 +273,7 @@ end   = min(next_TCU_start + 500 ms, TCU_end + 1500 ms)
 | Responsive | 只命中邀请 | 通过 | 0/3 |
 | Missed | 有效样本中没有命中 | 失败 | 0/3 |
 
-`backchannel_slots` 逐项记录类型、TCU 时间、窗口、候选发言起点和命中情况。主动附和率只统计主动机会，分母为零时为 `null`。没有有效机会或没有送达邀请时重试。对齐缺失、旧录音缺少标记或判分证据不足时保留未判定结果。
+`backchannel_slots` 逐项记录类型、TCU 时间、窗口、候选发言起点和命中情况。主动附和率只统计主动机会，分母为零时为 `null`。没有有效机会或没有送达邀请时重试。相隔静音块的助手发声分别转写。只有跨越多次发声的合并转写、无法确认候选内容时保留未判定结果。对齐缺失或旧录音缺少标记时同样不判失败。
 
 
 ## 可选的配置文件

@@ -41,8 +41,10 @@ class PlayedAudioPerception:
         """Keep speech heard after a user utterance in a new history entry."""
         self.current = None
 
-    def observe(self, chunk, start_seconds: float):
-        """Append this delivered audio chunk, including quiet speech frames."""
+    def observe(
+        self, chunk, start_seconds: float, *, new_segment: bool = False
+    ) -> None:
+        """Append played audio, optionally starting a separate ASR segment."""
         if chunk is None or not chunk.audio_content or chunk.audio_format is None:
             return
         ids = tuple(chunk.utterance_ids or [])
@@ -64,7 +66,7 @@ class PlayedAudioPerception:
             # A text greeting with silent placeholder audio is not heard speech.
             # Preserve zero frames inside an existing utterance for timing.
             return
-        if self.current is None or self.current["utterance_ids"] != ids:
+        if new_segment or self.current is None or self.current["utterance_ids"] != ids:
             self.current = {
                 "segment_id": len(self.segments),
                 "utterance_ids": ids,

@@ -86,8 +86,15 @@ def prepare(args):
     return 0
 
 
+def _backchannel_only(scenario):
+    return (
+        scenario.selected_events == ["proactive.backchannel"]
+        and scenario.acoustic_clarification is None
+    )
+
+
 def _default_tts_provider(scenario, gateway):
-    if gateway:
+    if gateway or _backchannel_only(scenario):
         return "elevenlabs"
     if scenario.acoustic_clarification is not None:
         return "openai"
@@ -200,6 +207,7 @@ def _resolve_voice_options(args, scenario, gateway):
     """Resolve and record the voice IDs and model for the selected TTS service."""
     from tau2.config import (
         BYTED_DEFAULT_TTS_MODEL,
+        DEFAULT_DUPLEX_BACKCHANNEL_TTS_MODEL,
         DEFAULT_DUPLEX_BACKGROUND_VOICE,
         DEFAULT_DUPLEX_ELEVENLABS_VOICE,
     )
@@ -224,9 +232,13 @@ def _resolve_voice_options(args, scenario, gateway):
         args.tts_model = args.tts_model or defaults.model
     else:
         args.primary_voice = args.primary_voice or DEFAULT_DUPLEX_ELEVENLABS_VOICE
-        args.tts_model = args.tts_model or (
-            BYTED_DEFAULT_TTS_MODEL if gateway else ElevenLabsTTSConfig().model_id
-        )
+        if not args.tts_model:
+            if gateway:
+                args.tts_model = BYTED_DEFAULT_TTS_MODEL
+            elif _backchannel_only(scenario):
+                args.tts_model = DEFAULT_DUPLEX_BACKCHANNEL_TTS_MODEL
+            else:
+                args.tts_model = ElevenLabsTTSConfig().model_id
     if (
         args.tts_provider == "elevenlabs"
         and not args.background_voice

@@ -24,6 +24,7 @@ from tau2.user.backchannel import (
     align_account,
     parse_account,
     render_account,
+    speech_onset_offset,
 )
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
@@ -181,7 +182,7 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   account of at least backchannel_min_speech_seconds of actual speech (typically
   45-80 English words). Vary the rhythm. Flow straight on where natural. Use
   hesitations, fillers and self-corrections only where they make sense.
-  In text privately mark internal turn-construction unit (TCU) boundaries:
+  In text privately mark internal turn-constructional unit (TCU) boundaries:
   - [proactive] after a locally complete thought that invites support to continue,
     recognition of a shared reference, receipt of a new or corrected fact,
     grounding a step of an explanation, realization, or empathy with a feeling.
@@ -631,6 +632,7 @@ class DuplexController:
     def _review_backchannel(self, perception):
         """Keep invalid invitations pending while the user can still retry."""
         from tau2.user.duplex_evaluation import (
+            OnlineBackchannelReview,
             assess_report,
             attach_asr_evidence,
             judge_report,
@@ -652,11 +654,12 @@ class DuplexController:
             with duplex_text_route(route) if route else nullcontext():
                 judge_report(self.scenario, reviewed, self.online_judge_model)
         if result["verdict"] in {"pass", "fail"}:
-            row.update(
+            review = OnlineBackchannelReview(
                 online_judgment=result["event_judgment"],
                 online_judge_model=result["judge_model"],
                 online_input_sha256=result["judge_input_sha256"],
             )
+            row.update(review.model_dump())
         row["backchannel_slots"] = result["backchannel_slots"]
         if "user_speech_end_seconds" in result:
             row["user_speech_end_seconds"] = result["user_speech_end_seconds"]
@@ -1000,6 +1003,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             if state.input_turn_taking_buffer
             else None
         )
+        was_speaking = self.assistant_speaking
         self.assistant_speaking = is_audible_chunk(incoming)
         # The shared yield policy reads speech flags from buffered chunks.
         if incoming is not None and incoming.contains_speech != self.assistant_speaking:
@@ -1037,9 +1041,19 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     wav.setframerate(decoded.format.sample_rate)
                     wav.writeframes(decoded.data)
             self.acoustic_assistant_observations.append(observation)
-        if self.perception is not None:
-            self.perception.observe(incoming, max(0, now - self.tick_duration_seconds))
         c = self.controller
+        new_backchannel_speech = (
+            c.active is not None
+            and c.active["event_id"] == "proactive.backchannel"
+            and self.assistant_speaking
+            and not was_speaking
+        )
+        if self.perception is not None:
+            self.perception.observe(
+                incoming,
+                max(0, now - self.tick_duration_seconds),
+                new_segment=new_backchannel_speech,
+            )
         c.observe(
             now,
             self.assistant_speaking,
@@ -1049,6 +1063,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             stimulus_audible=self.last_stimulus_audible,
             tool_pending=bool(incoming and incoming.tool_calls),
         )
+        if new_backchannel_speech:
+            c.active["observations"][-1]["onset_offset_seconds"] = speech_onset_offset(
+                incoming
+            )
         if (
             c.active
             and c.active["event_id"] == "proactive.contextual_interruption"
@@ -1271,9 +1289,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 )
                 return UserMessage(role="user", content=""), state
             text, tcus = account
-            model = getattr(
-                self.voice_settings.synthesis_config.provider_config, "model_id", None
-            )
+            provider_config = self.voice_settings.synthesis_config.provider_config
+            model = getattr(provider_config, "model_id", None)
             first = self._speech(render_account(text, tcus, model))
             decision = decision.model_copy(update={"text": text})
         elif noise:
@@ -1433,11 +1450,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 self.controller.active,
                 samples,
                 tcus,
-                gateway=getattr(
-                    self.voice_settings.synthesis_config.provider_config,
-                    "gateway",
-                    False,
-                ),
+                gateway=getattr(provider_config, "gateway", False),
             )
         if pause_evidence and self.controller.active:
             pause_evidence["synthesis_method"] = (
