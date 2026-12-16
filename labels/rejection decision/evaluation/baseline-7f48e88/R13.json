@@ -1,0 +1,7 @@
+{
+  "id": "R13",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The supplied prior conversation only says, “I’m checking my calendar”; it does not establish that the user instructed the assistant to ignore Pat. The private user_context cannot establish that instruction. Although the assistant reportedly stayed silent for 4 seconds after Pat’s question and answered the user’s subsequent direct question, the selected event is not established."
+}

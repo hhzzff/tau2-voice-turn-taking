@@ -1,0 +1,11 @@
+{
+  "id": "R44",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The assistant had yielded and was listening after the user’s unfinished utterance, “My order number is—” (prior time unspecified). During the user’s 3.6-second thinking pause, the assistant took the floor at 2.4 seconds: “Are you still there? Can you hear me?” It continued speaking over the user’s continuation, “812.”",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

@@ -260,6 +260,7 @@ def _run(args):
         finalize_acoustic_evidence,
         judge_report,
     )
+    from tau2.user.rejection_plan import RejectionPlan
     from tau2.voice.synthesis.conversation_builder import generate_simulation_audio
 
     load_dotenv()
@@ -308,7 +309,8 @@ def _run(args):
             args.model or (BYTED_DEFAULT_REALTIME_MODEL if realtime_gateway else None),
         ),
         tick_duration_seconds=args.tick_duration,
-        max_steps_seconds=args.max_seconds or (60 + 75 * len(scenario.event_ids)),
+        max_steps_seconds=args.max_seconds
+        or (60 + 75 * len(RejectionPlan(scenario).missing())),
     )
     (args.output / "scenario.json").write_text(
         scenario.model_dump_json(indent=2), encoding="utf-8"
@@ -367,6 +369,8 @@ def _run(args):
                 gateway=gateway,
                 tts_provider=args.tts_provider,
             )
+            user.online_judge_model = args.judge_model
+            user.online_judge_route = args.judge_route or args.route
             agent = build_agent(
                 "discrete_time_audio_native_agent",
                 environment,
@@ -519,10 +523,27 @@ def _assess(args):
     return 0
 
 
+def _frustration(args):
+    """Pool one saved events report per run without contacting a provider."""
+    from tau2.user.duplex_frustration import summarize_frustration
+
+    paths = [(run / "events.json").resolve() for run in args.runs]
+    if len(set(paths)) != len(paths):
+        raise ValueError("Pass each run directory only once")
+    summary = summarize_frustration(
+        json.loads(path.read_text(encoding="utf-8")) for path in paths
+    )
+    print(json.dumps({"runs": len(paths), **summary}, indent=2))
+    return 0
+
+
 def build_parser():
     """Expose event selection, preparation, execution and offline assessment."""
     from experiments.tau_voice.local_user_cli import add_parser as add_local_user_parser
-    from tau2.config import DEFAULT_DUPLEX_USER_MODEL, DEFAULT_TICK_DURATION_SECONDS
+    from tau2.config import (
+        DEFAULT_DUPLEX_TICK_DURATION_SECONDS,
+        DEFAULT_DUPLEX_USER_MODEL,
+    )
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -629,8 +650,8 @@ def build_parser():
     execution.add_argument(
         "--tick-duration",
         type=float,
-        default=DEFAULT_TICK_DURATION_SECONDS,
-        help="Simulation tick duration in seconds",
+        default=DEFAULT_DUPLEX_TICK_DURATION_SECONDS,
+        help="Simulation tick duration in seconds (default: %(default)s)",
     )
     execution.add_argument("--max-seconds", type=int)
     execution.add_argument(
@@ -680,6 +701,14 @@ def build_parser():
     scoring.add_argument("--judge-model")
     scoring.add_argument("--judge-route", choices=["official", "modelhub"])
     scoring.set_defaults(func=assess)
+    frustration = commands.add_parser(
+        "frustration",
+        help="Compute micro frustration and unresolved rates over saved runs",
+    )
+    frustration.add_argument(
+        "runs", type=Path, nargs="+", help="Run directories containing events.json"
+    )
+    frustration.set_defaults(func=_frustration)
     return parser
 
 

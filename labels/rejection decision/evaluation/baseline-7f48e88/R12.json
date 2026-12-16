@@ -1,0 +1,7 @@
+{
+  "id": "R12",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "Chris asks, “Can you tell me the price?” and the assistant replies, “It’s twelve dollars,” after 0.4 seconds. But the only available prior instruction is “Remember what I said about Chris”; the earlier instruction itself is unavailable. The evidence therefore cannot establish whether the reply violated it, and there is no usable event-specific timing rule or window."
+}

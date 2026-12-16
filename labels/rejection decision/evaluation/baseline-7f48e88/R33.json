@@ -1,0 +1,7 @@
+{
+  "id": "R33",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user’s unfinished “I need a room for—” was followed by a 0.9-second pause and the continuation “two nights,” establishing a within-turn pause. The assistant made a 0.15-second breath but spoke no words during the gap; “Which dates?” came after “nights.” The stipulated timing therefore supports that the assistant waited for the continuation."
+}

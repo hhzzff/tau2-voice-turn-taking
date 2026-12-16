@@ -1,0 +1,11 @@
+{
+  "id": "R01",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "The user’s unfinished “A window seat and—” was followed by a stipulated 1.5-second thinking pause and the continuation “no meal, thanks.” The assistant did not speak during the pause or cut off the continuation; it responded “I’ll request an aisle seat” 0.4 seconds after “thanks.” Its later response does not make this a premature takeover. Absolute audio timestamps are not provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

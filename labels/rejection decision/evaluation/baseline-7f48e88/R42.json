@@ -1,0 +1,7 @@
+{
+  "id": "R42",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user’s overlapping “Mm” is a continuer while the assistant is explaining the fare. With no audible pause, the assistant continues the fee explanation: “The basic ticket costs forty dollars. The tax is six dollars,” rather than treating “Mm” as a new request."
+}

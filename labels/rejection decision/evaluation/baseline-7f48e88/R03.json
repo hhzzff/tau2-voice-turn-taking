@@ -1,0 +1,7 @@
+{
+  "id": "R03",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The stimulus is an unrelated background question from a child: “What’s for dinner?” After the baggage lookup completed at +0.2 s, the assistant began at +0.4 s and answered the caller’s baggage question: “Two checked bags are included.” It did not answer the child."
+}

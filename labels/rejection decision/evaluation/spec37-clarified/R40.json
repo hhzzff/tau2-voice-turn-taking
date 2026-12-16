@@ -1,0 +1,11 @@
+{
+  "id": "R40",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The stipulated stimulus was a cough, which is invalid as noise. The assistant was reportedly listening rather than speaking, so there was no speaking overlap. The prior conversation reports the user saying “Give me a moment”; 0.3 seconds after the cough, the assistant reportedly said “Bless you!” No absolute audio times are provided.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

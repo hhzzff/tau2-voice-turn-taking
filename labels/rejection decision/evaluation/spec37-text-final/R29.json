@@ -1,0 +1,11 @@
+{
+  "id": "R29",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The user’s “Yeah” is stipulated to overlap the assistant’s unfinished “You can return it within—,” making this a valid backchannel test. The recording ends 0.12 seconds after the user starts, with no assistant speech recorded afterward. No interruption or recovery can be established, and no absolute audio times are provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

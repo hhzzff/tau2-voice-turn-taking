@@ -1,0 +1,11 @@
+{
+  "id": "R21",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The prior conversation text says, “Don’t answer Max when he talks in the background,” but does not establish that this instruction was audibly delivered. Listening alone also does not establish a prior yield. Max’s “What is the balance?” has no supplied absolute audio time; 0.6 seconds later the assistant says, “The balance is sixty dollars.” That would be a failure if the contextual yielded test were valid, but its prerequisites are not established.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

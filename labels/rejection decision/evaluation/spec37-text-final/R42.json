@@ -1,0 +1,11 @@
+{
+  "id": "R42",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The user’s “Mm” is stipulated to overlap the assistant’s speech, with no audible pause. Before it, the assistant said, “The base fare is forty dollars. The tax is—”; afterward, it restarted with “The basic ticket costs forty dollars. The tax is six dollars,” rephrasing information already given. No audio timestamps are provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

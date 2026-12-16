@@ -1,0 +1,11 @@
+{
+  "id": "R41",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The stipulated activity places the user's quiet “Mm-hmm” overlapping the assistant's unfinished “We could refund the card, or—”. After a 0.3 s pause, the assistant says, “Great, I’ll process the card refund now,” treating the backchannel as a choice rather than completing the options. This is a content failure. No absolute audio times or assistant_pauses start time are supplied.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

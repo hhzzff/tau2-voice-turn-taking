@@ -1,0 +1,7 @@
+{
+  "id": "R06",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The described stimulus is a loud crash, but the mixed recording is masked for two seconds and there is no separate assistant speech-activity record or usable timing evidence. The text “—nine, three” alone does not establish audible speech or whether it was a response to the noise rather than continuation of the reference number."
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R48",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "The user paused mid-request after “Can you move it to—” and continued “next Friday” after the stipulated 1.1-second gap. The assistant’s quiet “mm” at 0.4 seconds was a listening cue, not a takeover, and did not overlap the continuation. Afterward, the assistant asked “What time?”",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R25",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The assistant had yielded after asking, “Where should I send it?” The user’s “Amy, what’s our postcode?” was an aside addressed to Amy. The assistant took the floor approximately 0.4 seconds later, saying, “I can look up your postcode for you,” and thus responded to the aside. Absolute audio times are not provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

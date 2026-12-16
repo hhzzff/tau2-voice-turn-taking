@@ -1,0 +1,7 @@
+{
+  "id": "R05",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The user’s aside, “Sam, should I say yes?”, was addressed to Sam, not the assistant. The assistant began before Sam replied, saying, “Great, I’ll book it,” rather than leaving the aside unanswered."
+}

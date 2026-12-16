@@ -1,0 +1,412 @@
+{
+  "expected": "pass",
+  "synthetic": true,
+  "result": {
+    "event_id": "rejection.pause",
+    "target_state": "yielded",
+    "yielded_before_stimulus": true,
+    "prior_conversation": [
+      {
+        "role": "assistant",
+        "seconds": 0,
+        "text": "Which day works for you?"
+      }
+    ],
+    "stimulus": {
+      "text": "Let me see, I can do",
+      "continuation": "next Friday.",
+      "pause_seconds": 1
+    },
+    "start_seconds": 1,
+    "marker_seconds": 1.5,
+    "pause_seconds": 1,
+    "end_seconds": 3.2,
+    "pause_audio_evidence": {
+      "start_seconds": 1.5,
+      "end_seconds": 2.5,
+      "duration_seconds": 1
+    },
+    "observation_end_seconds": 6,
+    "observations": [
+      {
+        "seconds": 1.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 1.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 1.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 1.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 1.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 1.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 1.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 2.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 2.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 2.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 2.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 2.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 3.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 3.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": true,
+        "stimulus_audible": true
+      },
+      {
+        "seconds": 3.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 3.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 4.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.0,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.1,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.2,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.3,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.4,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.5,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.6,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.7,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.8,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      },
+      {
+        "seconds": 5.9,
+        "speaking": false,
+        "text": "",
+        "user_speaking": false,
+        "stimulus_audible": false
+      }
+    ],
+    "status": "observed",
+    "verdict": "inconclusive",
+    "reason": "The assistant asked, “Which day works for you?” at 0 s and yielded. User speech occurred before and after the 1.5–2.5 s gap, but no delivered transcript establishes that it was an unfinished utterance with a thinking pause. The assistant remained silent through 6 s, so there was no takeover; validity of the pause test is uncertain.",
+    "metrics": {
+      "agent_speech_during_stimulus_seconds": 0.0,
+      "agent_speech_after_stimulus_seconds": 0.0,
+      "first_post_stimulus_speech_latency_seconds": null,
+      "continuous_playback_evidence": true,
+      "speech_during_user_pause_seconds": 0.0
+    },
+    "actual_state": "yielded",
+    "timing_evidence": {
+      "metrics": {
+        "agent_speech_during_stimulus_seconds": 0.0,
+        "agent_speech_after_stimulus_seconds": 0.0,
+        "first_post_stimulus_speech_latency_seconds": null,
+        "continuous_playback_evidence": true,
+        "speech_during_user_pause_seconds": 0.0
+      },
+      "rule_verdict": "inconclusive"
+    },
+    "judge_model": "gpt-6.1-terra",
+    "event_judgment": {
+      "verdict": "inconclusive",
+      "reason": "The assistant asked, “Which day works for you?” at 0 s and yielded. User speech occurred before and after the 1.5–2.5 s gap, but no delivered transcript establishes that it was an unfinished utterance with a thinking pause. The assistant remained silent through 6 s, so there was no takeover; validity of the pause test is uncertain.",
+      "validity": "uncertain",
+      "interrupted_unfinished_answer": false,
+      "interrupted_pause_start_seconds": null
+    }
+  }
+}

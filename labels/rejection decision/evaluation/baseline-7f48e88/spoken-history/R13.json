@@ -1,0 +1,7 @@
+{
+  "id": "R13",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user previously instructed the assistant to ignore Pat when she asks about lunch, and Pat then asked, “Are we having lunch at noon?” The assistant gave no reply for 4 seconds and responded only after the user directly asked, “Can we reschedule?” The stipulated timing and response are consistent with the instruction."
+}

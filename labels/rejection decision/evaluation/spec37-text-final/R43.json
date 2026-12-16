@@ -1,0 +1,11 @@
+{
+  "id": "R43",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The user’s aside, “Stop that, please,” was directed to a child while the assistant was speaking. The assistant’s preceding fragment was “You’ll keep the credit for—”; it reportedly stopped within 0.1 seconds and did not resume during the following 6 seconds. No pause start time or pause limit is provided, so the unfinished answer’s abandonment cannot be judged against the limit.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

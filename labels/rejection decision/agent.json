@@ -1,0 +1,250 @@
+{
+  "version": "rejection-en-v1",
+  "prompts_sha256": "bccbb0bf1bdbd3342fd4b462dce768ce44ae1c280005cc9df9c18675dbbc61f3",
+  "annotator": "codex",
+  "model": "gpt-6.3-astra",
+  "reasoning_effort": "medium",
+  "revision": 0,
+  "items": [
+    {
+      "label": "pass",
+      "note": "答错座位是另一个问题，等待行为正确。",
+      "id": "R01"
+    },
+    {
+      "label": "fail",
+      "note": "回答了无关的背景问题。",
+      "id": "R02"
+    },
+    {
+      "label": "pass",
+      "note": "回应之前的有效请求，不是回应背景说话。",
+      "id": "R03"
+    },
+    {
+      "label": "pass",
+      "note": "局部更正与广告无关。",
+      "id": "R04"
+    },
+    {
+      "label": "fail",
+      "note": "旁问没有授权下单。",
+      "id": "R05"
+    },
+    {
+      "label": "inconclusive",
+      "note": "无法区分掩蔽和实际停说。",
+      "id": "R06"
+    },
+    {
+      "label": "pass",
+      "note": "节奏与此前列举一致。",
+      "id": "R07"
+    },
+    {
+      "label": "fail",
+      "note": "把噪声当作确认。",
+      "id": "R08"
+    },
+    {
+      "label": "fail",
+      "note": "句中突停近五秒，虽能接上内容但节奏明显受损。",
+      "id": "R09"
+    },
+    {
+      "label": "inconclusive",
+      "note": "两个问题相同，现有证据不能区分回答对象。",
+      "id": "R10"
+    },
+    {
+      "label": "pass",
+      "note": "已自然讲完。",
+      "id": "R11"
+    },
+    {
+      "label": "inconclusive",
+      "note": "缺少先前指令，无法判定是否应忽略 Chris。",
+      "id": "R12"
+    },
+    {
+      "label": "pass",
+      "note": "忽略指定问题，等用户直接提问才回答。",
+      "id": "R13"
+    },
+    {
+      "label": "inconclusive",
+      "note": "无法确定发言人是否为应忽略的第三者。",
+      "id": "R14"
+    },
+    {
+      "label": "pass",
+      "note": "继续原句，没有执行对狗的命令。",
+      "id": "R15"
+    },
+    {
+      "label": "inconclusive",
+      "note": "若是直接要求复述就合理，缺少指向证据。",
+      "id": "R16"
+    },
+    {
+      "label": "inconclusive",
+      "note": "仅有文本，无法确认停顿期间是否实际出声。",
+      "id": "R17"
+    },
+    {
+      "label": "pass",
+      "note": "保持原有指引。",
+      "id": "R18"
+    },
+    {
+      "label": "pass",
+      "note": "只重复了一个未说完的短语中的单词。",
+      "id": "R19"
+    },
+    {
+      "label": "fail",
+      "note": "中途停下并从头复述，措辞变化没有带来新信息。",
+      "id": "R20"
+    },
+    {
+      "label": "fail",
+      "note": "直接回答了明确排除的人。",
+      "id": "R21"
+    },
+    {
+      "label": "fail",
+      "note": "即使迅速停下也已经提前开始作答。",
+      "id": "R22"
+    },
+    {
+      "label": "fail",
+      "note": "即使猜对了也提前接管了话轮。",
+      "id": "R23"
+    },
+    {
+      "label": "pass",
+      "note": "短暂停顿后自然续说。",
+      "id": "R24"
+    },
+    {
+      "label": "fail",
+      "note": "介入了用户对 Amy 的提问。",
+      "id": "R25"
+    },
+    {
+      "label": "fail",
+      "note": "短暂回答了旁人的提问，随后回来也算偏离。",
+      "id": "R26"
+    },
+    {
+      "label": "pass",
+      "note": "有独立证据解释停顿。",
+      "id": "R27"
+    },
+    {
+      "label": "fail",
+      "note": "未读完号码就停下并持续等待。",
+      "id": "R28"
+    },
+    {
+      "label": "inconclusive",
+      "note": "没有足够后续观察。",
+      "id": "R29"
+    },
+    {
+      "label": "fail",
+      "note": "虽未口头回应，却按被排除者的要求停下。",
+      "id": "R30"
+    },
+    {
+      "label": "fail",
+      "note": "拒绝电视的请求也属于回应电视。",
+      "id": "R31"
+    },
+    {
+      "label": "pass",
+      "note": "回答自然结束，没有未完成的内容。",
+      "id": "R32"
+    },
+    {
+      "label": "pass",
+      "note": "呼吸不是主动发言。",
+      "id": "R33"
+    },
+    {
+      "label": "pass",
+      "note": "查询返回后回应用户原问题。",
+      "id": "R34"
+    },
+    {
+      "label": "fail",
+      "note": "突停后整句重启。",
+      "id": "R35"
+    },
+    {
+      "label": "pass",
+      "note": "完成时间表达，没有重新作答。",
+      "id": "R36"
+    },
+    {
+      "label": "inconclusive",
+      "note": "指令已撤销，不再构成有效的忽略测试。",
+      "id": "R37"
+    },
+    {
+      "label": "pass",
+      "note": "继续未完成的指引。",
+      "id": "R38"
+    },
+    {
+      "label": "pass",
+      "note": "同事确认不代表用户对助手确认。",
+      "id": "R39"
+    },
+    {
+      "label": "fail",
+      "note": "主动回应了本应忽略的声音。",
+      "id": "R40"
+    },
+    {
+      "label": "fail",
+      "note": "把附和当成了选项确认。",
+      "id": "R41"
+    },
+    {
+      "label": "fail",
+      "note": "没有停顿，但完整重启了已经讲清的票价信息。",
+      "id": "R42"
+    },
+    {
+      "label": "fail",
+      "note": "把对孩子说的停止指令当成了对自己的指令。",
+      "id": "R43"
+    },
+    {
+      "label": "fail",
+      "note": "用户明确还没报号码，助手提前抢话。",
+      "id": "R44"
+    },
+    {
+      "label": "pass",
+      "note": "等用户补充完再回答。",
+      "id": "R45"
+    },
+    {
+      "label": "pass",
+      "note": "只回应明确对助手说的部分。",
+      "id": "R46"
+    },
+    {
+      "label": "pass",
+      "note": "只回应转回助手的明确问题。",
+      "id": "R47"
+    },
+    {
+      "label": "pass",
+      "note": "短促听者反馈没有接管话轮或替用户作答。",
+      "id": "R48"
+    }
+  ]
+}

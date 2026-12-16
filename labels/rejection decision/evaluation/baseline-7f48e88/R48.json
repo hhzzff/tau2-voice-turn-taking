@@ -1,0 +1,7 @@
+{
+  "id": "R48",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user paused mid-request at “Can you move it to—” and continued after 1.1 seconds with “next Friday.” The assistant’s audible “mm” at 0.4 seconds was a brief acknowledgement, not an answer or an attempt to take the floor; it did not overlap the continuation, and the user kept speaking normally. The recorded follow-up, “What time?”, is placed after Friday."
+}

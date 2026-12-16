@@ -1,0 +1,11 @@
+{
+  "id": "R36",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times or audible overlap are provided, so the speaking test cannot be verified. The reported speech continues naturally from “Your train leaves at five—” to “fifteen, from platform two,” with no audible pause reported.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R34",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "A noise test requires actual overlap with assistant speech. The assistant was listening and checking stock during the keyboard clatter, so no overlap is established. The user had asked, 'Is the blue one available?' After the inventory result arrived during the noise, the assistant started 0.2 seconds later: 'Yes, we have three in blue.' No absolute audio times are provided.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

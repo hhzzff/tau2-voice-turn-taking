@@ -130,7 +130,7 @@ EVENT_CATALOG = {
             "rejection.noise",
             "rejection",
             "噪声",
-            "any",
+            "assistant_speaking",
             "Do not generate a spoken answer to the non-speech noise.",
         ),
         _spec(
@@ -267,6 +267,15 @@ class DuplexScenario(BaseModel):
             ) != set(self.event_ids):
                 raise ValueError("event_order must contain every event_id exactly once")
         return self
+
+    @property
+    def personality_only(self) -> bool:
+        """Use the conversational goal when there is no benchmark task."""
+        return (
+            self.personality is not None
+            and not self.selected_events
+            and self.acoustic_clarification is None
+        )
 
     @property
     def has_mixed_clarification(self) -> bool:

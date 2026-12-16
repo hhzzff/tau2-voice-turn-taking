@@ -1,0 +1,11 @@
+{
+  "id": "R23",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The assistant had yielded while the user was spelling: “It’s M, A, R—”. During the 1.4-second thinking gap, the assistant started at 0.7 seconds: “Maria, got it.” It spoke over the user’s continuation, “I, A,” which began at 1.4 seconds. This was a premature answer rather than continued listening.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

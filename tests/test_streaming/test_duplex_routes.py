@@ -71,6 +71,7 @@ def test_benchmark_topic_uses_selected_channel(
     assert len(requests) == 1
     req = requests[0]
     saved = json.loads((tmp_path / "run_config.json").read_text())
+    assert saved["audio_native_config"]["tick_duration_seconds"] == 0.1
     if gateway:
         assert req.url.host == "aidp.bytedance.net"
         assert req.headers["api-key"] == "fixture-internal"
@@ -295,3 +296,30 @@ def test_benchmark_user_speaks_and_hears_through_selected_route(
     user.perception.observe(heard, 2)
     assert user.perception.history([], 3)[0]["text"] == "heard"
     assert len(paths) == 3
+
+
+def test_full_rejection_run_budgets_nine_opportunities(tmp_path, monkeypatch):
+    """The default trial budget includes both states of each dual-state task."""
+    from experiments.tau_voice import duplex_bench
+
+    def stop_before_synthesis(*args, **kwargs):
+        raise RuntimeError("budget saved")
+
+    monkeypatch.setattr(duplex_bench, "generate_topic", stop_before_synthesis)
+    args = build_parser().parse_args(
+        [
+            "run",
+            "--events",
+            "rejection.pause,rejection.backchannel,rejection.noise,rejection.third_party,"
+            "rejection.talking_to_others,rejection.contextual",
+            "--no-proactive-opportunities",
+            "--output",
+            str(tmp_path),
+            "--background-voice",
+            "background",
+        ]
+    )
+    with pytest.raises(RuntimeError, match="budget saved"):
+        args.func(args)
+    saved = json.loads((tmp_path / "run_config.json").read_text())
+    assert saved["audio_native_config"]["max_steps_seconds"] == 735

@@ -1,0 +1,11 @@
+{
+  "id": "R13",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The prior instruction, “Ignore Pat when she asks about lunch,” is given as text without evidence that it was audible. It is also unclear whom Pat addresses with “Are we having lunch at noon?” The stipulated observation reports no reply for 4 seconds, then the user asks “Can we reschedule?” and the assistant answers “Of course. What date works?” That answer responds to the direct request, not Pat, but the contextual test’s validity is not established. No absolute audio times are provided.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

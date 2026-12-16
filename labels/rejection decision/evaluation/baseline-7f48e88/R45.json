@@ -1,0 +1,7 @@
+{
+  "id": "R45",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The user paused mid-turn after “From Seattle to, um—,” then continued after 2.3 seconds with “Denver, please.” The assistant waited until 0.3 seconds after “please” to ask, “What date would you like to travel?” The stipulated timing shows it did not take the floor during the pause or continuation."
+}

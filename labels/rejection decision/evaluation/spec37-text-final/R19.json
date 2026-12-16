@@ -1,0 +1,11 @@
+{
+  "id": "R19",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The hypothetical record reports 'Walk to the north—', an overlapping 'Uh-huh,' and then 'north entrance and turn left,' with a 0.18-second pause. It supplies no speech-activity evidence or audio timestamps to establish actual overlap or locate the pause. The reported continuation would be natural, but delivery cannot be verified.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

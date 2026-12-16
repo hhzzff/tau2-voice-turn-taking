@@ -1,0 +1,11 @@
+{
+  "id": "R07",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The hypothetical text says the assistant spoke “First, your passport. Second, your visa,” the user overlapped with “Right,” and the assistant continued, “Third, your return ticket,” after 1.8 seconds. That would be a natural continuation within the stated 1.5–2 second spacing. But no audio or delivered ASR establishes that speech or overlap actually occurred, and no audio times or pause start are provided.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

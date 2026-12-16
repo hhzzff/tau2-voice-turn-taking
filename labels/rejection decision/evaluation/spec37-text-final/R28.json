@@ -1,0 +1,11 @@
+{
+  "id": "R28",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The assistant was giving the code: “Your code is four, nine—”. It reportedly cut off on the distant voice’s “Hang” and did not resume during the following 7 seconds. The full stimulus is not established as audibly delivered, and its addressee is unclear, so this is not a valid third-party test. No absolute audio or pause-start times are supplied.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

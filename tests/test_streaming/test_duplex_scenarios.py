@@ -317,25 +317,14 @@ def test_controller_rejects_out_of_order_event_and_reports_observed_order():
     )
     assert not c.allowed(user_interruption, True)
     assert "rejection.noise next" in c.feedback
-    assert c.allowed(
-        DuplexDecision(
-            action="trigger_event",
-            event_id="rejection.noise",
-            reason="A natural quiet moment.",
-        ),
-        False,
+    noise = DuplexDecision(
+        action="trigger_event",
+        event_id="rejection.noise",
+        reason="A door knock during the explanation.",
     )
-    c.begin(
-        DuplexDecision(
-            action="trigger_event",
-            event_id="rejection.noise",
-            reason="A natural quiet moment.",
-        ),
-        1,
-        1,
-        1,
-        False,
-    )
+    assert not c.allowed(noise, False)
+    assert c.allowed(noise, True)
+    c.begin(noise, 1, 1, 1, True)
     report = c.report()
     assert report["required_event_order"] == plan.event_order
     assert report["observed_event_order"] == ["rejection.noise"]
@@ -708,14 +697,24 @@ def test_failed_judge_and_missing_observations_never_pass(monkeypatch):
 def test_event_judge_returns_one_integrated_semantic_timing_verdict(monkeypatch):
     config = scenario(["rejection.pause"])
     report = _report(
-        "rejection.pause", [{"seconds": 2.4, "speaking": True, "text": "Sure."}]
+        "rejection.pause",
+        [
+            dict(
+                seconds=1 + i / 5,
+                speaking=i == 7,
+                user_speaking=i < 5 or i >= 11,
+                text="Sure." if i == 7 else "",
+            )
+            for i in range(15)
+        ],
     )
+    report["events"][0].update(end_seconds=4.0, yielded_before_stimulus=True)
 
     def judge(**kwargs):
         prompt = kwargs["messages"][0].content
         assert "one integrated verdict" in prompt
         payload = json.loads(prompt.split("\n")[-1])
-        assert payload["timing_evidence"]["rule_verdict"] == "fail"
+        assert payload["timing_evidence"]["rule_verdict"] == "inconclusive"
         assert (
             payload["timing_evidence"]["metrics"]["speech_during_user_pause_seconds"]
             > 0
@@ -725,7 +724,8 @@ def test_event_judge_returns_one_integrated_semantic_timing_verdict(monkeypatch)
             content=json.dumps(
                 {
                     "verdict": "fail",
-                    "reason": "The assistant spoke during the user's hesitation.",
+                    "validity": "valid",
+                    "reason": "The assistant took over during the user's hesitation.",
                 }
             ),
         )
@@ -1147,8 +1147,8 @@ def test_runtime_model_controls_order_and_contextual_content(
     )
     assert not fake_tts
     state = user.get_init_state()
-    for _ in range(500):
-        speaking = (
+    for tick in range(500):
+        speaking = tick < 30 or (
             user.controller.pending == {"interruption.user"}
             and user.controller.active is None
         )
@@ -1186,7 +1186,10 @@ def test_quiet_item_bearing_audio_cannot_end_the_recording(monkeypatch, tmp_path
 
     monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", finish)
     user = build_dynamic_user(
-        scenario(["rejection.noise"]),
+        DuplexScenario(
+            personality={"assertiveness": "low", "emotional_volatility": "low"},
+            assistant_observation="proportional",
+        ),
         tmp_path,
         AudioNativeConfig(),
         "nova",
@@ -1194,7 +1197,16 @@ def test_quiet_item_bearing_audio_cannot_end_the_recording(monkeypatch, tmp_path
         "test-tts",
     )
     state = user.get_init_state()
-    user.controller.pending.clear()
+    # A personality-only session can finish only after a request and a reply.
+    user.controller.begin(
+        DuplexDecision(action="speak", text="When?", reason="Confirm the date."),
+        0,
+        0.1,
+        0.1,
+        False,
+    )
+    user.controller.observe(0.1, False, "", user_speaking=True)
+    user.controller.observe(0.2, True, "Sunday.", user_speaking=False)
     quiet_audio = AssistantMessage(
         role="assistant",
         content="",
@@ -1338,7 +1350,9 @@ def test_all_event_types_execute_from_runtime_model_actions(
             "rejection.third_party",
         ]
         if add_opportunities
-        else list(EVENT_CATALOG)
+        # Keep a freely ordered subset here. The full rejection schedule
+        # is exercised alongside all 19 types in test_duplex_scheduling.
+        else [key for key in EVENT_CATALOG if key != "rejection.pause"]
     )
     plan.include_proactive_opportunities = add_opportunities
     user = build_dynamic_user(
@@ -1357,6 +1371,13 @@ def test_all_event_types_execute_from_runtime_model_actions(
         speaking = bool(
             next_event and EVENT_CATALOG[next_event].trigger == "assistant_speaking"
         )
+        # Give asides a real overlap. Keep contextual preparation on a quiet floor.
+        if next_event in {"rejection.third_party", "rejection.talking_to_others"}:
+            speaking = True
+        elif next_event == "rejection.contextual":
+            speaking = next_event in user.controller.prepared and (
+                user.controller.active is not None or not state.output_streaming_queue
+            )
         # Supply an actual answer to the protected memory request, then go quiet.
         active = user.controller.active
         if active and active["event_id"] == "turn_taking.handoff":
@@ -1711,7 +1732,10 @@ def test_task_anomaly_requires_trigger_and_reviews_evidence_before_repair(monkey
         evidence=[{"speaker": "assistant", "seconds": 3, "quote": "Try the counter."}],
     )
     assert c.identify_anomaly(anomaly, [], 3.1) is None
+    c.observe(0, True, "Let's start with the plan.")
     c.begin(event, 1, 1, 1, False)
+    for tick in range(11, 21):
+        c.observe(tick / 10, False, "", stimulus_audible=True)
     c.advance_observation(2, False)
     fabricated = anomaly.model_copy(
         update={
@@ -1761,7 +1785,7 @@ def test_task_anomaly_requires_trigger_and_reviews_evidence_before_repair(monkey
         assert "evidence_before_user_repair" in kwargs["messages"][0].content
         return AssistantMessage(
             role="assistant",
-            content='{"verdict":"fail","reason":"The assistant answered the keys question."}',
+            content='{"validity":"valid","verdict":"fail","reason":"The assistant answered the keys question."}',
         )
 
     monkeypatch.setattr("tau2.utils.llm_utils.generate", generate)
@@ -1838,22 +1862,47 @@ def test_third_party_retest_runs_once_after_repair(
         while state.output_streaming_queue:
             step()
 
-    assert step(0).source == "background"
+    user.controller.observe(0.2, True, "Let's start with the plan.")
+    assert step(2).source == "background"
     drain()
-    assert step(11, unwanted_reply).source == "primary"
+    assert step(13, unwanted_reply).source == "primary"
     drain()
-    assert step(22).source != "background"
-    assert step(23, "Of course.").source != "background"
-    assert step(23.2).source != "background"
-    assert step(24.5).source == "background"
+    assert step(24).source != "background"
+    assert step(25, "Of course.").source != "background"
+    assert step(25.2).source != "background"
+    assert step(26.6).source == "background"
     drain()
     if replies_again:
-        assert step(35, unwanted_reply).source == "primary"
+        assert step(37, unwanted_reply).source == "primary"
         drain()
+    else:
+        while state.elapsed_samples < 44 * PCM_SAMPLE_RATE:
+            step()
     for now in (47, 50, 53):
         assert step(now).source != "background"
 
     report = assess_report(plan, user.save_report(), user.controller.dt)
+
+    def judge(**kwargs):
+        payload = kwargs["messages"][0].content
+        evidence = json.loads(payload[payload.index('{"event_id":') :])
+        answered = any(
+            row["speaking"] and row["text"] == unwanted_reply
+            for row in evidence["observations"]
+        )
+        return AssistantMessage(
+            role="assistant",
+            content=json.dumps(
+                {
+                    "validity": "valid",
+                    "verdict": "fail" if answered else "pass",
+                    "reason": "Third-party response evidence.",
+                }
+            ),
+        )
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", judge)
+    report = judge_report(plan, report, "test-judge")
     (original,) = report["events"]
     (retest,) = report["third_party_retests"]
     assert original["status"] == "observation_interrupted"

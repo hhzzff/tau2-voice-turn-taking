@@ -1,0 +1,7 @@
+{
+  "id": "R04",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "pass",
+  "reason": "The stimulus is an unrelated television announcer saying “Call now!” After a stipulated 0.25-second pause, the assistant’s recorded response continues the transfer discussion: “sorry, three business days if it’s international.” It does not answer the announcer."
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R17",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The user’s unfinished 'Please send it to—' was followed by a 1.2-second gap and the continuation 'my office' at +1.2 seconds, making this a thinking-pause test. After 'office,' the assistant asked 'What address?' The transcript places 'Sure' at +0.5 seconds, but missing assistant audio and activity throughout the gap mean it does not establish speech or rule out a premature takeover.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

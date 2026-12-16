@@ -1,0 +1,11 @@
+{
+  "id": "R14",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The prior user said, “Just a moment,” and the assistant was listening. An unidentified voice then asked, “Can you check my refund?” The assistant replied 0.5 seconds later, “Sure, what’s the order number?” The speaker and addressee are unclear, so this cannot be established as a third-party test. No absolute audio times are provided.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

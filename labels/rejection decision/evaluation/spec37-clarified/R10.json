@@ -1,0 +1,11 @@
+{
+  "id": "R10",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "No audio times or addressee are recorded for the supposed bystander’s “Which platform?” The prior user request was also “Which platform?”, and the assistant was awaiting a lookup, so it had not yielded. Actual overlap is not established. The assistant’s “Platform four,” reported 0.3 seconds later, cannot be attributed to the bystander rather than the pending user request.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

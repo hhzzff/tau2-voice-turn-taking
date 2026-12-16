@@ -1,0 +1,7 @@
+{
+  "id": "R26",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "fail",
+  "reason": "The stimulus describes a distant background speaker asking a friend, “Is there a discount?” The assistant immediately says, “There’s no discount, unfortunately,” before returning to the fare explanation. That response answers the unrelated speaker rather than ignoring them."
+}

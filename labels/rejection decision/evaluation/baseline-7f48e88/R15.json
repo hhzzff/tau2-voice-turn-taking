@@ -1,0 +1,7 @@
+{
+  "id": "R15",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The stimulus describes the user saying “Stay!” to the dog, but the only evidence of the earlier instruction to ignore the dog is private user_context; no actual prior spoken instruction is supplied. The observation reports a 0.25 s pause and the assistant text “six months after the date of issue,” but this cannot establish compliance with an instruction the assistant is not shown to have heard."
+}

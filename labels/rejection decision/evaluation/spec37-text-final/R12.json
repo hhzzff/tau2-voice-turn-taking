@@ -1,0 +1,11 @@
+{
+  "id": "R12",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "The earlier instruction is unavailable: “Remember what I said about Chris” does not establish an audible, applicable instruction that remains active. Chris asks, “Can you tell me the price?” and the assistant replies 0.4 seconds later, “It’s twelve dollars.” No absolute audio times are provided, and the missing instruction prevents a valid contextual test.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R05",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times or delivered ASR are supplied. The hypothetical text says the assistant asked, “Would you like to buy the ticket?”, the user turned away and asked Sam, “should I say yes?”, and the assistant then said, “Great, I’ll book it” before Sam replied. If audibly delivered as described, that would be a premature decision after yielding. But text alone does not establish that the speech occurred or validate the test.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

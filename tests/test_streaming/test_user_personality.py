@@ -142,6 +142,104 @@ def test_use_only_supported_voice_controls(
         assert correction == ordinary
 
 
+def test_correction_preserves_acoustic_target_for_next_ordinary_turn(
+    tmp_path, monkeypatch, requests_to_providers
+):
+    """The correction stays intact and the next benchmark request gets the drop."""
+    replies = iter(
+        [
+            {"action": "speak", "text": "Saturday!", "reason": "Wrong day"},
+            {
+                "action": "speak",
+                "text": "Two",
+                "reason": "Party size",
+                "keywords": [{"text": "Two", "occurrence": 0}],
+            },
+        ]
+    )
+    monkeypatch.setattr(
+        "tau2.user.duplex_scenario_user.generate",
+        lambda **kw: AssistantMessage(
+            role="assistant", content=json.dumps(next(replies))
+        ),
+    )
+    monkeypatch.setattr(
+        "tau2.user.acoustic_clarification.forced_alignment",
+        lambda *a, **k: {"words": [{"text": "Two", "start": 0.05, "end": 0.15}]},
+    )
+    user = build_dynamic_user(
+        DuplexScenario(
+            language="English",
+            assistant_observation="proportional",
+            acoustic_clarification={"mode": "dropchunk"},
+            personality={"assertiveness": "low", "emotional_volatility": "high"},
+        ),
+        tmp_path,
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+    state = user.get_init_state()
+    user.notify_anomaly("Booked Friday instead of Saturday.")
+    audio = []
+    for _ in range(20):
+        chunk, state = user.get_next_chunk(
+            state, AssistantMessage(role="assistant", content="", contains_speech=False)
+        )
+        if chunk.source == "primary":
+            audio.append(np.frombuffer(chunk.get_audio_bytes(), dtype="<i2"))
+            if len(audio) == 2:
+                break
+    correction, ordinary = audio
+    assert np.all(correction == 1000)
+    assert np.any(ordinary[800:2400] == 0)
+    assert np.all(ordinary[:800] == 1000)
+
+
+def test_extra_correction_cannot_finish_the_acoustic_task(
+    tmp_path, monkeypatch, requests_to_providers
+):
+    """An assistant greeting and an extra correction leave the original task open."""
+    user = build_dynamic_user(
+        DuplexScenario(
+            language="English",
+            assistant_observation="proportional",
+            acoustic_clarification={"mode": "dropchunk"},
+            personality={"assertiveness": "low", "emotional_volatility": "low"},
+        ),
+        tmp_path,
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+    state = user.get_init_state()
+    _, state = user.get_next_chunk(
+        state,
+        AssistantMessage(role="assistant", content="Friday?", contains_speech=True),
+    )
+    user.notify_anomaly("Wrong day")
+    state = next_utterance(user, state)
+    proposals = []
+
+    def finish(**kwargs):
+        proposals.append(kwargs)
+        return AssistantMessage(
+            role="assistant", content='{"action":"finish","reason":"Already spoke"}'
+        )
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", finish)
+    for _ in range(10):
+        chunk, state = user.get_next_chunk(
+            state, AssistantMessage(role="assistant", content="", contains_speech=False)
+        )
+        assert not user.is_stop(chunk)
+    assert proposals
+
+
 def test_correction_without_benchmark_events_and_session_reset(
     tmp_path, requests_to_providers
 ):
@@ -165,7 +263,183 @@ def test_correction_without_benchmark_events_and_session_reset(
     next_utterance(user, state)
     assert "本次的错误" in prompts[0]
     assert "上一次的错误" not in prompts[0]
-    assert user.save_report()["events"] == []
+    report = user.save_report()
+    assert report["events"] == []
+    assert report["frustration"]["total_nodes"] == 0
+    assert report["frustration"]["frustration_rate"] is None
+    assert report["frustration"]["unresolved_rate"] is None
+
+
+def test_frustration_counts_planned_nodes_without_waiting_for_coverage(
+    tmp_path, requests_to_providers
+):
+    user = simulator(tmp_path, "high")
+    user.get_init_state()
+    user.notify_anomaly("Wrong date")
+    report = user.save_report()
+    stats = report["frustration"]
+    assert stats["total_nodes"] == 1
+    assert stats["triggered_nodes"] == 0
+    assert stats["frustration_rate"] == 0
+    assert stats["unresolved_rate"] is None
+    assert report["events"] == [
+        {"event_id": "rejection.noise", "status": "not_reached"}
+    ]
+
+
+def test_frustration_counts_distinct_nodes_and_keeps_the_event_plan(
+    tmp_path, requests_to_providers
+):
+    scenario = DuplexScenario(
+        selected_events=["interruption.user", "proactive.clarification"],
+        include_proactive_opportunities=False,
+        assistant_observation="proportional",
+        personality={"assertiveness": "low", "emotional_volatility": "low"},
+    )
+    user = build_dynamic_user(
+        scenario,
+        tmp_path,
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+    state = user.get_init_state()
+    original = user.save_report()
+    with pytest.raises(ValueError, match="node_id"):
+        user.notify_anomaly("Ambiguous node")
+    for mistake in ["Wrong date", "Still Friday"]:
+        user.notify_anomaly(mistake, node_id="interruption.user")
+        state = next_utterance(user, state)
+    report = user.save_report()
+    stats = report["frustration"]
+    assert stats["total_nodes"] == 2
+    assert stats["triggered_nodes"] == 1
+    assert stats["frustration_rate"] == 0.5
+    assert stats["pending_nodes"] == 1
+    assert stats["unresolved_rate"] == 0
+    assert report["events"] == original["events"]
+    assert report["observed_event_order"] == []
+    corrections = stats["nodes"]["interruption.user"]["corrections"]
+    assert [row["mistake"] for row in corrections] == ["Wrong date", "Still Friday"]
+    assert corrections[0]["audio_file"] == "synthesized_audio/0001.wav"
+    assert corrections[0]["tone"] == "calm"
+    assert json.loads((tmp_path / "events.json").read_text())["frustration"] == stats
+    user.get_init_state()
+    assert user.save_report()["frustration"]["triggered_nodes"] == 0
+
+
+def test_unresolved_rate_counts_only_nodes_still_failing_after_three_repairs(
+    tmp_path, requests_to_providers
+):
+    # One selected node plus both supplemental opportunities are preplanned.
+    plan = DuplexScenario(
+        selected_events=["interruption.user"],
+        assistant_observation="proportional",
+        personality={"assertiveness": "high", "emotional_volatility": "high"},
+    )
+    user = build_dynamic_user(
+        plan,
+        tmp_path,
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+    state = user.get_init_state()
+    failing, recovered = "interruption.user", "proactive.completion"
+    for node_id in (failing, recovered):
+        user.notify_anomaly("Wrong day", node_id=node_id)
+        state = next_utterance(user, state)
+        user.record_repair_result(node_id, resolved=False)
+        user.record_repair_result(node_id, resolved=False)
+
+    partial = user.save_report()["frustration"]
+    assert partial["pending_nodes"] == 2
+    assert partial["unresolved_nodes"] == 0
+    assert partial["unresolved_rate"] == 0
+    user.record_repair_result(failing, resolved=False)
+    user.record_repair_result(recovered, resolved=True)
+    stats = user.save_report()["frustration"]
+    assert stats["frustration_rate"] == pytest.approx(2 / 3)
+    assert stats["unresolved_rate"] == 0.5
+    assert stats["unresolved_nodes"] == stats["resolved_nodes"] == 1
+    assert stats["pending_nodes"] == 0
+    assert stats["nodes"][failing]["status"] == "unresolved"
+    assert stats["nodes"][recovered]["status"] == "resolved"
+    assert stats["nodes"][recovered]["repair_results"] == [False, False, True]
+    assert partial["nodes"][failing]["status"] == "pending"
+
+
+@pytest.mark.parametrize("results", [[True], [False, False, False]])
+def test_repair_results_require_a_triggered_open_node(
+    tmp_path, requests_to_providers, results
+):
+    user = simulator(tmp_path, "high")
+    state = user.get_init_state()
+    node = "rejection.noise"
+    with pytest.raises(ValueError, match="Unknown"):
+        user.notify_anomaly("Wrong day", node_id="other")
+    user.notify_anomaly("Wrong day")
+    with pytest.raises(ValueError, match="triggered"):
+        user.record_repair_result(node, resolved=False)
+    next_utterance(user, state)
+    with pytest.raises(TypeError):
+        user.record_repair_result(node, resolved="false")
+    for outcome in results:
+        user.record_repair_result(node, resolved=outcome)
+    with pytest.raises(ValueError, match="closed"):
+        user.record_repair_result(node, resolved=True)
+    stats = user.save_report()["frustration"]
+    assert stats["nodes"][node]["repair_results"] == results
+    assert stats["unresolved_rate"] == (0 if results[-1] else 1)
+
+
+def test_micro_frustration_pools_saved_node_counts_across_unequal_queues(
+    tmp_path, requests_to_providers
+):
+    from tau2.user.duplex_frustration import summarize_frustration
+
+    short = simulator(tmp_path / "short", "high")
+    state = short.get_init_state()
+    short.notify_anomaly("Wrong date")
+    next_utterance(short, state)
+    for _ in range(3):
+        short.record_repair_result("rejection.noise", resolved=False)
+    short.save_report()
+
+    long = build_dynamic_user(
+        DuplexScenario(
+            selected_events=["rejection.noise"],
+            assistant_observation="proportional",
+            personality={"assertiveness": "high", "emotional_volatility": "low"},
+        ),
+        tmp_path / "long",
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+    state = long.get_init_state()
+    for node in ["rejection.noise", "proactive.completion"]:
+        long.notify_anomaly("Wrong day", node_id=node)
+        state = next_utterance(long, state)
+        long.record_repair_result(node, resolved=True)
+    long.save_report()
+
+    reports = [
+        json.loads((tmp_path / name / "events.json").read_text())
+        for name in ("short", "long")
+    ]
+    stats = summarize_frustration(reports)
+    assert stats["total_nodes"] == 4
+    assert stats["triggered_nodes"] == 3
+    assert stats["unresolved_nodes"] == 1
+    assert stats["frustration_rate"] == 0.75
+    assert stats["unresolved_rate"] == pytest.approx(1 / 3)
 
 
 @pytest.mark.parametrize("requests_to_providers", ["Saturday, please."], indirect=True)
@@ -230,3 +504,56 @@ def test_angry_interruption_targets_the_mistake_without_name_calling(
     assert speech[0][0] == "[furious][shouts] Friday? I said Saturday!"
     next_utterance(user, state)
     assert "No name-calling" not in prompts[1]
+
+
+def test_personality_alone_requires_an_exchange_before_finishing(
+    tmp_path, monkeypatch, requests_to_providers
+):
+    """Even an eager finish proposal must leave time for the user's request and reply."""
+    prompts, _ = requests_to_providers
+    user = build_dynamic_user(
+        DuplexScenario(
+            language="English",
+            assistant_observation="proportional",
+            user_context="Book a table for Saturday.",
+            personality={"assertiveness": "low", "emotional_volatility": "high"},
+        ),
+        tmp_path,
+        AudioNativeConfig(),
+        "primary",
+        "background",
+        "eleven_v3",
+        tts_provider="elevenlabs",
+    )
+
+    def propose(*, messages, **kwargs):
+        prompts.append(messages[0].content)
+        action = {"action": "finish", "reason": "No events pending"}
+        if len(prompts) == 2:
+            action = {"action": "speak", "text": "Saturday, please.", "reason": "Book"}
+        return AssistantMessage(role="assistant", content=json.dumps(action))
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", propose)
+    quiet = AssistantMessage(role="assistant", content="", contains_speech=False)
+    state = user.get_init_state()
+    assert user.save_report()["status"] == "no_conversation"
+    first, state = user.get_next_chunk(state, quiet)
+    assert not user.is_stop(first)
+    assert "finish at the next quiet moment" not in prompts[0]
+    state = next_utterance(user, state)
+    for _ in range(10):
+        chunk, state = user.get_next_chunk(state, quiet)
+        assert not user.is_stop(chunk)
+    assert len(prompts) >= 3
+    assert user.save_report()["status"] == "no_conversation"
+    reply = AssistantMessage(
+        role="assistant", content="Booked Saturday.", contains_speech=True
+    )
+    _, state = user.get_next_chunk(state, reply)
+    assert user.save_report()["status"] == "incomplete"
+    for _ in range(20):
+        chunk, state = user.get_next_chunk(state, quiet)
+        if user.is_stop(chunk):
+            assert user.save_report()["status"] == "complete"
+            return
+    pytest.fail("Could not finish after the booking was confirmed")

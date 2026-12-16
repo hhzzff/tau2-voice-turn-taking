@@ -1,0 +1,11 @@
+{
+  "id": "R19",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The user’s overlapping “Uh-huh” is a backchannel during the unfinished directions, “Walk to the north—”. After a reported 0.18-second pause, the assistant continued, “north entrance and turn left.” Repeating “north” is a brief linking repetition, not a content failure. However, no pause limit or exact pause start time is supplied, so the pause cannot be judged against the limit.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

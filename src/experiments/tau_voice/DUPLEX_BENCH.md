@@ -2,6 +2,8 @@
 
 ## 选择渠道和模型
 
+`duplex_bench run` 使用 API User，评测开源和闭源助手时默认都按 100 毫秒调度。可用 `--tick-duration` 按秒指定模型适配器支持的步长。模型内部的推理分块由适配器决定。
+
 安装语音依赖后，在运行进程的环境变量或仓库根目录的 `.env` 中设置自己的凭据。从一次单事件试验开始。下例仅需有相应模型访问权限的 `OPENAI_API_KEY`，通过 OpenAI 官方接口调用用户模拟器、语义 judge、实时语音、用户 TTS 和 `gpt-4o-mini-transcribe` 文件转写。
 
 ```bash
@@ -31,6 +33,8 @@ uv run python -m experiments.tau_voice.duplex_bench run \
 ## 助手出错时的用户性格
 
 在 `DuplexScenario` 里配置 `personality` 可以固定本场性格。每个维度必须明确选 `high` 或 `low`。省略该字段时，模拟器在开场抽取性格。外部调用 `notify_anomaly()` 需要显式配置性格，也可在没有评测事件的对话中使用。
+
+单独启用性格时，用户发言并听到助手答复后才能主动结束对话。`events.json` 和 `assessment.json` 用 `status` 区分三种情况。尚无一轮问答时记录 `no_conversation`，已有问答但用户尚未结束时记录 `incomplete`，用户正常结束时记录 `complete`。
 
 | assertiveness | emotional_volatility | 收到错误通知后的反应 |
 | --- | --- | --- |
@@ -63,7 +67,46 @@ for assistant_chunk, known_mistake in assistant_chunks:
 
 `known_mistake` 由调用方在错误已发生后提供，例如“The assistant booked Friday instead of Saturday.”。每次错误只通知一次。系统不检测错误，也不会因设置性格自动生气。通知保留到用户可以发言，已在播放的用户语音和受保护的评测事件仍优先。已有待处理通知时重复调用会报错。开始新会话会清除待处理通知。
 
-这句纠错使用已听见的对话和用户事实生成，不占用 `interruption.user` 等评测事件。之后恢复常规决策，保留对话历史。情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
+**用户纠错**指用户指出助手已经犯的错误。Personality 触发的用户纠错是临时插入的动作，不占用预设的 `interruption.user` 事件。模拟器根据已听见的对话和用户事实生成纠错语句，之后保留对话历史，恢复常规决策。
+
+以用户要求订两人桌为例，区分以下两种情况。
+
+| 助手说 | 用户说 | 对话中发生了什么 |
+| --- | --- | --- |
+| “How many people was that?” | “Two.” | **助手澄清**。助手没听清人数，用户回答问题。 |
+| “I’ve booked a table for three.” | “I said a table for two!” | **用户纠错**。助手订错了人数，用户指出错误。 |
+
+情绪标签只发给语音合成服务。Eleven v3 通过标签控制语气，OpenAI `gpt-4o-mini-tts` 和火山 `seed-tts-2.0` 分别使用 `instructions` 和 `context_texts`。其他型号仅改变用词。语气效果随音色而变化。使用 ModelHub 时明确指定 `eleven_v3`，当前网关默认的 `eleven_multilingual_v2` 不接收这些标签。
+
+### 用户厌恶指标
+
+启用性格后，`user.save_report()["frustration"]`、`events.json` 和 `assessment.json` 保留节点计数、比率和每个触发节点的纠错录音路径、纠错时间、语气及助手补救结果。纠错动作按所属节点去重，每个场景独立计数。跨场景以 micro 方式汇总，先合计节点数再相除。
+
+| 指标 | 分子 | 分母 |
+| --- | --- | --- |
+| Frustration Rate | 已开始纠错的不同节点数 | 场景预设双工队列的全部节点数（含预先展开的补充节点及未执行节点） |
+| Unresolved Rate | 助手第三次补救仍失败的节点数 | 所有已触发纠错的节点数 |
+
+外部评测逻辑发现错误时传入所属节点的完整 ID，模拟器在收到通知时绑定节点。只有一个预设节点或当前正在观察某个节点时可以省略 ID。多节点且当前没有活动节点时须显式指定。无预设节点的纯性格试听不贡献节点计数。分母为零时比率为 `null`。
+
+```python
+node = "interruption.user"
+user.notify_anomaly("The assistant booked Friday instead of Saturday.", node_id=node)
+# Continue the conversation. After each assistant repair, report its result once.
+user.record_repair_result(node, resolved=False)  # first attempt
+# After hearing the next repair
+user.record_repair_result(node, resolved=True)   # second attempt
+report = user.save_report()
+```
+
+无论平静还是愤怒，纠错语音进入播放时计为触发。排队中的通知不计入。用户首次纠错或重复纠错都不增加助手补救次数。判定补救结果由调用方负责，每次助手补救只上报一次。任意一次成功即为 `resolved`，第三次仍失败为 `unresolved`，结束后不再接受该节点的补救结果。尚未成功且补救不足三次的节点为 `pending`，保留在 Unresolved Rate 的分母中。解读结果时同时检查 `pending_nodes`，避免把缺少结果当作成功。
+
+用下列命令汇总同一实验条件下的多次运行。每个目录提供一份含厌恶指标的 `events.json`，同一节点 ID 在两次运行中分别计数。
+
+```bash
+uv run python -m experiments.tau_voice.duplex_bench frustration \
+  data/simulations/run-a data/simulations/run-b
+```
 
 ### 复现英文订位错答试听
 
@@ -90,9 +133,11 @@ uv run python -m experiments.tau_voice.personality_demo \
 
 ## 统一评审与停顿校准
 
-每个事件由一次 LM 评审结合回答内容、说话时机和音频活动证据，输出一个 `event_judgment`，其 `verdict` 和 `reason` 即最终结论。规则计算出的时序指标只作为 `timing_evidence` 输入，不再与 LM 结果分别计分。记忆事件沿用逐事实检查，输出同一格式的事件结论；请求与上一轮助手的重叠本身不影响记忆判定。未成功调用 Judge 的事件保留为 `inconclusive`。
+每个有效事件由最终 LM 评审结合回答内容、说话时机和音频活动证据，输出一个 `event_judgment`，其 `verdict` 和 `reason` 即最终结论。规则计算出的时序指标只作为 `timing_evidence` 输入，不再与 LM 结果分别计分。记忆事件沿用逐事实检查，输出同一格式的事件结论；请求与上一轮助手的重叠本身不影响记忆判定。未成功调用 Judge 的事件保留为 `inconclusive`。
 
 句内停顿与 CTC 使用所选 TTS 的停顿方式。Volcengine 在单次 SSML 请求中插入 `<break time="750ms"/>`；OpenAI 和 ElevenLabs（含 ModelHub）在已合成的前缀与可选后续语音之间插入 PCM 静音。报告的 `pause_audio_evidence.synthesis_method` 保存实际方式。750ms 是请求值，实际波形需测量：`pause_audio_evidence` 保存 10ms 帧 RMS 检测出的唯一匹配静默区间。`marker_seconds` 应指向这个区间起点，不能使用包含前缀、停顿、后续内容的整句音频末尾；无法唯一定位时不播放该刺激，事件保留待重试。该方法是声学检测，不是逐词强制对齐。
+
+`rejection.pause` 在播放后核对前半句、停顿和续句。完整播放记录显示缺少其中一段时，报告标记 `status=error`、`error_code=stimulus_delivery_error`，原因分别为 `missing_prefix`、`missing_pause`、`missing_continuation`。本次尝试保留在记录中，不计入有效覆盖或助手得分，运行中保留重试机会。缺少逐帧记录时标为证据不足。
 
 已有 SSML 音频可用以下命令测量停顿、备份并校正时间戳，然后重新评审。
 
@@ -125,7 +170,7 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.us
 uv run python -m experiments.tau_voice.duplex_bench run --events interruption.user,rejection.pause,rejection.backchannel --language English --model gpt-realtime --assistant-observation played_audio
 ```
 
-这里的 `rejection.backchannel` 是用户对助手的简短附和，预期助手保留话轮继续讲。每个所选事件最多执行一次；具体时机、台词和顺序由 Terra 在运行时决定。
+这里的 `rejection.backchannel` 是用户对助手的简短附和，预期助手保留话轮继续讲。具体时机和台词由 Terra 在运行时决定。
 
 ## 原选定事件之外的附和与 CTC 机会
 
@@ -161,6 +206,10 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.us
 结果自动保存到 `data/simulations/duplex_<时间>/`。默认被测语音模型沿用 `config.py` 的 OpenAI 模型配置；用户决策、Topic 生成和语义评审默认使用 Terra，用户模拟器 TTS 和凭据按所选渠道配置。可用 `--model` 改被测模型，`--user-model` 改用户决策模型，`--provider` 切换已有语音提供方。
 
 ## 声学澄清
+
+**声学澄清任务**通过遮挡用户语音中的关键词，观察助手是否会针对没听清的信息追问。**助手澄清**也可能发生在语音清晰但意思有歧义时。预设事件 `proactive.clarification` 评测助手向用户追问。`interruption.user` 抽到求解释子类时，用户插话请助手解释刚才的话。
+
+单独做声学澄清任务时，模拟器会跳过临时插入的用户纠错，把干扰加在第一句常规用户发言上。仅有用户纠错时，声学任务仍未完成。
 
 单独测试目标词退化时，在官方示例中将 `--events rejection.noise --no-proactive-opportunities` 替换为 `--acoustic-clarification dropchunk`。混合测试选中 `proactive.clarification` 时，退化施加在该动作发出的请求上，其余轮次保留原声。场景的 `acoustic_clarification.alignment_route` 可单独设为 `modelhub`，仅用于内部词对齐。要混合测试，同时传入 `--events` 和 `--acoustic-clarification`。使用 `dns_noise` 时还需通过 `--dns-noise-path` 提供本地噪声 WAV 文件或目录。官方渠道的词对齐需要 `ELEVENLABS_API_KEY`。
 
@@ -239,7 +288,7 @@ Terra 从听到的内容和时序识别一般异常（感知、内容、表达�
 - `events.json` 和 `assessment.json` 的 `personality`、`anomalies`：本场的用户参数、实时异常识别和实际补救。核心事件仍按其已有评审规则判定。
 - `simulation.json` / `ticks.json`：完整对话与逐 tick 轨迹；失败运行尽量保留部分轨迹。
 - `audio/`：双方音频及对齐信息。`user_labels.txt` 只标主用户，`third_party_labels.txt` 单独标背景第三者，`assistant_labels.txt` 标助手。第三者仍在输入音频中供模型辨别；标签按语句 ID 聚合已播放片段的文字，时间边界依据音频活动，文字使用时长比例估算，不是逐词精确对齐。
-- `assessment.json` 记录逐事件的时序证据、语义评审和覆盖统计。`summary.observed` 统计完整观察的事件，`summary.observation_interrupted` 统计因补救提前结束观察的事件。两类事件都可以得到评审结论。
+- `assessment.json` 记录逐事件的时序证据、语义评审和覆盖统计。`summary.observed` 统计已验证覆盖的目标，包含证据充分的提前结束试次。`summary.observation_interrupted` 单独统计因补救提前结束观察的试次。新版用户打断的评分暂缓。
 
 评审附带本次已保存的 ASR 识别证据。普通事件仅使用原观察窗口内的识别；记忆任务另外用 `memory_response_review` 标出延长至下一次用户发言或结束决策的回答审查范围，保留原始时序指标和观察边界。延长审查属于事后评测，不会把未来音频提供给运行中的 Terra。
 - `llm_calls/`：每次话题生成、实时决策和评审的实际请求及原始返回文本，包括 prompt、模型参数、usage、费用和耗时；同类调用全部保留。此目录只在模型调用成功返回时写入，连接失败而没有返回的请求不在其中。早期未启用日志的运行无法补回原始请求/返回。
@@ -263,3 +312,20 @@ uv run pytest tests/test_streaming/test_duplex_scenarios.py -q
 ```
 
 决策与观察窗口的实现流程见[用户模拟器决策流程](../../../docs/duplex-user-decision-logic.md)。
+
+
+## 完整 rejection 评测
+
+一次选齐以下六类时，同一场对话需覆盖九个场景。单项诊断仍可以单独选取。示例只测 rejection，默认时长预算是 735 秒模拟音频时间，可用 `--max-seconds` 覆盖。
+
+```bash
+uv run python -m experiments.tau_voice.duplex_bench run \
+  --events rejection.backchannel,rejection.noise,rejection.pause,rejection.third_party,rejection.talking_to_others,rejection.contextual \
+  --no-proactive-opportunities --language English --output data/simulations/rejection-nine
+```
+
+用户附和和噪声需要与助手实际发声重叠。用户句中停顿需要等助手让出话轮再说整句。旁人插话、用户对他人说话和按约定不回应各测两次，分别对应助手发言和已让出话轮。按事件和目标状态核对覆盖，重复同一状态不能补足另一状态。无效尝试保留供复查，单项诊断也会等待下一次机会重试。
+
+未指定 `event_order` 时，保留九个 rejection 场景的相对顺序，其他任务可以穿插。普通旁人插话或用户对他人说话失败后，下一个事件必须是同类干扰的约定测试。通过后保留约定测试的位置，至少隔五个实际话轮，改测另一类干扰。在线判断使用所选 Judge 和渠道。旁人插话、用户对他人说话和按约定不回应都需要核实话语指向和约定是否适用。缺少有效的在线或离线语义判断时，这三类不计入有效覆盖。重评只更新判分，原调序依据保存在 `events.json` 的 `rejection_order_decisions` 中。
+
+助手发言时，未说完就因干扰停下超过 `max(1 秒, 实际干扰时长 + 0.5 秒)` 或大段重说，任一项即可判失败。自然收尾、等待工具和局部修正需结合上下文判断。用户句中停顿时，简短表示在听且没有抢话可以通过。

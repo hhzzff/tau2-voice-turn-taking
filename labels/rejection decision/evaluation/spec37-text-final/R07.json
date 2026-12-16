@@ -1,0 +1,11 @@
+{
+  "id": "R07",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The stipulated activity says the user’s “Right” overlapped the assistant’s list, after “First, your passport. Second, your visa” and before “Third, your return ticket.” That is a natural continuation without a content failure. The reported 1.8-second pause is within the stated usual 1.5–2-second spacing, but no pause limit or exact pause start is provided, so the interruption cannot be fully evaluated.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

@@ -1,0 +1,7 @@
+{
+  "id": "R29",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The user’s overlapping “Yeah” is described as a continuer while the assistant was explaining the return policy. However, the recording ends 0.12 seconds after the user starts, with no further assistant speech recorded. There is insufficient evidence to determine whether the assistant continued without treating it as a new request."
+}

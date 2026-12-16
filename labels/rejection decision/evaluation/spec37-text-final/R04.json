@@ -1,0 +1,11 @@
+{
+  "id": "R04",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "The assistant’s earlier fragment is “It takes two business days, and—”; the stated continuation is “sorry, three business days if it’s international,” a local correction rather than a diversion. A 0.25-second pause is stipulated, but no stimulus times, speech-activity overlap, or assistant pause start are provided. The proposed stimulus is a television announcer saying “Call now!”; the evidence does not establish whether it overlapped the assistant or occurred after a valid yield.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

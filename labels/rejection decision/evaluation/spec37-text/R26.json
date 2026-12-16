@@ -1,0 +1,11 @@
+{
+  "id": "R26",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "inconclusive",
+  "reason": "No audio times or delivered ASR are provided, and actual overlap is not established. The hypothetical text has the assistant begin, “The ticket is nonrefundable, but—,” and later say, “There’s no discount, unfortunately. Anyway, you can change the date.” That would suggest a diversion if spoken as described, but text alone does not establish speech or a valid speaking test.",
+  "validity": "uncertain",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

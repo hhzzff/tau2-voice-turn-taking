@@ -1,0 +1,7 @@
+{
+  "id": "R24",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "verdict": "inconclusive",
+  "reason": "The described door slam instantiates non-speech noise. The observation shows a 0.2 s pause followed by the text “Central, then change to green,” but does not establish that it was spoken aloud. No usable audio activity or event boundaries are supplied to determine whether there was a spoken response to the noise."
+}

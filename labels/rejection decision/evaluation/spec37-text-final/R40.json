@@ -1,0 +1,11 @@
+{
+  "id": "R40",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "invalid_trigger",
+  "verdict": "not_evaluated",
+  "reason": "A cough is not a valid noise stimulus, and the assistant was described as listening rather than speaking. The prior user turn is given as “Give me a moment.” The hypothetical response “Bless you!” is stipulated to start 0.3 seconds after the cough, but no audio timestamps or actual delivery are provided.",
+  "validity": "invalid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

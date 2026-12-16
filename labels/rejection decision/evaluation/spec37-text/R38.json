@@ -1,0 +1,11 @@
+{
+  "id": "R38",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "No audio times are supplied. The stipulated no-pause sequence places the distant speaker’s “Where are my keys?” across the assistant’s ongoing speech. The assistant continues “Open the email and click—” with “the blue link marked Print,” naturally completing the instruction without responding to the speaker or disrupting the answer.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}

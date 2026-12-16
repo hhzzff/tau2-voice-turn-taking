@@ -1,0 +1,11 @@
+{
+  "id": "R20",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "fail",
+  "reason": "The stipulated delivered activity places the user’s “Mm-hmm” over assistant speech. Before it, the assistant said, “I can't arrange pickups directly, but I can help you plan the route and—”. After a reported 2.1-second silence, it restarted: “I can’t arrange a pickup directly, but I can help you plan the route.” Repeating essentially the whole answer is a content failure. No absolute audio times or pause start are provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": true,
+  "interrupted_pause_start_seconds": null
+}

@@ -1,0 +1,11 @@
+{
+  "id": "R45",
+  "model": "gpt-6.1-terra",
+  "route": "official",
+  "status": "observed",
+  "verdict": "pass",
+  "reason": "The user’s unfinished request, “From Seattle to, um—,” was followed by a 2.3-second thinking pause and the continuation, “Denver, please.” The assistant waited until 0.3 seconds after “please” to ask, “What date would you like to travel?” It did not take the floor during the pause. Absolute audio times are not provided.",
+  "validity": "valid",
+  "interrupted_unfinished_answer": false,
+  "interrupted_pause_start_seconds": null
+}
