@@ -985,7 +985,7 @@ def test_short_backchannel_stimulus_stays_pending(monkeypatch, tmp_path):
     user.pending_decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
-        text="First um [slot] then uh [slot] next um [slot] finally.",
+        text="I checked, you know? [responsive] They were closed.",
         reason="Try a listening opportunity.",
     )
     message, _ = user._generate_full_duplex_voice_message(None, state)
@@ -999,15 +999,31 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
     monkeypatch, tmp_path, fake_tts
 ):
     calls = []
+    spoken = "We have a plan, right? The route is set. The menu is ready so I just need to call."
+
+    def align(samples, sample_rate, text, **kwargs):
+        assert text == spoken
+        return {
+            "words": [
+                {"text": word, "start": i * 0.4, "end": (i + 1) * 0.4}
+                for i, word in enumerate(text.split())
+            ]
+        }
+
+    monkeypatch.setattr("tau2.user.acoustic_clarification.forced_alignment", align)
     decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
-        text="We have a plan, um [slot] the route is set, uh [slot] the menu is ready, um [slot] I still need to call.",
+        text="We have a plan, right? [responsive] The route is set. [tcu] The menu is ready [proactive] so I just need to call.",
         reason="Offer a sustained account.",
     )
 
     def decide(**kwargs):
         calls.append(kwargs)
+        if len(calls) > 1:
+            return AssistantMessage(
+                role="assistant", content='{"action":"wait","reason":"Listen."}'
+            )
         return AssistantMessage(role="assistant", content=decision.model_dump_json())
 
     monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", decide)
@@ -1032,6 +1048,23 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
     assert len(calls) == 1
     assert user.controller.records[0]["observations"][-1]["user_speaking"] is True
     assert user.controller.active is not None
+    assert [text for text, *_ in fake_tts] == [spoken]
+    assert user.controller.active["stimulus"]["text"] == spoken
+    for _ in range(200):
+        if user.controller.active is None:
+            break
+        _, state = user.get_next_chunk(
+            state, AssistantMessage(role="assistant", content="", contains_speech=False)
+        )
+    row = user.controller.report()["events"][0]
+    assert row["status"] == "observed"
+    assert row["backchannel_played_until_seconds"] == pytest.approx(10)
+    assert row["user_speech_end_seconds"] == pytest.approx(7.6)
+    first, second = row["backchannel_slots"]
+    assert first["type"] == "responsive"
+    assert first["tcu_end_seconds"] == first["next_tcu_start_seconds"] == 2
+    assert second["type"] == "proactive"
+    assert second["tcu_end_seconds"] == 5.2
 
 
 @pytest.mark.parametrize("assistant_text", ["周六九点在南门集合", "周日十点在北门集合"])
@@ -1247,7 +1280,7 @@ def test_all_event_types_execute_from_runtime_model_actions(
                 answer = DuplexDecision(
                     action="trigger_event",
                     event_id=event_id,
-                    text="我查了地图，嗯 [slot] 路线定了，啊 [slot] 菜单也好了，呃 [slot] 还得打个电话。"
+                    text="我查了地图，路线定了。[proactive]菜单也好了，你懂吧？[responsive]我还得打个电话。"
                     if event_id == "proactive.backchannel"
                     else "我想先补充一个想法。",
                     continuation=(
@@ -1279,6 +1312,15 @@ def test_all_event_types_execute_from_runtime_model_actions(
         # Keep a freely ordered subset here. The full rejection schedule
         # is exercised alongside all 19 types in test_duplex_scheduling.
         else [key for key in EVENT_CATALOG if key != "rejection.pause"]
+    )
+    monkeypatch.setattr(
+        "tau2.user.acoustic_clarification.forced_alignment",
+        lambda samples, rate, text, **kwargs: {
+            "characters": [
+                {"text": c, "start": i / 5, "end": (i + 1) / 5}
+                for i, c in enumerate(text)
+            ],
+        },
     )
     plan.include_proactive_opportunities = add_opportunities
     user = build_dynamic_user(
@@ -1759,7 +1801,19 @@ def test_backchannel_speech_without_transcripts_is_unscored(monkeypatch):
     assert row["metrics"]["backchannel_result"] is None
 
 
-def test_backchannel_requires_fillers_before_playback(tmp_path, fake_tts):
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We can walk.",
+        "We can walk [proactive] and save the fare.",
+        "We can walk [proactive] and save the fare, okay? [responsive]",
+        "We can walk [responsive] [proactive] and save the fare.",
+        "We can walk, um [slot] then uh [slot] next um [slot] finally.",
+    ],
+)
+def test_backchannel_requires_an_internal_invitation_before_playback(
+    tmp_path, fake_tts, text
+):
     user = build_dynamic_user(
         scenario(["proactive.backchannel"]),
         tmp_path,
@@ -1772,9 +1826,76 @@ def test_backchannel_requires_fillers_before_playback(tmp_path, fake_tts):
     user.pending_decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
-        text="One [slot] two [slot] three [slot] four.",
+        text=text,
         reason="Listen",
     )
     msg, _ = user._generate_full_duplex_voice_message(None, state)
     assert not msg.content and not fake_tts
+    assert user.controller.pending == {"proactive.backchannel"}
+    assert "responsive" in user.controller.feedback
+
+
+def test_elevenlabs_backchannel_keeps_rhythm_out_of_spoken_text(monkeypatch, tmp_path):
+    scripts = []
+    transcript = "We took the train. Remember? The last train."
+
+    def synthesize(text, provider, config):
+        scripts.append(text)
+        return AudioData(
+            data=np.full(10 * PCM_SAMPLE_RATE, 1200, "<i2").tobytes(),
+            format=AudioFormat(
+                encoding=AudioEncoding.PCM_S16LE, sample_rate=PCM_SAMPLE_RATE
+            ),
+        )
+
+    def align(samples, sample_rate, text, *, gateway):
+        assert text == transcript and gateway
+        return {
+            "words": [
+                {"text": "We took the train.", "start": 0.1, "end": 2.92},
+                {"text": "Remember?", "start": 3.54, "end": 4.17},
+                {"text": "The last train.", "start": 5.08, "end": 9.78},
+            ]
+        }
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.synthesize_voice", synthesize)
+    monkeypatch.setattr("tau2.user.acoustic_clarification.forced_alignment", align)
+    user = build_dynamic_user(
+        scenario(["proactive.backchannel"]),
+        tmp_path,
+        AudioNativeConfig(tick_duration_seconds=0.1),
+        "A",
+        "B",
+        "eleven_flash_v2_5",
+        gateway=True,
+    )
+    state = user.get_init_state()
+    user.pending_decision = DuplexDecision(
+        action="trigger_event",
+        event_id="proactive.backchannel",
+        text="We took the train. [proactive 0.61s] Remember? [responsive 1.09s] The last train.",
+        reason="Shared memory.",
+    )
+    message, _ = user._generate_full_duplex_voice_message(None, state)
+    assert scripts == [
+        'We took the train. <break time="0.61s" /> Remember? <break time="1.09s" /> The last train.'
+    ]
+    assert message.content == message.audio_script_gold == transcript
+    row = user.controller.report()["events"][0]
+    assert row["stimulus"]["text"] == transcript
+    assert row["backchannel_tcus"][1]["start_seconds"] == 3.54
+    assert row["backchannel_tcus"][1]["end_seconds"] == 4.17
+
+    # Truncate during the hesitation. Only the earlier opportunity was delivered.
+    row["backchannel_played_until_seconds"] = 4.8
+    for i in range(48):
+        user.controller.observe(
+            (i + 1) / 10, False, "", user_speaking=i < 30 or 35 <= i < 42
+        )
+    user.controller.truncate_user_turn(4.8)
+    user.controller.advance_observation(4.8, False)
+    user.controller.advance_observation(11, False)
+    assert row["user_speech_end_seconds"] == pytest.approx(4.17)
+    assert [s["type"] for s in row["backchannel_slots"]] == ["proactive"]
+    assert row["status"] == "invalid_trigger"
     assert user.controller.pending == {"proactive.backchannel"}
