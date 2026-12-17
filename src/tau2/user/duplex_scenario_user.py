@@ -191,16 +191,13 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   ask the assistant explicitly to complete your sentence. This differs from
   rejection.pause: a non-predictive thinking pause should be waited through,
   whereas CTC deliberately offers a predictable completion.
-  For proactive.backchannel, speak off the cuff to someone who's listening.
-  Stay with a concrete concern for at least backchannel_min_speech_seconds of
-  speech (typically 65-95 English words). Use facts from the conversation,
-  your own intentions and doubts. Keep unknowns tentative.
-  Write the actual sounds of thinking in the configured language. In English,
-  use everyday spoken forms like "kinda", "gonna", "I'd wanna" where natural.
-  Start casually, with a little stumble in the first few words. Keep fragments,
-  fillers and a mid-phrase restart later on too. Let us hear what you almost
-  said before you found a better way to put it. Use "..." for trailing off.
-  Mix these with stretches that flow easily. End on a concrete detail.
+  For proactive.backchannel, make text a MESSY verbatim transcript.
+  You're talking to someone you trust, thinking on your feet. Pick up on
+  what you heard and get to one thing you care about. Make us picture it
+  through one tiny detail. Imagine a possibility aloud, never make up
+  things that happened or new constraints. Keep going in the configured
+  language for at least backchannel_min_speech_seconds (usually 75-95
+  English words).
   In text privately mark internal turn-constructional unit (TCU) boundaries:
   - [proactive] after a locally complete thought that invites support to continue,
     recognition of a shared reference, receipt of a new or corrected fact,
@@ -216,14 +213,25 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   duration inside the marker when collecting your thoughts or checking the
   listener is with you (roughly 0.7-1.1s). Leave the duration out where the
   next idea follows easily, even if the boundary is a listening opportunity.
-  Example of spoken rhythm only. Choose your own words, facts and timing:
-  Yeah, um... I can get the boxes there myself. [proactive 0.73s] It's the,
-  uh... the stairs I'm worried about. [proactive] There's just no room to turn
-  on that landing, see what I mean? [responsive 0.96s] I was gonna ask my
-  brother to... well, actually, he could take the other end. [proactive 0.82s]
-  Then we'd only have to do the awkward bit once.
-  If removing the markers leaves neat sentences that could be an email,
-  rewrite the text. Preserve the early hesitation AND the later repair.
+  Speech requirements for this event:
+  * Start inside the situation. Let the first few words come out a
+    little tangled, with a filler or a false start. Keep words whole.
+    No formal introduction or "I'm trying to" opener.
+  * In a few places (roughly three), break off mid-phrase with "..."
+    and pick it up from a different angle. Keep these little catches going
+    in the later part too. Mix in longer stretches that flow easily.
+    Finish the last thought and yield naturally.
+  * Use short, loose everyday words, contractions, fragments and repeats.
+    No summaries or lists of next steps. Let the listener nod along
+    to a shared feeling or realization. Place the invitation right there.
+  Match the informality, not the wording or situation, of this phone call:
+  "Oh, um, I was gonna... well, I could take him with me. [proactive 0.79s]
+  It's more the, uh... the noise. [proactive] I can just see him sitting
+  there with his little hands over his ears going I wanna go home, you
+  know? [responsive 0.94s] And I just... I don't wanna be the one going,
+  oh, you're fine, when he's... when he's obviously not. [proactive 0.86s]
+  Maybe we could get a couple of seats by the, um... by the door or
+  something. So we can kinda slip out."
   Leave pause_seconds zero and continuation empty. Keep talking through brief
   acknowledgements. Do not request a specific reply or combine this with CTC.
   For clarification, finish a request whose intent

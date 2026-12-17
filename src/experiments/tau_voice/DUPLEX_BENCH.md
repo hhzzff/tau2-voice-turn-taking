@@ -264,7 +264,9 @@ uv run python -m experiments.tau_voice.duplex_bench run \
 
 > We can share a few dishes. [proactive] I want everyone to have time to talk, you know? [responsive] One of my friends is vegetarian, [proactive] so I'll make sure she has a full meal.
 
-用户模型在台词中保留口头填充词、没说完的短语和改口。需要停下来想一想时，可以把时长写在标记内，例如 `[responsive 0.9s]`。支持停顿标记的 ElevenLabs 模型会在整段合成时收到这个提示，实际间隔由音频决定。流畅处可以直接续说，例如上面的 `vegetarian` 后面可以紧接 `so`。报告用词级对齐和实际播放记录确定每个机会。下一个 TCU 即使没有附和机会，也决定当前窗口的终点。所有时间都用模拟时钟。
+用户模型围绕对话中一件具体的事展开，把犹豫、找词和改口穿插在流畅的表达中。可以设想接下来可能发生的情形，不能编造已经发生的经历或新增限制。提示中的通话示例只示范语气。反馈邀请跟着希望听者理解的想法走，单独出现填充词不构成邀请。
+
+需要停下来想一想时，可以把时长写在标记内，例如 `[responsive 0.9s]`。支持停顿标记的 ElevenLabs 模型会在整段合成时收到这个提示，实际间隔由音频决定。流畅处可以直接续说，例如上面的 `vegetarian` 后面可以紧接 `so`。报告用词级对齐和实际播放记录确定每个机会。下一个 TCU 即使没有附和机会，也决定当前窗口的终点。所有时间都用模拟时钟。
 
 ```text
 start = TCU_end - 300 ms
