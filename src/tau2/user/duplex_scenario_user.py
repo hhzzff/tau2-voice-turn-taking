@@ -300,7 +300,7 @@ class DuplexController:
         self.decisions = []
         self.history = []
         self.has_task_turn = False
-        self.active = None
+        self.active: dict | None = None
         self.observing_until = None
         self.finished = False
         self.feedback = ""
@@ -682,6 +682,7 @@ class DuplexController:
         )
 
         row = self.active
+        assert row is not None
         report = {"status": "complete", "events": [row]}
         if perception is not None and self.online_judge_model:
             if any(o.get("speaking") for o in row["observations"]):
@@ -703,6 +704,9 @@ class DuplexController:
                 online_input_sha256=result["judge_input_sha256"],
             )
             row.update(review.model_dump())
+        if "backchannel_segmentation" in result:
+            row["backchannel_segmentation"] = result["backchannel_segmentation"]
+            row["backchannel_tcus"] = result["backchannel_tcus"]
         row["backchannel_slots"] = result["backchannel_slots"]
         if "user_speech_end_seconds" in result:
             row["user_speech_end_seconds"] = result["user_speech_end_seconds"]

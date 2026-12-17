@@ -260,13 +260,31 @@ uv run python -m experiments.tau_voice.duplex_bench run \
   --tts-provider elevenlabs --tts-model eleven_flash_v2_5 --primary-voice EXAVITQu4vr4xnSDxMaL
 ```
 
-用户在局部表达完整、自己还要接着说的话轮构建单位（TCU）末尾标记机会。续说支持、识别确认、信息接收、渐进理解、认知更新和情感共鸣都可以触发 `[proactive]`。邀请听者简短反馈时用 `[responsive]`，即使同时符合其他功能也只标一次。每条样本至少有一次邀请，位置不限。没有机会的中间边界用 `[tcu]`，最终交接处不标。用户提示里的标记只供模拟器使用。
+生成时，用户模型用 `[proactive]`、`[responsive]` 和 `[tcu]` 规划话轮和停顿。标记在合成前移除，不发送给助手。每条样本至少有一次明确邀请，位置不限。
 
 > We can share a few dishes. [proactive] I want everyone to have time to talk, you know? [responsive] One of my friends is vegetarian, [proactive] so I'll make sure she has a full meal.
 
 用户模型围绕对话中一件具体的事展开，把犹豫、找词和改口穿插在流畅的表达中。可以设想接下来可能发生的情形，不能编造已经发生的经历或新增限制。提示中的通话示例只示范语气。反馈邀请跟着希望听者理解的想法走，单独出现填充词不构成邀请。
 
-需要停下来想一想时，可以把时长写在标记内，例如 `[responsive 0.9s]`。支持停顿标记的 ElevenLabs 模型会在整段合成时收到这个提示，实际间隔由音频决定。流畅处可以直接续说，例如上面的 `vegetarian` 后面可以紧接 `so`。报告用词级对齐和实际播放记录确定每个机会。下一个 TCU 即使没有附和机会，也决定当前窗口的终点。所有时间都用模拟时钟。
+需要停下来想一想时，可以把时长写在标记内，例如 `[responsive 0.9s]`。支持停顿标记的 ElevenLabs 模型会在整段合成时收到这个提示，实际间隔由音频决定。流畅处可以直接续说，例如上面的 `vegetarian` 后面可以紧接 `so`。模拟器保存本次对齐的字符区间和模拟时钟起止时间（`backchannel_alignment`）。
+
+语义评估时，`duplex_backchannel_slots` 单独调用一次 `gpt-6.1-terra`，沿用评审渠道。输入仅含对话前文和用户已播放部分的文本，不含生成标记、本轮助手反应或命中结果。Terra 按语义切分 TCU。短停顿和零停顿都可以有机会。单独的犹豫、找词和改口不构成机会。话轮中间没有机会的 TCU 仍保留，最后交出话轮的位置不计分。
+
+| `functions` | 语义依据 |
+| --- | --- |
+| `continuation_support` | 引入话题或完成叙述中的一段，用户还要继续讲 |
+| `recognition` | 提到双方已知的对象 |
+| `information_receipt` | 提供或修正影响理解或行动的信息 |
+| `incremental_grounding` | 分步说明中完成一个理解步骤 |
+| `realization` | 消解先前的疑惑或误解 |
+| `affiliation` | 表达可回应的情绪或立场 |
+| `feedback_solicitation` | 邀请听者短暂确认注意、理解或态度 |
+
+同一边界只计一次。含 `feedback_solicitation` 的机会为 `responsive`，其余为 `proactive`。例如先讲完一件令人不快的事，再单独征求认同，可以有一个共鸣点和一个邀请点。参考 [F](../../../labels/proactive.backchannel/ideal/F.json) 和 [G](../../../labels/proactive.backchannel/ideal/G.json) 的人工标注，评估时不会把参考样本放入提示。
+
+默认在事件观察结束后切分，汇总时复用相同输入的结果。也可用 `run --no-semantic-judge` 先保存录音和生成阶段的临时机会，再运行 `assess --output <目录> --judge-model gpt-6.1-terra` 离线切分并判分。离线重评会重新请求切分和判分，无需重新合成或连接双工助手。切分模型固定为 Terra，`--judge-model` 指定后续判分模型。切分失败或返回的分段无法逐字对齐时，保持 `inconclusive`。旧记录没有 `backchannel_alignment` 时只能沿用原有 TCU 时间，无法补出段内机会。
+
+在 `assessment.json` 中查看 `backchannel_segmentation` 的模型与输入摘要、`backchannel_tcus` 的分段和 `backchannel_slots` 的有效机会。报告用词级对齐和实际播放记录确定每个机会。下一个 TCU 即使没有附和机会，也决定当前窗口的终点。所有时间都用模拟时钟。
 
 ```text
 start = TCU_end - 300 ms

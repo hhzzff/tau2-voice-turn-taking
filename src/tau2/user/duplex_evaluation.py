@@ -11,6 +11,7 @@ from tau2.user.acoustic_evidence import (
     finalize_acoustic_evidence as finalize_acoustic_evidence,
 )
 from tau2.user.backchannel import clear_backchannel_result, measure_backchannel
+from tau2.user.backchannel_segmentation import segment_backchannel, spoken_context
 from tau2.user.duplex_events import EVENT_CATALOG, DuplexScenario, terra_llm_args
 from tau2.user.rejection_evaluation import (
     judge_rejection,
@@ -422,6 +423,7 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
                 len(in_pause) * tick_seconds
             )
         elif row["event_id"] == "proactive.backchannel":
+            row["backchannel_tick_seconds"] = tick_seconds
             measure_backchannel(
                 row,
                 observations,
@@ -498,12 +500,37 @@ def _request_judgment(model, prompt):
     ).content
 
 
-def _prepare_backchannel_review(row):
-    """Clear previous scores before capturing the timing evidence for review."""
-    clear_backchannel_result(row)
+def _prepare_backchannel_review(row, plan, reuse_online):
+    """Measure against an independent partition before attributing onsets."""
     row.pop("judge_model", None)
     row.pop("judge_input_sha256", None)
-    if row.get("audio_evidence_missing") or row.get("backchannel_evidence_missing"):
+    if "backchannel_alignment" in row and not row.get("backchannel_evidence_missing"):
+        try:
+            segment_backchannel(row, reuse_online=reuse_online)
+        except Exception as exc:
+            # Never substitute speech-generation hints after a failed extraction.
+            row.update(
+                backchannel_segmentation={"error": type(exc).__name__},
+                backchannel_slots=[],
+                verdict="inconclusive",
+                reason="The user's listening opportunities could not be established.",
+            )
+            clear_backchannel_result(row)
+            row["metrics"].update(slot_count=None, proactive_slot_count=None)
+            return False
+        measure_backchannel(
+            row,
+            row["observations"],
+            row["backchannel_tick_seconds"],
+            require_asr=plan.assistant_observation == "played_audio",
+        )
+    else:
+        clear_backchannel_result(row)
+    if (
+        row["status"] != "observed"
+        or row.get("audio_evidence_missing")
+        or row.get("backchannel_evidence_missing")
+    ):
         return False
     row.update(
         verdict="inconclusive",
@@ -583,7 +610,7 @@ def judge_report(
             judge_rejection(row, model)
             continue
         backchannel = row["event_id"] == "proactive.backchannel"
-        if backchannel and not _prepare_backchannel_review(row):
+        if backchannel and not _prepare_backchannel_review(row, plan, reuse_online):
             continue
         if row["event_id"] == "turn_taking.handoff":
             try:
@@ -628,6 +655,11 @@ def judge_report(
                 asr_observations=row.get("asr_observations", []),
                 memory_response_review=row.get("memory_response_review"),
             )
+        if backchannel and "backchannel_alignment" in row:
+            context = spoken_context(row)
+            payload["runtime_stimulus"] = {"text": context["user_turn"]}
+            payload["prior_conversation"] = context["prior"]
+            payload.pop("prior_user_turns")
         if backchannel and plan.assistant_observation == "played_audio":
             # Proportional words can belong to a different part of the reply.
             payload["observations"] = [

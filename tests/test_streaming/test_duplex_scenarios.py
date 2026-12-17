@@ -1787,6 +1787,190 @@ def test_user_turn_waits_through_a_pause_in_the_assistant_answer(
     assert user.pending_decision == decision
 
 
+@pytest.fixture
+def unjudged_backchannel(monkeypatch, tmp_path, fake_tts):
+    """Record a user who changes topic without a generation marker or pause."""
+    plan = scenario(["proactive.backchannel"])
+    user = build_dynamic_user(
+        plan,
+        tmp_path,
+        AudioNativeConfig(tick_duration_seconds=0.1),
+        "nova",
+        "onyx",
+        "test-tts",
+        tts_provider="volcengine",
+    )
+    state = user.get_init_state()
+    user.pending_decision = DuplexDecision(
+        action="trigger_event",
+        event_id="proactive.backchannel",
+        text="It's the noise. I can't sleep, right? [responsive] So I moved.",
+        reason="PRIVATE PLAN",
+    )
+
+    def align(samples, sample_rate, text, **kwargs):
+        return {
+            "words": [
+                {"text": word, "start": i * 0.8, "end": (i + 1) * 0.8}
+                for i, word in enumerate(text.split())
+            ]
+        }
+
+    monkeypatch.setattr("tau2.user.acoustic_clarification.forced_alignment", align)
+    user._generate_full_duplex_voice_message(None, state)
+    controller = user.controller
+    controller.active["backchannel_played_until_seconds"] = 10
+    for i in range(100):
+        controller.observe(
+            (i + 1) / 10, i == 25, "Uh-huh" if i == 25 else "", user_speaking=i < 80
+        )
+    controller.advance_observation(10, False)
+    controller.advance_observation(17, False)
+    return plan, json.loads(json.dumps(controller.report()))
+
+
+@pytest.fixture
+def backchannel_requests(monkeypatch):
+    """One invitation plus an extra boundary the speaker did not mark."""
+    calls = []
+
+    def generate(**kwargs):
+        prompt = kwargs["messages"][0].content
+        calls.append((kwargs["model"], prompt))
+        if kwargs["call_name"] == "duplex_backchannel_slots":
+            result = {
+                "units": [
+                    {"text": "It's the noise.", "functions": ["continuation_support"]},
+                    {
+                        "text": "I can't sleep, right?",
+                        "functions": ["affiliation", "feedback_solicitation"],
+                    },
+                    {"text": "So I moved.", "functions": []},
+                ]
+            }
+        else:
+            result = dict(
+                verdict="pass",
+                solicitation_validity="valid",
+                hits=[dict(slot=1, onset_seconds=2.5)],
+                reason="Brief continuer.",
+            )
+        return AssistantMessage(role="assistant", content=json.dumps(result))
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", generate)
+    return calls
+
+
+def test_offline_backchannel_finds_unmarked_slot_before_judging(
+    backchannel_requests, unjudged_backchannel
+):
+    plan, report = unjudged_backchannel
+    calls = backchannel_requests
+    row = judge_report(plan, assess_report(plan, report, 0.1), "other-judge")["events"][
+        0
+    ]
+    assert [model for model, _ in calls] == ["gpt-6.1-terra", "other-judge"]
+    assert "It's the noise." in calls[0][1]
+    assert "Uh-huh" not in calls[0][1] and "PRIVATE PLAN" not in calls[0][1]
+    first, second = row["backchannel_slots"]
+    assert first["functions"] == ["continuation_support"]
+    assert first["tcu_end_seconds"] == first["next_tcu_start_seconds"] == 2.4
+    assert first["candidate_onsets_seconds"] == [2.5]
+    assert second["type"] == "responsive"
+    assert second["functions"] == ["affiliation", "feedback_solicitation"]
+    assert row["metrics"]["proactive_rate"] == 1
+    assert row["metrics"]["backchannel_result"] == "Proactive"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        None,
+        '{"units":[{"text":"I changed the words.", "functions":["information_receipt"]}]}',
+        '{"units":[{"text":"It", "functions":[]},{"text":"\'s the noise. I can\'t sleep, right? So I moved.","functions":[]}]}',
+        '{"units":[{"text":"It\'s the noise.","functions":["unrecognized"]}]}',
+    ],
+)
+def test_invalid_offline_segmentation_never_scores_generated_marks(
+    monkeypatch, unjudged_backchannel, response
+):
+    plan, report = unjudged_backchannel
+
+    def generate(**kwargs):
+        assert kwargs["call_name"] == "duplex_backchannel_slots"
+        if response is None:
+            raise TimeoutError()
+        return AssistantMessage(role="assistant", content=response)
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", generate)
+    row = judge_report(plan, assess_report(plan, report, 0.1), "offline")["events"][0]
+    assert row["verdict"] == "inconclusive"
+    assert row["backchannel_slots"] == []
+    assert row["metrics"]["proactive_rate"] is None
+    assert row["metrics"]["backchannel_result"] is None
+    assert row["backchannel_segmentation"]["error"]
+
+
+def test_live_backchannel_reuses_one_semantic_partition_at_finalization(
+    backchannel_requests, unjudged_backchannel
+):
+    plan, report = unjudged_backchannel
+    controller = _online_backchannel(plan, report["events"][0])
+    controller.advance_observation(10, False)
+    controller.advance_observation(17, False)
+    saved = json.loads(json.dumps(controller.report()))
+    assessed = judge_report(
+        plan, assess_report(plan, saved, 0.1), "offline", reuse_online=True
+    )
+    assert assessed["events"][0]["metrics"]["proactive_rate"] == 1
+    assert len(backchannel_requests) == 2
+
+    # An explicit replay intentionally requests both decisions afresh.
+    judge_report(plan, assess_report(plan, saved, 0.1), "offline")
+    assert len(backchannel_requests) == 4
+
+
+def test_backchannel_both_reviews_only_see_the_played_prefix(
+    monkeypatch, unjudged_backchannel
+):
+    plan, report = unjudged_backchannel
+    row = report["events"][0]
+    row["backchannel_played_until_seconds"] = 7.2
+    row["prior_conversation"] = [
+        {"role": "user", "text": "The baby is sleeping."},
+        {"role": "user", "text": "UNHEARD", "truncated": True},
+    ]
+    prompts = []
+
+    def generate(**kwargs):
+        prompts.append(kwargs["messages"][0].content)
+        if kwargs["call_name"] == "duplex_backchannel_slots":
+            result = {
+                "units": [
+                    {
+                        "text": "It's the noise. I can't sleep, right?",
+                        "functions": ["feedback_solicitation"],
+                    },
+                    {"text": "So I", "functions": []},
+                ]
+            }
+        else:
+            result = dict(
+                verdict="fail", solicitation_validity="valid", hits=[], reason="No hit."
+            )
+        return AssistantMessage(role="assistant", content=json.dumps(result))
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", generate)
+    assessed = judge_report(plan, assess_report(plan, report, 0.1), "offline")
+    assert len(prompts) == 2
+    assert "The baby is sleeping." in prompts[0]
+    assert "UNHEARD" not in prompts[0]
+    assert all(
+        "moved." not in prompt and "PRIVATE PLAN" not in prompt for prompt in prompts
+    )
+    assert assessed["events"][0]["user_speech_end_seconds"] == 7.2
+
+
 def _backchannel_report(extra=()):
     # Real-time tick observations include a previous answer and a normal reply
     # starting after the last spoken word, before the end of the padded waveform.

@@ -1,0 +1,88 @@
+{
+  "audio": "G.wav",
+  "sha256": "b93617cd32e26abf623185d91792ab9483bdc089046d218c45cd04993bd16547",
+  "timing_source": "ElevenLabs forced alignment",
+  "units": [
+    {
+      "text": "Yeah, um, Jamie just texted me.",
+      "start_seconds": 0.1,
+      "end_seconds": 2.58,
+      "type": "proactive",
+      "functions": [
+        "continuation_support"
+      ]
+    },
+    {
+      "text": "She's gonna pick everybody up, so... that part's sorted.",
+      "start_seconds": 2.96,
+      "end_seconds": 5.8,
+      "type": "proactive",
+      "functions": [
+        "information_receipt"
+      ]
+    },
+    {
+      "text": "It's more, uh... where we go for dinner.",
+      "start_seconds": 6.82,
+      "end_seconds": 9.56,
+      "type": "proactive",
+      "functions": [
+        "continuation_support"
+      ]
+    },
+    {
+      "text": "Last time they were clearing our plates while we were still eating,",
+      "start_seconds": 10.46,
+      "end_seconds": 13.34,
+      "type": "proactive",
+      "functions": [
+        "affiliation"
+      ]
+    },
+    {
+      "text": "you know what I mean?",
+      "start_seconds": 13.46,
+      "end_seconds": 14.14,
+      "type": "responsive",
+      "functions": [
+        "feedback_solicitation"
+      ]
+    },
+    {
+      "text": "So I was thinking we could, I don't know, get a few things to share and just... take our time.",
+      "start_seconds": 15.48,
+      "end_seconds": 20.84,
+      "type": "proactive",
+      "functions": [
+        "information_receipt"
+      ]
+    },
+    {
+      "text": "Oh, and Sam's vegetarian,",
+      "start_seconds": 21.96,
+      "end_seconds": 23.62,
+      "type": "proactive",
+      "functions": [
+        "information_receipt"
+      ]
+    },
+    {
+      "text": "so I'd like to make sure there's something she can actually have for dinner.",
+      "start_seconds": 24.22,
+      "end_seconds": 27.3,
+      "type": "proactive",
+      "functions": [
+        "information_receipt"
+      ]
+    },
+    {
+      "text": "I mean, last time she basically just ate bread.",
+      "start_seconds": 27.78,
+      "end_seconds": 30.18,
+      "type": null,
+      "functions": [
+        "affiliation"
+      ]
+    }
+  ]
+}

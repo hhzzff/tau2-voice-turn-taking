@@ -66,35 +66,58 @@ def align_account(row, samples, tcus: list[TCU], *, gateway) -> None:
     text = row["stimulus"]["text"]
     rate = PCM_SAMPLE_RATE
     start = row["start_seconds"]
-    cursor = 0
-    aligned = []
     try:
         response = acoustic_clarification.forced_alignment(
             samples, rate, text, gateway=gateway
         )
-        for tcu in tcus:
-            part = tcu.text
-            span = acoustic_clarification.KeywordAnnotation(
-                text=part, start_char=cursor, end_char=cursor + len(part)
+        tokens = acoustic_clarification.aligned_tokens(
+            response, text, rate, len(samples)
+        )
+        # Preserve the validated character ranges once. A later assessment may
+        # need a boundary inside a unit that the speaker generated as one piece.
+        spans = [
+            (
+                left,
+                right,
+                round(start + round(a * rate) / rate, 6),
+                round(start + round(b * rate) / rate, 6),
             )
-            first, last = acoustic_clarification.aligned_samples(
-                response, text, span, rate, len(samples)
-            )
-            aligned.append(
-                {
-                    "text": part,
-                    "type": None if tcu.kind == "tcu" else tcu.kind,
-                    "start_seconds": round(start + first / rate, 6),
-                    "end_seconds": round(start + last / rate, 6),
-                }
-            )
-            cursor += len(part) + 1
+            for left, right, a, b in tokens
+            if text[left:right].strip()
+        ]
+        aligned = time_units(text, spans, [tcu.text for tcu in tcus])
+        for unit, tcu in zip(aligned, tcus, strict=True):
+            unit["type"] = None if tcu.kind == "tcu" else tcu.kind
     except acoustic_clarification.AlignmentError as exc:
         row["backchannel_alignment_error"] = str(exc)
     except (TypeError, AttributeError, OverflowError):
         row["backchannel_alignment_error"] = "malformed_alignment"
     else:
+        row["backchannel_alignment"] = spans
         row["backchannel_tcus"] = aligned
+
+
+def time_units(text, spans, parts):
+    """Require an exact, ordered partition and two aligned edges per unit."""
+    starts = {left: start for left, _, start, _ in spans}
+    ends = {right: end for _, right, _, end in spans}
+    cursor = 0
+    units = []
+    for part in parts:
+        while cursor < len(text) and text[cursor].isspace():
+            cursor += 1
+        right = cursor + len(part)
+        if not text.startswith(part, cursor) or not any(c.isalnum() for c in part):
+            raise acoustic_clarification.AlignmentError("unit_text_mismatch")
+        if cursor not in starts or right not in ends or starts[cursor] >= ends[right]:
+            raise acoustic_clarification.AlignmentError("unit_not_aligned")
+        units.append(
+            dict(text=part, start_seconds=starts[cursor], end_seconds=ends[right])
+        )
+        cursor = right
+    if text[cursor:].strip():
+        raise acoustic_clarification.AlignmentError("incomplete_partition")
+    return units
 
 
 class BackchannelSlot(BaseModel):
@@ -103,6 +126,7 @@ class BackchannelSlot(BaseModel):
     slot: int
     type: Literal["proactive", "responsive"]
     text: str
+    functions: list[str] = Field(default_factory=list)
     tcu_end_seconds: float
     next_tcu_start_seconds: float
     window_start_seconds: float
@@ -121,6 +145,7 @@ class BackchannelSlot(BaseModel):
             slot=index,
             type=current["type"],
             text=current["text"],
+            functions=current.get("functions", []),
             tcu_end_seconds=end,
             next_tcu_start_seconds=resume,
             window_start_seconds=round(
