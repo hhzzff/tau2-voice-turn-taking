@@ -693,7 +693,7 @@ class DuplexController:
             report = attach_asr_evidence(report, perception.snapshots)
         reviewed = assess_report(self.scenario, report, self.dt)
         result = reviewed["events"][0]
-        if self.online_judge_model and result["status"] == "observed":
+        if self.online_judge_model:
             route = self.online_judge_route
             with duplex_text_route(route) if route else nullcontext():
                 judge_report(self.scenario, reviewed, self.online_judge_model)

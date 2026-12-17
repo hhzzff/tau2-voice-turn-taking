@@ -1788,7 +1788,7 @@ def test_user_turn_waits_through_a_pause_in_the_assistant_answer(
 
 
 @pytest.fixture
-def unjudged_backchannel(monkeypatch, tmp_path, fake_tts):
+def unjudged_backchannel(monkeypatch, tmp_path, fake_tts, request):
     """Record a user who changes topic without a generation marker or pause."""
     plan = scenario(["proactive.backchannel"])
     user = build_dynamic_user(
@@ -1804,17 +1804,22 @@ def unjudged_backchannel(monkeypatch, tmp_path, fake_tts):
     user.pending_decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
-        text="It's the noise. I can't sleep, right? [responsive] So I moved.",
+        text=getattr(
+            request,
+            "param",
+            "It's the noise. I can't sleep, right? [responsive] So I moved.",
+        ),
         reason="PRIVATE PLAN",
     )
 
     def align(samples, sample_rate, text, **kwargs):
-        return {
-            "words": [
-                {"text": word, "start": i * 0.8, "end": (i + 1) * 0.8}
-                for i, word in enumerate(text.split())
-            ]
-        }
+        characters = []
+        for i, word in enumerate(text.split()):
+            step = 0.8 / len(word)
+            for j, c in enumerate(word):
+                start = i * 0.8 + j * step
+                characters.append({"text": c, "start": start, "end": start + step})
+        return {"characters": characters}
 
     monkeypatch.setattr("tau2.user.acoustic_clarification.forced_alignment", align)
     user._generate_full_duplex_voice_message(None, state)
@@ -1822,7 +1827,7 @@ def unjudged_backchannel(monkeypatch, tmp_path, fake_tts):
     controller.active["backchannel_played_until_seconds"] = 10
     for i in range(100):
         controller.observe(
-            (i + 1) / 10, i == 25, "Uh-huh" if i == 25 else "", user_speaking=i < 80
+            (i + 1) / 10, i == 25, "Uh-huh" if i == 25 else "", user_speaking=i < 96
         )
     controller.advance_observation(10, False)
     controller.advance_observation(17, False)
@@ -1969,6 +1974,54 @@ def test_backchannel_both_reviews_only_see_the_played_prefix(
         "moved." not in prompt and "PRIVATE PLAN" not in prompt for prompt in prompts
     )
     assert assessed["events"][0]["user_speech_end_seconds"] == 7.2
+
+
+@pytest.mark.parametrize(
+    "unjudged_backchannel",
+    ["It's the noise. I can't sleep, right? So I moved. Okay? [responsive] Anyway."],
+    indirect=True,
+)
+def test_backchannel_recovers_unmarked_invitation_before_cutoff(
+    unjudged_backchannel, backchannel_requests
+):
+    plan, report = unjudged_backchannel
+    event = report["events"][0]
+    event.update(end_seconds=8, backchannel_played_until_seconds=8)
+    event["observations"] = event["observations"][:80]
+    # The no-judge run may have scheduled a retry based on the unplayed mark.
+    event["status"] = "invalid_trigger"
+    row = judge_report(plan, assess_report(plan, report, 0.1), "offline")["events"][0]
+    assert row["status"] == "observed"
+    assert row["metrics"]["backchannel_result"] == "Proactive"
+    assert len(backchannel_requests) == 2
+    assert "Okay?" not in backchannel_requests[0][1]
+
+
+def test_backchannel_finalization_preserves_segmentation_failure(
+    monkeypatch, unjudged_backchannel
+):
+    plan, report = unjudged_backchannel
+    controller = _online_backchannel(plan, report["events"][0])
+    calls = []
+
+    def unavailable(**kwargs):
+        calls.append(kwargs["call_name"])
+        raise TimeoutError()
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", unavailable)
+    controller.advance_observation(10, False)
+    controller.advance_observation(17, False)
+    saved = json.loads(json.dumps(controller.report()))
+    result = judge_report(
+        plan, assess_report(plan, saved, 0.1), "offline", reuse_online=True
+    )
+    assert calls == ["duplex_backchannel_slots"]
+    row = result["events"][0]
+    assert row["verdict"] == "inconclusive"
+    assert row["backchannel_slots"] == []
+    assert row["backchannel_segmentation"]["error"] == "TimeoutError"
+    judge_report(plan, assess_report(plan, saved, 0.1), "offline")
+    assert calls == ["duplex_backchannel_slots"] * 2
 
 
 def _backchannel_report(extra=()):

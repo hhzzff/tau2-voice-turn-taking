@@ -2,7 +2,7 @@
 
 import math
 import re
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -61,6 +61,15 @@ def render_account(text: str, tcus: list[TCU], model: str | None) -> str:
     )
 
 
+class _PlayedSpan(NamedTuple):
+    """A source character range on the simulation clock, serialized as an array."""
+
+    start_char: int
+    end_char: int
+    start_seconds: float
+    end_seconds: float
+
+
 def align_account(row, samples, tcus: list[TCU], *, gateway) -> None:
     """Map each TCU in the single clean waveform onto the simulation clock."""
     text = row["stimulus"]["text"]
@@ -76,13 +85,13 @@ def align_account(row, samples, tcus: list[TCU], *, gateway) -> None:
         # Preserve the validated character ranges once. A later assessment may
         # need a boundary inside a unit that the speaker generated as one piece.
         spans = [
-            (
+            _PlayedSpan(
                 left,
                 right,
-                round(start + round(a * rate) / rate, 6),
-                round(start + round(b * rate) / rate, 6),
+                round(start + round(onset * rate) / rate, 6),
+                round(start + round(offset * rate) / rate, 6),
             )
-            for left, right, a, b in tokens
+            for left, right, onset, offset in tokens
             if text[left:right].strip()
         ]
         aligned = time_units(text, spans, [tcu.text for tcu in tcus])
@@ -97,10 +106,22 @@ def align_account(row, samples, tcus: list[TCU], *, gateway) -> None:
         row["backchannel_tcus"] = aligned
 
 
-def time_units(text, spans, parts):
+def played_spans(row) -> list[_PlayedSpan]:
+    """Rehydrate the stored alignment on the simulation clock."""
+    return [_PlayedSpan(*span) for span in row["backchannel_alignment"]]
+
+
+def time_units(text, spans: list[_PlayedSpan], parts):
     """Require an exact, ordered partition and two aligned edges per unit."""
-    starts = {left: start for left, _, start, _ in spans}
-    ends = {right: end for _, right, _, end in spans}
+    # Character alignment supports unspaced languages, but cannot license a
+    # TCU boundary inside an English word, including a contraction.
+    word_interiors = {
+        i
+        for word in re.finditer(r"[a-zA-Z0-9]+(?:[’'-][a-zA-Z0-9]+)*", text)
+        for i in range(word.start() + 1, word.end())
+    }
+    starts = {span.start_char: span.start_seconds for span in spans}
+    ends = {span.end_char: span.end_seconds for span in spans}
     cursor = 0
     units = []
     for part in parts:
@@ -109,7 +130,12 @@ def time_units(text, spans, parts):
         right = cursor + len(part)
         if not text.startswith(part, cursor) or not any(c.isalnum() for c in part):
             raise acoustic_clarification.AlignmentError("unit_text_mismatch")
-        if cursor not in starts or right not in ends or starts[cursor] >= ends[right]:
+        if (
+            right in word_interiors
+            or cursor not in starts
+            or right not in ends
+            or starts[cursor] >= ends[right]
+        ):
             raise acoustic_clarification.AlignmentError("unit_not_aligned")
         units.append(
             dict(text=part, start_seconds=starts[cursor], end_seconds=ends[right])

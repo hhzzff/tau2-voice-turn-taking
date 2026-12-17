@@ -257,6 +257,16 @@ def judge_memory_event(plan: DuplexScenario, row: dict, model: str) -> None:
     row["reason"] = judgment.reason
 
 
+def _reviewable(row) -> bool:
+    """An unplayed generation marker cannot rule out earlier invitations."""
+    return row.get("status") == "observed" or (
+        row.get("status") == "invalid_trigger"
+        and row["event_id"] == "proactive.backchannel"
+        and "backchannel_alignment" in row
+        and "backchannel_segmentation" not in row
+    )
+
+
 def attach_asr_evidence(report: dict, snapshots: list[dict]) -> dict:
     """Attach actual heard-audio hypotheses with explicit review boundaries.
 
@@ -267,7 +277,7 @@ def attach_asr_evidence(report: dict, snapshots: list[dict]) -> dict:
     result = {**report, "events": []}
     for original in report["events"]:
         row = dict(original)
-        if row.get("status") != "observed":
+        if not _reviewable(row):
             result["events"].append(row)
             continue
         start = row["start_seconds"]
@@ -354,7 +364,7 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         if row["status"] != "error":
             row["reason"] = "The planned stimulus or observation window was incomplete."
         row["metrics"] = {}
-        if row["status"] != "observed":
+        if not _reviewable(row):
             rows.append(row)
             continue
         start = _sample_time(row["start_seconds"])
@@ -505,12 +515,18 @@ def _prepare_backchannel_review(row, plan, reuse_online):
     row.pop("judge_model", None)
     row.pop("judge_input_sha256", None)
     if "backchannel_alignment" in row and not row.get("backchannel_evidence_missing"):
+        # The semantic partition replaces any preliminary trigger decision.
+        row["status"] = "observed"
         try:
             segment_backchannel(row, reuse_online=reuse_online)
         except Exception as exc:
+            row["backchannel_segmentation"] = {
+                **row.get("backchannel_segmentation", {}),
+                "error": type(exc).__name__,
+            }
+        if row["backchannel_segmentation"].get("error"):
             # Never substitute speech-generation hints after a failed extraction.
             row.update(
-                backchannel_segmentation={"error": type(exc).__name__},
                 backchannel_slots=[],
                 verdict="inconclusive",
                 reason="The user's listening opportunities could not be established.",
@@ -597,7 +613,7 @@ def judge_report(
         ]["assessment"]["summary"]
         acoustic = assessed["acoustic_clarification"]["assessment"]
     for row in assessed["events"]:
-        if row["status"] != "observed":
+        if not _reviewable(row):
             continue
         row.pop("event_judgment", None)
         row.pop("judge_error", None)

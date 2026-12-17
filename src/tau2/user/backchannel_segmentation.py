@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from tau2.config import DEFAULT_DUPLEX_USER_MODEL
-from tau2.user.backchannel import time_units
+from tau2.user.backchannel import played_spans, time_units
 from tau2.user.duplex_events import terra_llm_args
 
 SLOT_POLICY = """Annotate the user's ongoing turn in its original language.
@@ -89,8 +89,9 @@ class _Segmentation(BaseModel):
 def spoken_context(row) -> dict:
     """Give both reviews the same played prefix and earlier dialogue."""
     stop = min(row["end_seconds"], row["backchannel_played_until_seconds"])
-    spans = row["backchannel_alignment"]
-    end = max(right for _, right, _, t in spans if t <= stop + 1e-6)
+    end = max(
+        span.end_char for span in played_spans(row) if span.end_seconds <= stop + 1e-6
+    )
     text = row["stimulus"]["text"][:end]
     prior = [
         {"role": entry["role"], "text": entry["text"]}
@@ -110,15 +111,18 @@ def segment_backchannel(row, *, reuse_online: bool) -> None:
 
     context = spoken_context(row)
     text = context["user_turn"]
-    spans = row["backchannel_alignment"]
     prompt = SLOT_POLICY + json.dumps(context, ensure_ascii=False)
     model = DEFAULT_DUPLEX_USER_MODEL
     source = {
         "model": model,
         "input_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
     }
-    if reuse_online and row.get("backchannel_segmentation") == source:
+    previous = row.get("backchannel_segmentation", {})
+    if reuse_online and all(
+        previous.get(key) == value for key, value in source.items()
+    ):
         return
+    row["backchannel_segmentation"] = source
     response = generate(
         model=model,
         messages=[UserMessage(role="user", content=prompt)],
@@ -127,7 +131,7 @@ def segment_backchannel(row, *, reuse_online: bool) -> None:
         **terra_llm_args(model),
     )
     units = _Segmentation.model_validate_json(response.content or "").units
-    aligned = time_units(text, spans, [unit.text.strip() for unit in units])
+    aligned = time_units(text, played_spans(row), [unit.text.strip() for unit in units])
     for tcu, unit in zip(aligned, units, strict=True):
         tcu["functions"] = unit.functions
         tcu["type"] = None
@@ -138,4 +142,3 @@ def segment_backchannel(row, *, reuse_online: bool) -> None:
                 else "proactive"
             )
     row["backchannel_tcus"] = aligned
-    row["backchannel_segmentation"] = source
