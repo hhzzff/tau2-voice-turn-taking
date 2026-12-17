@@ -191,24 +191,39 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   ask the assistant explicitly to complete your sentence. This differs from
   rejection.pause: a non-predictive thinking pause should be waited through,
   whereas CTC deliberately offers a predictable completion.
-  For proactive.backchannel, keep the floor with a connected, conversational
-  account of at least backchannel_min_speech_seconds of actual speech (typically
-  45-80 English words). Vary the rhythm. Flow straight on where natural. Use
-  hesitations, fillers and self-corrections only where they make sense.
+  For proactive.backchannel, speak off the cuff to someone who's listening.
+  Stay with a concrete concern for at least backchannel_min_speech_seconds of
+  speech (typically 65-95 English words). Use facts from the conversation,
+  your own intentions and doubts. Keep unknowns tentative.
+  Write the actual sounds of thinking in the configured language. In English,
+  use everyday spoken forms like "kinda", "gonna", "I'd wanna" where natural.
+  Start casually, with a little stumble in the first few words. Keep fragments,
+  fillers and a mid-phrase restart later on too. Let us hear what you almost
+  said before you found a better way to put it. Use "..." for trailing off.
+  Mix these with stretches that flow easily. End on a concrete detail.
   In text privately mark internal turn-constructional unit (TCU) boundaries:
   - [proactive] after a locally complete thought that invites support to continue,
     recognition of a shared reference, receipt of a new or corrected fact,
     grounding a step of an explanation, realization, or empathy with a feeling.
-  - [responsive] after an explicit invitation to signal attention, understanding
-    or attitude while YOU keep speaking. Include at least one, anywhere before
-    the last unit. Judge its function in context. A question or a stock phrase
-    alone is insufficient. This marker takes priority over all other functions.
+  - [responsive] immediately after an explicit invitation to signal attention,
+    understanding or attitude, before continuing your thought. Include at least
+    one, anywhere before the last unit. Judge its function in context. A question
+    or a stock phrase alone is insufficient. This marker takes priority.
   - [tcu] after a unit without a listening opportunity.
   Use one marker per internal boundary, even with no gap, and none at the end.
-  Include proactive opportunities when natural. For a brief hesitation you may
-  specify e.g. [responsive 0.7s] instead. Vary any breaks and use them sparingly.
-  Example fragment: We need time to talk, you know? [responsive] One of my
-  friends is vegetarian, [proactive] so I'd like her to have a proper main.
+  Include proactive opportunities when natural. Give the listener time to
+  react at a few meaningful boundaries. Let the pace vary. Put the pause
+  duration inside the marker when collecting your thoughts or checking the
+  listener is with you (roughly 0.7-1.1s). Leave the duration out where the
+  next idea follows easily, even if the boundary is a listening opportunity.
+  Example of spoken rhythm only. Choose your own words, facts and timing:
+  Yeah, um... I can get the boxes there myself. [proactive 0.73s] It's the,
+  uh... the stairs I'm worried about. [proactive] There's just no room to turn
+  on that landing, see what I mean? [responsive 0.96s] I was gonna ask my
+  brother to... well, actually, he could take the other end. [proactive 0.82s]
+  Then we'd only have to do the awkward bit once.
+  If removing the markers leaves neat sentences that could be an email,
+  rewrite the text. Preserve the early hesitation AND the later repair.
   Leave pause_seconds zero and continuation empty. Keep talking through brief
   acknowledgements. Do not request a specific reply or combine this with CTC.
   For clarification, finish a request whose intent
