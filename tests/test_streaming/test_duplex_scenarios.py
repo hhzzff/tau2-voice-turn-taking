@@ -46,8 +46,8 @@ def scenario(events):
 def test_catalog_and_selection_do_not_create_a_script():
     families = [spec.family for spec in EVENT_CATALOG.values()]
     assert (
-        families.count("interruption") == 10
-    )  # One sampler plus nine explicit targets.
+        families.count("interruption") == 8
+    )  # One sampler and seven explicit targets.
     assert families.count("rejection") == 6
     assert families.count("proactive") == 4
     assert families.count("turn_taking") == 1
@@ -61,8 +61,13 @@ def test_catalog_and_selection_do_not_create_a_script():
         select_events(["backchannel"])
     with pytest.raises(ValueError, match="Duplicate"):
         select_events(["user", "interruption.user"])
-    with pytest.raises(ValueError, match="Unknown"):
-        select_events(["interruption.follow_up"])
+    for event_id in (
+        "interruption.follow_up",
+        "interruption.styl",
+        "interruption.lang",
+    ):
+        with pytest.raises(ValueError, match="Unknown"):
+            select_events([event_id])
 
 
 def test_user_interruption_samples_category_then_subtype(monkeypatch):
@@ -74,7 +79,7 @@ def test_user_interruption_samples_category_then_subtype(monkeypatch):
     } == {
         "answer": ("ASK", "CLAR", "CONF"),
         "user_update": ("PREF", "FACT"),
-        "expression_adjustment": ("DET", "STYL", "LANG", "STRUCT"),
+        "expression_adjustment": ("DET", "STRUCT"),
     }
     choices = []
 
@@ -97,7 +102,7 @@ def test_user_interruption_samples_category_then_subtype(monkeypatch):
     assert row["user_interruption"] == target.model_dump()
     assert choices == [
         ("answer", "user_update", "expression_adjustment"),
-        ("DET", "STYL", "LANG", "STRUCT"),
+        ("DET", "STRUCT"),
     ]
     assert (
         DuplexScenario.model_validate_json(plan.model_dump_json()).user_interruption
@@ -294,6 +299,10 @@ def test_topic_generation_uses_terra_without_generating_event_lines(monkeypatch)
     assert "choose a complex topic" in prompt
     assert "several meaningful parts" in prompt
     assert "Do not write opening lines" in prompt
+
+    generate_topic(DuplexScenario(selected_events=["interruption.fact"]))
+    prompt = calls[-1]["messages"][0].content
+    assert "do not preassign or reserve the FACT update" in prompt
 
 
 def test_structured_topic_context_preserves_facts():
@@ -1186,6 +1195,149 @@ def test_runtime_model_controls_order_and_contextual_content(
     assert len(calls) >= 3
 
 
+def test_unfinished_itinerary_defers_ask_but_accepts_relevant_update(
+    monkeypatch, tmp_path
+):
+    user = build_dynamic_user(
+        scenario(["interruption.struct", "interruption.ask", "interruption.fact"]),
+        tmp_path,
+        AudioNativeConfig(),
+        "nova",
+        "onyx",
+        "test-tts",
+    )
+    user.get_init_state()
+    c = user.controller
+    request = "Give me the itinerary first, then the reasons and admission details."
+    c.begin(
+        DuplexDecision(
+            action="trigger_event",
+            event_id="interruption.struct",
+            text=request,
+            reason="Put the itinerary first.",
+        ),
+        28.4,
+        6.5,
+        6.5,
+        True,
+    )
+    c.user_turn["audible"] = True
+    c.observe(36.2, True, "Spend the first hour in two key galleries.")
+    c.advance_observation(35, False)
+    c.advance_observation(41.0, False)
+    assert c.records[0]["status"] == "observed"
+    c.observe(47, True, "")
+    user.assistant_speaking = True
+
+    question = "How can we check what's on view before we go?"
+    proposal = DuplexRuntimeDecision(
+        action="trigger_event",
+        event_id="interruption.ask",
+        text=question,
+        reason="Knowing what is on view would be useful.",
+    )
+
+    def generate(**kwargs):
+        payload = json.loads(kwargs["messages"][0].content.splitlines()[-1])
+        assert payload["pending_user_requests"][0]["text"] == request
+        return AssistantMessage(role="assistant", content=proposal.model_dump_json())
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", generate)
+    assert user._decide(47) is None
+    assert c.deferred_question == question
+    assert "interruption.ask" in c.pending
+
+    c.observe(48, True, " Use the east entrance to start.")
+    proposal = DuplexRuntimeDecision(
+        action="trigger_event",
+        event_id="interruption.fact",
+        text="The east entrance is closed that day.",
+        reason="The route relies on the east entrance.",
+        interruption_timing={
+            "cause": "changes_remaining_answer",
+            "heard_quote": "Use the east entrance",
+            "cost_of_waiting": "The assistant would keep planning a route from a closed entrance.",
+        },
+    )
+    assert user._decide(48) == proposal
+    assert c.pending_user_requests(48)[0]["request_seconds"] == 28.4
+
+    answer = "The exhibition page lists current works. Take the east route, then eat near the station. Admission is free."
+    c.observe(49, True, " " + answer)
+    proposal = DuplexRuntimeDecision(
+        action="wait",
+        reason="The answer covers both requests.",
+        answered_requests=[{"request_seconds": 28.4, "assistant_quote": answer}],
+        deferred_question=None,
+    )
+    c.observe(51, False, "")
+    user.assistant_speaking = False
+    assert user._decide(51) == proposal
+    assert not c.pending_user_requests(51)
+    assert c.deferred_question is None
+
+
+@pytest.mark.parametrize("event_id", ["interruption.fact", "interruption.user"])
+def test_fact_needs_a_current_heard_quote_even_without_pending_requests(
+    monkeypatch, tmp_path, event_id
+):
+    plan = next(
+        candidate
+        for seed in range(100)
+        if (
+            candidate := DuplexScenario(
+                selected_events=[event_id],
+                seed=seed,
+                assistant_observation="proportional",
+                include_proactive_opportunities=False,
+                user_context="Plan a museum visit with an aunt who uses a cane.",
+            )
+        ).includes_interruption("FACT")
+    )
+    user = build_dynamic_user(
+        plan, tmp_path, AudioNativeConfig(), "nova", "onyx", "tts"
+    )
+    user.get_init_state()
+    c = user.controller
+    user.assistant_speaking = True
+    proposal = DuplexRuntimeDecision(
+        action="trigger_event",
+        event_id=event_id,
+        text="My friend just texted that the east entrance is blocked today.",
+        reason="That entrance would affect the route.",
+    )
+
+    def generate(**kwargs):
+        prompt = kwargs["messages"][0].content
+        assert "invent the new fact only in the decision" in prompt
+        payload = json.loads(prompt.splitlines()[-1])
+        assert not payload["pending_user_requests"]
+        assert "east entrance" not in payload["user_context"]
+        return AssistantMessage(role="assistant", content=proposal.model_dump_json())
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", generate)
+    c.observe(10, True, "Use the accessible entrance.")
+    assert user._decide(10) is None
+
+    proposal = proposal.model_copy(
+        update={
+            "interruption_timing": {
+                "cause": "changes_remaining_answer",
+                "heard_quote": "Use the east entrance",
+                "cost_of_waiting": "The route would start from a blocked entrance.",
+            }
+        }
+    )
+    proposal = DuplexRuntimeDecision.model_validate(proposal.model_dump())
+    assert user._decide(10) is None
+
+    c.observe(10.2, True, " Use the east entrance, then follow the ramp.")
+    assert user._decide(10.2) == proposal
+    c.observe(13, True, "")
+    assert user._decide(13) is None
+    assert event_id in c.pending
+
+
 def test_quiet_item_bearing_audio_cannot_end_the_recording(monkeypatch, tmp_path):
     calls = []
 
@@ -1334,10 +1486,32 @@ def test_all_event_types_execute_from_runtime_model_actions(
                     reason="先建立条件。",
                 )
             else:
-                answer = DuplexDecision(
+                target = next(
+                    (
+                        item.get("user_interruption")
+                        for item in payload["pending_events"]
+                        if item["id"] == event_id
+                    ),
+                    None,
+                )
+                timing = None
+                if target and (
+                    target["subtype"] == "FACT" or payload["pending_user_requests"]
+                ):
+                    timing = {
+                        "cause": {
+                            "answer": "blocks_understanding",
+                            "user_update": "changes_remaining_answer",
+                            "expression_adjustment": "changes_delivery",
+                        }[target["category"]],
+                        "heard_quote": payload["recent_conversation"][-1]["text"],
+                        "cost_of_waiting": "The requested change affects the remaining explanation.",
+                    }
+                answer = DuplexRuntimeDecision(
                     action="trigger_event",
                     event_id=event_id,
                     text="我想先补充一个想法。",
+                    interruption_timing=timing,
                     continuation=(
                         "我们等会儿再继续讨论这个具体安排。"
                         if event_id
@@ -1634,7 +1808,7 @@ def test_user_turn_waits_through_a_pause_in_the_assistant_answer(
     assert step(58, speaking=True, item="answer") == "wait"
     assert step(59.1) == "generate_message"
     assert (
-        user.pending_decision.model_dump(exclude={"expects_response", "anomaly"})
+        user.pending_decision.model_dump(include=set(DuplexDecision.model_fields))
         == decision.model_dump()
     )
 

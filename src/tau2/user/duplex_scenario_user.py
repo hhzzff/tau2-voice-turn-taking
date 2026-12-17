@@ -97,13 +97,22 @@ Natural interruption timing is mandatory for primary-user interruptions:
   unclear point already heard, and CONF states a candidate for verification.
   For User Update, disclose a new preference, need, constraint, or objective
   fact, or update something that has changed. For Expression Adjustment,
-  request the sampled change to detail, style, language, or structure. If
+  request the sampled change to detail or structure. If
   STRUCT is sampled, start with a complex topic and ask for a multi-part
   explanation before interrupting to reorganize that explanation.
   The sampled subtype takes precedence over optional scenario guidance.
-- Keep ordinary turns in the configured language. For LANG,
-  an interruption may request a different language and subsequent turns may
-  follow that request.
+- For FACT, invent the new fact only in the decision that proposes the actual
+  interruption, after hearing a concrete point in the current reply. Choose a
+  plausible situation-specific detail the simulated user could have just learned
+  or noticed. It must be new to the conversation and consistent with known facts.
+  Do not reserve a fact from the private background or scenario guidance for
+  later disclosure. Do not invent a public fact about a real place or person.
+  Always give interruption_timing with cause=changes_remaining_answer, a
+  verbatim heard_quote from the current reply, and the concrete cost of waiting.
+  A generic mention does not establish that the assistant means a specific entity.
+  If you have no grounded update that changes
+  the rest of the current answer, choose wait. At a quiet turn, an ordinary
+  follow-up can invite more concrete advice without committing to a future fact.
 - Prefer a local clause boundary after the relevant point, while the assistant
   is still speaking. You need not wait for the entire answer, but must not cut
   off the very explanation needed to justify your interruption. No fixed number
@@ -111,6 +120,34 @@ Natural interruption timing is mandatory for primary-user interruptions:
 - In private reason, quote the already-heard words that motivate this specific
   interruption and explain why a real user would interrupt NOW rather than keep
   listening. If you cannot provide both, choose wait.
+Review pending_user_requests before any planned interruption. Each one is a
+request the user actually said. Keep every outstanding part in mind, including
+earlier requests whose test event is marked observed. That status only closes
+an observation window. An acknowledgement, the start of an answer, or a quiet
+gap does not establish that the request was answered.
+- Use answered_requests only when the full request has been addressed in the
+  heard conversation. Supply its request_seconds and an exact assistant quote
+  from after that request. Leave partially answered requests pending.
+- If your next spoken turn explicitly withdraws or replaces a request, list
+  its request_seconds in superseded_requests. Preserve earlier goals or parts
+  of the request that you still want answered.
+- While an earlier request is pending and the assistant is answering, a
+  related or useful question alone is insufficient. Trigger an interruption
+  only when waiting would cause a specific problem: new information changes
+  the advice still coming (User Update: changes_remaining_answer), a missing
+  point prevents understanding what comes next (Answer: blocks_understanding),
+  or the user needs the way the current answer is delivered to change now
+  (Expression Adjustment: changes_delivery). Give interruption_timing with
+  the corresponding cause, a verbatim quote
+  from the current answer, and the concrete cost of waiting. The quoted words
+  must be sufficient for that reason, even if ASR supplies sentence punctuation.
+- If waiting has no concrete cost, return wait and optionally put the question
+  in deferred_question. Once the answer finishes, drop it by returning
+  deferred_question=null if the assistant covered it. Otherwise ask it at a
+  quiet turn as ordinary speech, or naturally invite a new explanation that
+  may provide a later interruption opportunity. An ordinary question does not
+  count as an interruption. Treat event guidance examples as possible topics
+  only. Hearing a related recommendation is not a trigger.
 Background speech and incidental noise may overlap independently of the
 assistant's meaning; they do not need a semantic reaction to the assistant.
 For ordinary speech, preparation, and rejection.pause, wait while
@@ -278,6 +315,11 @@ was actually asked, without assuming what the assistant understood.
 """
 
 
+def _heard_quote(quote: str, text: str) -> bool:
+    normalized = " ".join(quote.split()).casefold()
+    return bool(normalized) and normalized in " ".join(text.split()).casefold()
+
+
 class DuplexController:
     """Validate physical constraints and record actions, without choosing events."""
 
@@ -322,6 +364,8 @@ class DuplexController:
         )
         self.anomalies = {}
         self.last_primary_turn = None
+        self.answered_requests = set()
+        self.deferred_question = None
         self.last_assistant_activity = -1.0
         self.third_party_retest = None
         self.third_party_retest_played = False
@@ -355,6 +399,33 @@ class DuplexController:
             "deadline_seconds": end + self.scenario.response_timeout_seconds,
             "first_reply_seconds": turn.get("first_reply_seconds"),
         }
+
+    def pending_user_requests(self, now):
+        """Return spoken requests still awaiting an answer or explicit replacement."""
+        delivered = [
+            turn
+            for turn in self.history
+            if turn.get("source") == "primary"
+            and turn.get("audible")
+            and not turn.get("truncated")
+            and turn["audio_end_seconds"] <= now + 1e-6
+        ]
+        superseded = {
+            seconds
+            for turn in delivered
+            for seconds in turn.get("superseded_requests", [])
+        }
+        return [
+            {
+                "request_seconds": turn["seconds"],
+                "text": (turn["text"] + " " + turn["continuation"]).strip(),
+                "audio_end_seconds": turn["audio_end_seconds"],
+            }
+            for turn in delivered
+            if turn.get("expects_response")
+            and turn["seconds"] not in self.answered_requests
+            and turn["seconds"] not in superseded
+        ]
 
     def identify_anomaly(
         self, anomaly: AssistantAnomaly, conversation: list[dict], now: float
@@ -602,6 +673,7 @@ class DuplexController:
         assistant_turn_open: bool = False,
         anomaly_key: tuple | None = None,
         correcting_mistake: bool = False,
+        conversation: list[dict] | None = None,
     ) -> bool:
         """Reject impossible/unselected actions; never substitute a scripted one."""
         reason = ""
@@ -687,10 +759,48 @@ class DuplexController:
         elif decision.action == "trigger_event":
             trigger = EVENT_CATALOG[decision.event_id].trigger
             target = self.plan.target(decision.event_id)
+            interruption = self.scenario.interruption_target(decision.event_id)
+            is_fact = interruption is not None and interruption.subtype == "FACT"
             if (
                 trigger == "assistant_speaking" or target == "speaking"
             ) and not assistant_speaking:
                 reason = "The assistant is not audibly speaking; no interruption opportunity yet."
+            elif (
+                interruption is not None
+                and conversation is not None
+                and (is_fact or self.pending_user_requests(self.now))
+            ):
+                timing = getattr(decision, "interruption_timing", None)
+                expected_cause = {
+                    "answer": "blocks_understanding",
+                    "user_update": "changes_remaining_answer",
+                    "expression_adjustment": "changes_delivery",
+                }[interruption.category]
+                reply = next(
+                    (
+                        row
+                        for row in reversed(conversation)
+                        if row["role"] == "assistant"
+                    ),
+                    {},
+                )
+                heard = reply.get("text", "")
+                if (
+                    is_fact
+                    and reply.get("audio_end_seconds", -1) <= self.now - self.dt + 1e-6
+                ):
+                    heard = ""
+                if (
+                    not timing
+                    or timing.cause != expected_cause
+                    or not timing.cost_of_waiting.strip()
+                    or not _heard_quote(timing.heard_quote, heard)
+                ):
+                    reason = (
+                        "Wait for a grounded interruption opportunity. This action needs a "
+                        "verbatim quote from the current answer and a specific cost of waiting "
+                        f"for this intent ({expected_cause})."
+                    )
             elif decision.event_id == "rejection.pause" and assistant_turn_open:
                 reason = (
                     "Wait for the assistant to finish before starting the pause prefix."
@@ -789,7 +899,20 @@ class DuplexController:
             "rejection.talking_to_others",
             "rejection.contextual",
         }:
-            turn["expects_response"] = getattr(decision, "expects_response", False)
+            target = self.scenario.interruption_target(decision.event_id)
+            turn["expects_response"] = getattr(decision, "expects_response", False) or (
+                target is not None and target.subtype not in {"PREF", "FACT"}
+            )
+            if superseded := getattr(decision, "superseded_requests", None):
+                turn["superseded_requests"] = [
+                    seconds
+                    for seconds in superseded
+                    if seconds
+                    in {
+                        request["request_seconds"]
+                        for request in self.pending_user_requests(now)
+                    }
+                ]
             turn["assistant_turn_open_at_start"] = (
                 assistant_speaking
                 or now - self.last_assistant_activity
@@ -827,7 +950,14 @@ class DuplexController:
                 "observation_seconds": decision.observation_seconds,
                 "assistant_was_speaking": assistant_speaking,
                 "stimulus": decision.model_dump(
-                    exclude={"anomaly", "expects_response"}
+                    exclude={
+                        "anomaly",
+                        "expects_response",
+                        "answered_requests",
+                        "superseded_requests",
+                        "deferred_question",
+                        "interruption_timing",
+                    }
                 ),
                 "expected_behavior": EVENT_CATALOG[decision.event_id].expected_behavior,
                 "prior_user_turns": [
@@ -1240,16 +1370,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if self.scenario.assistant_observation == "played_audio":
             from tau2.user.duplex_perception import PlayedAudioPerception
 
-            perception = PlayedAudioPerception(
+            return PlayedAudioPerception(
                 self.scenario.language,
                 model=self.scenario.transcription_model,
                 config=self.perception_config,
             )
-            if self.scenario.includes_interruption("LANG"):
-                perception.config = perception.config.model_copy(
-                    update={"language": None}
-                )
-            return perception
         return None
 
     def speech_detection(self, chunk):
@@ -1341,6 +1466,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "assistant_turn_open": assistant_turn_open,
             "personality": c.personality.model_dump(),
             "response_timing": c.response_timing(now),
+            "pending_user_requests": c.pending_user_requests(now),
+            "deferred_question": c.deferred_question,
             "early_response_seconds": (c.last_primary_turn or {}).get(
                 "early_response_seconds"
             ),
@@ -1406,6 +1533,21 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         decision = decision_type.model_validate_json(result.content)
         if self._pending_anomaly and decision.action != "speak":
             raise ValueError("A correction requires a spoken reply")
+        # A heard prefix can motivate a decision, but it must not retire
+        # a request before the current reply has finished.
+        if not assistant_turn_open:
+            pending = {
+                row["request_seconds"]: row for row in c.pending_user_requests(now)
+            }
+            for resolution in decision.answered_requests:
+                request = pending.get(resolution.request_seconds)
+                if request and any(
+                    row["role"] == "assistant"
+                    and row["seconds"] >= request["audio_end_seconds"] - 1e-6
+                    and _heard_quote(resolution.assistant_quote, row["text"])
+                    for row in conversation
+                ):
+                    c.answered_requests.add(resolution.request_seconds)
         if decision.action == "repair" and decision.anomaly is None:
             unresolved = [
                 incident
@@ -1436,7 +1578,22 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             assistant_turn_open=assistant_turn_open,
             anomaly_key=anomaly_key,
             correcting_mistake=bool(self._pending_anomaly),
+            conversation=conversation,
         )
+        if (
+            decision.action == "wait"
+            and "deferred_question" in decision.model_fields_set
+        ):
+            c.deferred_question = decision.deferred_question
+        elif not accepted and decision.action == "trigger_event":
+            target = self.scenario.interruption_target(decision.event_id)
+            if (
+                target is not None
+                and target.category == "answer"
+                and c.pending_user_requests(now)
+                and self.assistant_speaking
+            ):
+                c.deferred_question = decision.text
         self.pending_anomaly_key = (
             anomaly_key if accepted and decision.action == "repair" else None
         )
@@ -1940,6 +2097,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             correcting_mistake=correcting_mistake,
             perception=self.perception,
         )
+        if "deferred_question" in decision.model_fields_set:
+            self.controller.deferred_question = decision.deferred_question
+        elif decision.text == self.controller.deferred_question:
+            self.controller.deferred_question = None
         if self._pending_anomaly is not None:
             self.controller.frustration.trigger(
                 self._pending_anomaly, now, self.synthesis_records[-1]

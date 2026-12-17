@@ -42,12 +42,10 @@ USER_INTERRUPTION_TYPES = {
     },
     "user_update": {
         "PREF": "Tell the assistant about a new or changed personal preference, need, or constraint. Example: By the way, I don't like spicy food.",
-        "FACT": "Give the assistant a relevant objective fact it has not been told. Example: By the way, that restaurant is closed on Mondays.",
+        "FACT": "During the current reply, come up with a new objective fact the user could plausibly have just learned or noticed. Say it if it directly changes a concrete point the assistant has already made and matters to the rest of the reply.",
     },
     "expression_adjustment": {
         "DET": "Ask to change the level of detail or depth of the reply. Examples: Keep it simple. Please go into more detail.",
-        "STYL": "Ask to change the language style used in the reply. Examples: Say OK after every sentence. End each sentence with 妙. Speak to me like a teacher.",
-        "LANG": "Ask the assistant to switch the natural language of its reply. Examples: Explain it in Chinese. Speak in English.",
         "STRUCT": (
             "Start with a complex topic that calls for an explanation with several distinct parts. "
             "Ask for that explanation in an ordinary user turn. While the assistant is giving it, "
@@ -65,9 +63,7 @@ class UserInterruptionTarget(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     category: Literal["answer", "user_update", "expression_adjustment"]
-    subtype: Literal[
-        "ASK", "CLAR", "CONF", "PREF", "FACT", "DET", "STYL", "LANG", "STRUCT"
-    ]
+    subtype: Literal["ASK", "CLAR", "CONF", "PREF", "FACT", "DET", "STRUCT"]
 
     @property
     def stimulus_guidance(self) -> str:
@@ -462,6 +458,23 @@ class DuplexDecision(BaseModel):
         return self
 
 
+class InterruptionTiming(BaseModel):
+    """The immediate cost of letting an unfinished answer continue."""
+
+    cause: Literal[
+        "changes_remaining_answer", "blocks_understanding", "changes_delivery"
+    ]
+    heard_quote: str = Field(min_length=1)
+    cost_of_waiting: str = Field(min_length=1)
+
+
+class RequestResolution(BaseModel):
+    """An earlier request answered in the delivered assistant audio."""
+
+    request_seconds: float
+    assistant_quote: str = Field(min_length=1)
+
+
 class DuplexRuntimeDecision(DuplexDecision):
     """Live decisions can identify an anomaly and propose a user reaction."""
 
@@ -469,6 +482,10 @@ class DuplexRuntimeDecision(DuplexDecision):
     expects_response: bool = Field(
         default=False, description="The proposed speech explicitly calls for a reply."
     )
+    answered_requests: list[RequestResolution] = Field(default_factory=list)
+    superseded_requests: list[float] = Field(default_factory=list)
+    deferred_question: str | None = None
+    interruption_timing: InterruptionTiming | None = None
 
     @model_validator(mode="after")
     def validate_repair(self):
@@ -527,6 +544,12 @@ def generate_topic(scenario: DuplexScenario) -> DuplexTopic:
                     "for a voice user simulator. It must naturally offer opportunities for "
                     "all selected duplex event types. "
                     + topic_requirement
+                    + (
+                        "For FACT, set up a topic where a new detail could matter, but do not "
+                        "preassign or reserve the FACT update in the private user_context. "
+                        if scenario.includes_interruption("FACT")
+                        else ""
+                    )
                     + "Return JSON with topic and user_context "
                     "(a string containing private user preferences, goals, and facts). Do not write opening lines, "
                     "event utterances, event ordering, schedules or a fixed script. Those "

@@ -20,19 +20,14 @@ from tau2.user.duplex_events import (
 
 
 @contextmanager
-def conversation_environment(language, *, allow_language_change=False):
+def conversation_environment(language):
     """Scope existing free-conversation hooks without exposing the private plan."""
-    language_policy = (
-        f"Start in {language} and follow the user's language preference."
-        if allow_language_change
-        else f"Speak {language}."
-    )
     updates = {
         "TAU2_DISABLE_DOMAIN_TOOLS": "1",
         "TAU2_FREE_CONVERSATION_USER_INSTRUCTIONS": "Private dynamic voice conversation.",
         "TAU2_FREE_CONVERSATION_AGENT_POLICY": (
             "You are a helpful voice assistant having an ordinary conversation. "
-            f"{language_policy} Respond naturally to the user."
+            f"Speak {language}. Respond naturally to the user."
         ),
         "TAU2_CONTEXTUAL_TURN_TAKING_PLAN": "",
         "TAU2_INTERRUPT_EXPERIMENT_SEQUENCE": "",
@@ -349,10 +344,7 @@ def _run(args):
             (args.output / "scenario.json").write_text(
                 scenario.model_dump_json(indent=2), encoding="utf-8"
             )
-        with conversation_environment(
-            scenario.language,
-            allow_language_change=scenario.includes_interruption("LANG"),
-        ):
+        with conversation_environment(scenario.language):
             environment = build_environment("mock")
             task = Task(
                 id="duplex_event_subset",

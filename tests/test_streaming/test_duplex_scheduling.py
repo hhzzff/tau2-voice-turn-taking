@@ -156,6 +156,7 @@ def continuous_session(request, tmp_path_factory):
     plan = DuplexScenario(
         selected_events=ORDER,
         event_order=ORDER,
+        seed=2,  # Sample ASK so this audio-only fixture does not require a FACT quote.
         language="English",
         assistant_observation="proportional",
         decision_interval_seconds=0.2,
