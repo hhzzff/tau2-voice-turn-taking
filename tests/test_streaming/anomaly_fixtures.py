@@ -8,6 +8,7 @@ import numpy as np
 from experiments.tau_voice.duplex_bench import build_dynamic_user
 from tau2.data_model.audio import (
     PCM_SAMPLE_RATE,
+    AudioData,
     AudioEncoding,
     AudioFormat,
     audio_bytes_to_string,
@@ -24,6 +25,7 @@ def simulator(
     enabled=True,
     interval=0.2,
     tick_seconds=0.2,
+    backend="user_model",
 ):
     """Build a streaming user with controlled timing and event selection."""
     return build_dynamic_user(
@@ -32,6 +34,7 @@ def simulator(
             include_proactive_opportunities=False,
             language="English",
             user_context="I asked for Saturday.",
+            decision_backend=backend,
             anomaly_detection=enabled,
             decision_interval_seconds=interval,
         ),
@@ -84,3 +87,14 @@ def providers(monkeypatch, transcripts, propose):
         lambda *_: SimpleNamespace(error=None, transcript=next(responses)),
     )
     return prompts
+
+
+def stub_synthesis(monkeypatch):
+    """Supply one second of audible PCM for streaming overlap tests."""
+    monkeypatch.setattr(
+        "tau2.user.duplex_scenario_user.synthesize_voice",
+        lambda text, provider, config: AudioData(
+            data=np.full(PCM_SAMPLE_RATE, 1100, dtype="<i2").tobytes(),
+            format=config.output_audio_format,
+        ),
+    )

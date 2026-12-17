@@ -79,6 +79,8 @@ class Observation(BaseModel):
     suggestion: str | None = None
     shared_decision: bool
     generation_time_seconds: float | None = None
+    judgment_model: str | None = None
+    probabilities: dict[str, float] | None = None
     error_type: str | None = None
 
     def record(self, code: object, prior: "Observation | None") -> None:

@@ -3,12 +3,9 @@
 import json
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
-from tau2.data_model.audio import PCM_SAMPLE_RATE, AudioData
-
-from .anomaly_fixtures import agent, providers, simulator
+from .anomaly_fixtures import agent, providers, simulator, stub_synthesis
 
 
 def test_wrong_day_observed_at_same_decision_without_future_words(
@@ -212,13 +209,7 @@ def test_question_during_last_held_pause_frame_and_after_release(
 
 @pytest.fixture
 def voice(monkeypatch):
-    monkeypatch.setattr(
-        "tau2.user.duplex_scenario_user.synthesize_voice",
-        lambda text, provider, config: AudioData(
-            data=np.full(PCM_SAMPLE_RATE, 1100, dtype="<i2").tobytes(),
-            format=config.output_audio_format,
-        ),
-    )
+    stub_synthesis(monkeypatch)
 
 
 @pytest.mark.parametrize("uid", ["same-reply", None])
