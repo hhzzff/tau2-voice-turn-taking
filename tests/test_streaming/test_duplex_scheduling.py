@@ -96,7 +96,8 @@ def scheduled_decision(payload, either_while_speaking):
         "rejection.pause": {"pause_seconds": 0.75, "continuation": "One more thing."},
         "proactive.completion": {
             "pause_seconds": 0.75,
-            "expected_completion": "lentils",
+            "text": "We are meeting at, um...",
+            "expected_completion": "Riverside Hall",
         },
         "proactive.clarification": {
             "text": "At six.",
@@ -207,7 +208,7 @@ def continuous_session(request, tmp_path_factory):
         pcm = np.full(tick_size, 900 if audible else 0, "<i2")
         incoming = AssistantMessage(
             role="assistant",
-            content="",
+            content="Riverside Hall." if phase == 20 else "",
             audio_format=fmt,
             audio_content=audio_bytes_to_string(pcm.tobytes()),
         )

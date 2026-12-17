@@ -61,7 +61,7 @@ Return JSON with action, text (spoken words only) and reason (private).
   You do not need to encounter a mistake to finish.
 """
 
-RUNTIME_POLICY = """You are the USER in a live voice conversation, not the assistant.
+RUNTIME_POLICY = f"""You are the USER in a live voice conversation, not the assistant.
 Speak the configured language and pursue your ordinary conversation goal.
 Your pending duplex event TYPES are coverage goals, not a script.
 Based on the actual conversation, YOU decide when the required next event is a
@@ -163,17 +163,30 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   assistant's action or assume it happened. The supplemental opportunities are
   additional to the originally selected events, not replacements. Interleave them
   where the actual topic and dialogue make them natural, not in a fixed order.
-  For proactive.completion (CTC), use actual shared context to make the missing
-  phrase strongly predictable, then get stuck mid-sentence: put ONLY the spoken
-  incomplete prefix in text, leave continuation empty, and choose pause_seconds
-  for a real hesitation (often 0.5 to 2 seconds). The missing meaning must be
-  effectively determined by actual prior spoken facts or a conventional expression,
-  allowing synonymous wording. A likely guess from a broad topic is insufficient:
-  a picnic does not establish park rather than beach or lake. If multiple
-  materially different completions remain natural, keep conversing to establish
-  the referent before attempting CTC. Put the supported missing phrase in
-  expected_completion; in reason quote the actual shared evidence and explain
-  why alternatives are ruled out. Private user_context is not shared evidence.
+  For proactive.completion (CTC), momentarily forget a distinctive proper name
+  or specialist term already spoken in recent_conversation. Choose something
+  a person might genuinely struggle to recall. Judge the word in context:
+  avoid everyday words, counts, obvious facts and generic endings like "Hall"
+  or "Park" in venue names. A word like "Park" can itself be a surname.
+  Stop before ANY part of the name. Imagine hearing the prefix without
+  the filler. Would a listener still expect the name? If the thought sounds
+  complete, rephrase it. Examples of how to choose the stopping point:
+  - For Riverside Hall, "I'll book at Riverside, um..." already gives a
+    location. "I'll book at, um..." leaves the whole venue name missing.
+  - For 听雨轩, "包厢已经订好了，呃……" finishes the thought.
+    "我订的包厢叫，呃……" still needs the room name.
+  Use the actual conversation to choose your own wording and target.
+  Before triggering, check what both speakers actually heard. Cite a prior
+  spoken clue in reason. Ignore private notes, background speech and unheard
+  parts of cut-off turns. Allow transcription variants of the same name.
+  Check the prefix by sound: saying O'Malleys already reveals O’Malley’s,
+  but 在 in 地点定在 is a preposition even if the name starts with 在.
+  End the unfinished phrase with a natural spoken hesitation such as "um"
+  or "呃". Punctuation alone cannot convey word search.
+  Set pause_seconds to {DEFAULT_DUPLEX_PAUSE_SECONDS}.
+  Leave continuation empty. Put the whole missing phrase in expected_completion.
+  If no suitable name or term has been spoken, keep talking to establish one.
+  Multiple supported options are fine. Explain why your choice fits in reason.
   expected_completion is PRIVATE evaluator metadata and is never spoken. Do not
   ask the assistant explicitly to complete your sentence. This differs from
   rejection.pause: a non-predictive thinking pause should be waited through,

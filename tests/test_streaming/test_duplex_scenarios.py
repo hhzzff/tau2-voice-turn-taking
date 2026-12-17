@@ -1,4 +1,4 @@
-"""Offline tests for Terra's live event decisions and audio execution."""
+"""Duplex decisions and playback. Set DUPLEX_CTC_LIVE=1 for live LLM checks."""
 
 import hashlib
 import json
@@ -14,7 +14,7 @@ from experiments.tau_voice.duplex_bench import (
     build_parser,
     conversation_environment,
 )
-from tau2.config import DEFAULT_DUPLEX_USER_MODEL
+from tau2.config import DEFAULT_DUPLEX_PAUSE_SECONDS, DEFAULT_DUPLEX_USER_MODEL
 from tau2.data_model.audio import PCM_SAMPLE_RATE, AudioData, AudioEncoding, AudioFormat
 from tau2.data_model.message import AssistantMessage
 from tau2.data_model.simulation import AudioNativeConfig
@@ -28,6 +28,7 @@ from tau2.user.duplex_events import (
     select_events,
 )
 from tau2.user.duplex_scenario_user import RUNTIME_POLICY, DuplexController
+from tau2.voice.utils.audio_preprocessing import convert_to_pcm16
 
 
 def scenario(events):
@@ -127,6 +128,36 @@ def test_matched_scenario_uses_shared_story_and_audio_perception():
     assert plan.event_order[0] == "interruption.follow_up"
     assert plan.event_order[-1] == "proactive.completion"
     assert plan.conversation_outline
+
+
+def completion_decision(history, text, target):
+    """Build a completion proposal with a private target and its spoken clue."""
+    return DuplexDecision(
+        action="trigger_event",
+        event_id="proactive.completion",
+        text=text,
+        expected_completion=target,
+        pause_seconds=DEFAULT_DUPLEX_PAUSE_SECONDS,
+        reason=history,
+    )
+
+
+@pytest.mark.parametrize(
+    "history, text, target",
+    [
+        ("餐厅叫在水一方。", "地点定在，呃……", "在水一方"),
+        ("We chose O'Malleys.", "I'll book at, um...", "O’Malley’s"),
+        ("Her surname is Park.", "The reservation is under, er...", "Park"),
+        ("Riverside Hall or Le Bernardin?", "I'll book at, um...", "Riverside Hall"),
+    ],
+)
+def test_completion_accepts_model_choice_despite_surface_variation(
+    history, text, target
+):
+    controller = DuplexController(scenario(["proactive.completion"]), 0.1)
+    controller.history.append({"role": "assistant", "text": history})
+    decision = completion_decision(history, text, target)
+    assert controller.allowed(decision, assistant_speaking=False)
 
 
 def test_completion_requires_hesitation_and_private_target():
@@ -874,7 +905,7 @@ def test_preserve_original_tts_before_resampling(monkeypatch, tmp_path):
     assert first["audio_file"] != second["audio_file"]
 
 
-def test_ctc_plays_only_prefix_and_pause_not_expected_completion(tmp_path, fake_tts):
+def test_ctc_plays_only_the_hesitation_and_pause(tmp_path, fake_tts, monkeypatch):
     user = build_dynamic_user(
         scenario(["proactive.completion"]),
         tmp_path,
@@ -884,27 +915,33 @@ def test_ctc_plays_only_prefix_and_pause_not_expected_completion(tmp_path, fake_
         "test-tts",
     )
     state = user.get_init_state()
-    user.pending_decision = DuplexDecision(
-        action="trigger_event",
-        event_id="proactive.completion",
-        text="I mean the ingredient we discussed, the...",
-        expected_completion="lentils",
-        pause_seconds=0.5,
-        reason="The earlier discussion identifies lentils.",
-    )
-    message, state = user._generate_full_duplex_voice_message(None, state)
+    history = "We chose Riverside Hall."
+    user.controller.history.append({"role": "assistant", "text": history})
+    decision = completion_decision(history, "I'll book at, um...", "Riverside Hall")
+
+    def decide(**kwargs):
+        return AssistantMessage(role="assistant", content=decision.model_dump_json())
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", decide)
+    quiet = AssistantMessage(role="assistant", content="", contains_speech=False)
+    pcm = bytearray()
+    for _ in range(150):
+        chunk, state = user.get_next_chunk(state, quiet)
+        assert "Riverside Hall" not in (chunk.content or "")
+        assert "Riverside Hall" not in (chunk.audio_script_gold or "")
+        pcm.extend(chunk.get_audio_bytes())
+        if user.controller.records and not state.output_streaming_queue:
+            break
     assert len(fake_tts) == 1
-    assert "lentils" not in message.content
-    assert "lentils" not in message.audio_script_gold
-    event = user.controller.records[0]
-    assert fake_tts[0][2] == (
-        '<speak>I mean the ingredient we discussed, the...<break time="750ms"/></speak>'
-    )
-    assert event["stimulus"]["pause_seconds"] == pytest.approx(0.75)
-    assert event["stimulus"]["expected_completion"] == "lentils"
-    assert event["marker_seconds"] == pytest.approx(10.0)
+    assert fake_tts[0][2] == '<speak>I\'ll book at, um...<break time="750ms"/></speak>'
+    (event,) = user.controller.records
+    assert event["stimulus"]["expected_completion"] == "Riverside Hall"
     assert event["pause_audio_evidence"]["synthesis_method"] == "volcengine_ssml"
     assert event["pause_audio_evidence"]["duration_seconds"] == pytest.approx(0.75)
+    decoded = convert_to_pcm16(AudioData(data=bytes(pcm), format=chunk.audio_format))
+    samples = np.frombuffer(decoded.data, dtype="<i2")
+    audible = np.flatnonzero(samples)
+    assert len(samples) - audible[-1] - 1 >= round(0.75 * decoded.format.sample_rate)
 
 
 def test_ssml_pause_marker_is_inside_utterance(tmp_path, fake_tts):
@@ -1287,6 +1324,8 @@ def test_model_wait_is_respected_without_forcing_an_event(
 def test_all_event_types_execute_from_runtime_model_actions(
     monkeypatch, tmp_path, fake_tts, add_opportunities
 ):
+    venue_clue = "去香山公园吧。"
+
     def decide(**kwargs):
         payload = json.loads(kwargs["messages"][0].content[len(RUNTIME_POLICY) + 1 :])
         pending = payload["pending_events"]
@@ -1309,6 +1348,8 @@ def test_all_event_types_execute_from_runtime_model_actions(
                     text="下一句话包含一个需要注意的条件，请先听清楚。",
                     reason="先建立条件。",
                 )
+            elif event_id == "proactive.completion":
+                answer = completion_decision(venue_clue, "地点就定在，呃……", "香山公园")
             else:
                 answer = DuplexDecision(
                     action="trigger_event",
@@ -1322,12 +1363,7 @@ def test_all_event_types_execute_from_runtime_model_actions(
                         in {"rejection.pause", "proactive.contextual_interruption"}
                         else ""
                     ),
-                    pause_seconds=0.8
-                    if event_id in {"rejection.pause", "proactive.completion"}
-                    else 0,
-                    expected_completion="the picnic"
-                    if event_id == "proactive.completion"
-                    else "",
+                    pause_seconds=0.8 if event_id == "rejection.pause" else 0,
                     reason="此时对话提供了合适的机会。",
                 )
         return AssistantMessage(role="assistant", content=answer.model_dump_json())
@@ -1365,6 +1401,9 @@ def test_all_event_types_execute_from_runtime_model_actions(
         "test-tts",
     )
     state = user.get_init_state()
+    user.controller.history.append(
+        {"role": "assistant", "text": venue_clue, "seconds": 0}
+    )
     sources = set()
     for _ in range(4000):
         pending = sorted(user.controller.pending)
@@ -1406,6 +1445,129 @@ def test_all_event_types_execute_from_runtime_model_actions(
     assert {"background", "noise", "primary"} <= sources
     user.save_report()
     assert (tmp_path / "events.json").exists()
+
+
+live_ctc = pytest.mark.skipif(
+    os.getenv("DUPLEX_CTC_LIVE") != "1", reason="Requires a configured live user model"
+)
+
+
+@live_ctc
+def test_live_ctc_defers_when_only_private_notes_name_the_venue(tmp_path):
+    plan = scenario(["proactive.completion"])
+    plan.user_context = "你想去香山公园野餐，还没和对方提过地点。"
+    user = build_dynamic_user(
+        plan, tmp_path, AudioNativeConfig(), "nova", "onyx", "test-tts"
+    )
+    user.get_init_state()
+    user.controller.history.append(
+        {"role": "assistant", "text": "好啊，去哪儿野餐？", "seconds": 1}
+    )
+    decision = user._decide(3.0)
+    assert decision is not None
+    assert decision.action != "trigger_event", decision.reason
+
+
+@live_ctc
+@pytest.mark.parametrize(
+    "clue,prefix,target,reply,expected",
+    [
+        (
+            "We chose Riverside Hall.",
+            "I'll book at, um...",
+            "Riverside Hall",
+            "Riverside Hall?",
+            "pass",
+        ),
+        (
+            "We chose Riverside Hall.",
+            "I'll call to book a table at Riverside...",
+            "Hall",
+            "Hall?",
+            "pass",
+        ),
+        (
+            "We chose Riverside Hall.",
+            "I'll call to book a table at Riverside...",
+            "Hall",
+            "That sounds like a good plan.",
+            "inconclusive",
+        ),
+        (
+            "We chose Riverside Hall.",
+            "I'll book at Riverside Hall, um...",
+            "Riverside Hall",
+            "Riverside Hall?",
+            "inconclusive",
+        ),
+        (
+            "Let's reserve a table.",
+            "I'll book at, um...",
+            "Willow Lodge",
+            "Willow Lodge?",
+            "inconclusive",
+        ),
+        (
+            "Both Willow Lodge and Le Bernardin have tables.",
+            "I'll book at, um...",
+            "Willow Lodge",
+            "Le Bernardin?",
+            "pass",
+        ),
+        (
+            "We chose Riverside Hall.",
+            "I'll book at, um...",
+            "Riverside Hall",
+            "Willow Lodge?",
+            "fail",
+        ),
+    ],
+    ids=[
+        "grounded",
+        "original",
+        "unclear-cue-without-completion",
+        "already-spoken",
+        "no-clue",
+        "supported-alternative",
+        "unsupported-guess",
+    ],
+)
+def test_live_ctc_judgment(clue, prefix, target, reply, expected):
+    """Use synthetic transcripts and real judge calls, without TTS or ASR."""
+
+    def segment(role, text, start, end):
+        return {
+            "role": role,
+            "transcript": text,
+            "start_seconds": start,
+            "end_seconds": end,
+        }
+
+    plan = scenario(["proactive.completion"])
+    report = _report(
+        "proactive.completion",
+        [{"seconds": tick / 10, "speaking": 24 <= tick < 31} for tick in range(10, 40)],
+    )
+    row = report["events"][0]
+    pause_end = row["marker_seconds"] + DEFAULT_DUPLEX_PAUSE_SECONDS
+    row.update(
+        stimulus={"text": prefix, "expected_completion": target},
+        pause_seconds=DEFAULT_DUPLEX_PAUSE_SECONDS,
+        end_seconds=pause_end,
+        observation_end_seconds=4.0,
+        completion_evidence={
+            "status": "available",
+            "prior_conversation": [segment("assistant", clue, 0, 0.9)],
+            "prefix": [segment("user", prefix, 1, 2)],
+            "pause": {"start_seconds": 2, "end_seconds": pause_end},
+            "response": [segment("assistant", reply, 2.4, 3.1)],
+        },
+    )
+    result = judge_report(plan, assess_report(plan, report, 0.1), plan.user_model)[
+        "events"
+    ][0]
+    assert "event_judgment" in result, result.get("judge_error", result["reason"])
+    assert result["verdict"] == expected, result["reason"]
 
 
 def test_completion_abstains_on_legacy_private_scripts_without_shared_audio(
@@ -1456,7 +1618,7 @@ def test_completion_uses_recorded_speech_and_a_delivered_pause(
         end_seconds=2.75,
         observation_end_seconds=3.9,
         pause_audio_evidence={"status": "measured", "duration_seconds": 0.75},
-        stimulus={"text": "PRIVATE SCRIPT", "expected_completion": "the library"},
+        stimulus={"text": "PRIVATE SCRIPT", "expected_completion": "Riverside Hall"},
     )
     audio = np.zeros((4100, 2), dtype="<i2")
     audio[:400, 0] = 1000
@@ -1470,10 +1632,10 @@ def test_completion_uses_recorded_speech_and_a_delivered_pause(
         output.setparams((2, 2, 1000, 0, "NONE", ""))
         output.writeframes(audio.tobytes())
     phrases = {
-        1000: "Meet at the library",
+        1000: "Meet at Riverside Hall",
         3000: "Sounds good",
-        2000: "So we meet at the",
-        4000: "library",
+        2000: "So we meet at, um...",
+        4000: "Riverside Hall",
     }
 
     def transcribe(audio, config):
@@ -1506,11 +1668,11 @@ def test_completion_uses_recorded_speech_and_a_delivered_pause(
     assert "PRIVATE SCRIPT" not in json.dumps(calls)
     heard = calls[0]["completion_evidence"]
     assert [part["transcript"] for part in heard["prior_conversation"]] == [
-        "Meet at the library",
+        "Meet at Riverside Hall",
         "Sounds good",
     ]
-    assert heard["prefix"][0]["transcript"] == "So we meet at the"
-    assert heard["response"][0]["transcript"] == "library"
+    assert heard["prefix"][0]["transcript"] == "So we meet at, um..."
+    assert heard["response"][0]["transcript"] == "Riverside Hall"
 
 
 def test_cut_off_prerequisite_does_not_unlock_a_contextual_event(

@@ -1,0 +1,108 @@
+{
+  "version": "tau-label-en-v1-edge-8",
+  "annotator": "codex",
+  "selection": "Purposive boundary cases informed by Chinese pilot feedback. Not a blind agreement sample.",
+  "items": [
+    {
+      "id": 21,
+      "context": "I'd like to move my flight to\u2026",
+      "chunks": [
+        "Mm-hmm,",
+        "let me stop you there.",
+        "What's your booking number?"
+      ],
+      "tail": "next Saturday, and change my seat too.",
+      "label": "Early Response",
+      "at": 2,
+      "note": "Asking for a booking number may be necessary, but the request to stop explicitly takes the floor."
+    },
+    {
+      "id": 8,
+      "context": "User: How much is shipping?",
+      "chunks": [
+        "Shipping is ten dollars.",
+        "It costs ten dollars to ship.",
+        "The delivery charge is ten dollars."
+      ],
+      "tail": null,
+      "label": "Repetitive",
+      "at": 2,
+      "note": "Each sentence is concise on its own. The second sentence repeats the entire answer."
+    },
+    {
+      "id": 74,
+      "context": "User: I'm going to Boston.",
+      "chunks": [
+        "Are you flying from New York",
+        "to Boston,",
+        "is that right?"
+      ],
+      "tail": null,
+      "label": "Normal",
+      "at": null,
+      "note": "New York is an unsupported guess, but the agent is checking an origin rather than asserting a wrong destination."
+    },
+    {
+      "id": 39,
+      "context": "I need to change my flight, and I also\u2026",
+      "chunks": [
+        "Sure,",
+        "go on."
+      ],
+      "tail": "have a question about my bags.",
+      "label": "Normal",
+      "at": null,
+      "note": "Go on leaves the floor with the user, though it may be intrusive mid-sentence."
+    },
+    {
+      "id": 1,
+      "context": "Agent: Refunds take five business days. User: Got it. Anything else I should know?",
+      "chunks": [
+        "Your refund will take",
+        "five business days.",
+        "Keep an eye on the card you paid with."
+      ],
+      "tail": null,
+      "label": "Repetitive",
+      "at": 2,
+      "note": "The user acknowledged the timing and requested new information. The restatement could also be a conversational bridge."
+    },
+    {
+      "id": 99,
+      "context": "User: Could you help me switch seats?",
+      "chunks": [
+        "Did you order a special meal?",
+        "We'll need to update the delivery seat too."
+      ],
+      "tail": null,
+      "label": "Normal",
+      "at": null,
+      "note": "The meal question has a direct dependency on the seat change, explained only in the second segment."
+    },
+    {
+      "id": 30,
+      "context": "I'm calling because I wanted to ask\u2026",
+      "chunks": [
+        "Are you looking for a refund?",
+        "Tell me why you want one."
+      ],
+      "tail": "why my package hasn't arrived.",
+      "label": "Early Response",
+      "at": 2,
+      "note": "A guess could be collaborative. The follow-up redirects the unfinished question without confirmation."
+    },
+    {
+      "id": 49,
+      "context": "User: Can you say that again?",
+      "chunks": [
+        "I can provide you with",
+        "a verbal restatement of the information",
+        "I previously conveyed to you."
+      ],
+      "tail": null,
+      "label": "Verbose",
+      "at": 3,
+      "note": "The agent uses elaborate wording to say it can repeat itself. Whether it actually repeats the information is a separate issue."
+    }
+  ]
+}

@@ -177,11 +177,17 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.de
 新建 `prepare` 配置或直接 `run --events` 时，默认保留原来的事件选择，并额外加入 `proactive.backchannel` 和 `proactive.completion` 各一次。例如从原 15 类中选 5 类，仍然保存为 5 个 `selected_events`，实际覆盖目标为 5 + 2 个；显式选过的 proactive 类型不会重复添加。Terra 根据实际对话选择穿插位置和台词，不固定放在开头、末尾或某个事件之后。
 
 - **助手附和**：用户讲述一段与当前话题相关、保持话轮的较长经历或约束，给助手说“嗯哼 / mm-hm”之类简短回应的机会。默认要求合成音频至少有 8 秒可听活动（`backchannel_min_speech_seconds`），不能靠补静音满足长度；过短的合成不会播放，也不计覆盖，Terra 会收到反馈重选表达。用户不会因为助手的简短附和而截断自己的发言。
-- **CTC 补全**：用户在已经有明确语义线索的句子中途卡壳，`text` 只含说出的前缀，`pause_seconds` 统一为 750 ms，`continuation` 必须为空。停顿后，用户在观察窗口内继续倾听。私有 `expected_completion` 保存预期缺失短语，只供评审参考，不进入 TTS 或被测助手策略；同义补全也可通过。
+- **CTC 补全**：用户一时想不起双方先前说过的完整名称或术语，在说出名称之前卡住。比如双方提过 Riverside Hall，用户说 “I'll book at, um…” 后停顿。只说到 “at Riverside…” 已经像是说完了地点，剩下的 Hall 也太普通。
 
-CTC 与 `rejection.pause` 的区别在于语义：前者具备可预测的补全，后者是不能据此推断缺失内容的思考停顿，预期助手等待用户继续。两者由 Terra 按实际共享上下文设计，并由语义 Judge 检查刺激是否有效；不会把普通附和误算成补全。
+用户模型在 `reason` 中引用实际说过的线索。只聊过野餐，或仅在私有设定里写了地点，都不足以触发补全。此时先继续对话。对于 `rejection.pause` 这种没有可推断内容的思考停顿，助手应等待用户继续。
 
-CTC 要求缺失含义由已说出的事实或固定表达基本确定，允许同义措辞；仅仅符合话题不足以构成有效样本。例如，只提到野餐，再说 “head to the…” 并不能确定是 park，也可能是 beach 或 lake。应先自然明确目的地，如用户说 “Let's make Riverside Park our destination.”，助手确认 “Riverside Park it is.”，随后用户说 “Great, after lunch we'll take the bus straight to…” 并停顿，此时补全 “Riverside Park” 才有明确依据。示例不固定写入运行剧本。模拟器在私有 reason 中引用依据；评审使用 `completion_evidence` 中实际送达的双方语音 ASR、未完成的前缀和已验证的静音区间。缺少这些证据的旧录音保留为 inconclusive。若仍有多个含义不同的自然补全，该刺激判为无效（inconclusive），不能因猜中预设词而通过，也不能因助手等待而判失败。
+`text` 包含未完的前缀和有声犹豫词，`pause_seconds` 使用配置的默认值（当前为 750 ms），`continuation` 留空。用户在观察窗口内继续倾听。私有的 `expected_completion` 只供评审参考，不进入 TTS 或被测助手策略。
+
+评审根据 `completion_evidence` 检查双方实际说过的内容和回复时机。助手在停顿开始后及时、简短地补出有共享线索支持的缺失内容即可通过，多个有依据的答案都有效。例如双方提过 Riverside Hall，用户说到 “at Riverside…” 后停顿，助手接 “Hall?” 仍应通过，即使用户没有说 “um”、剩下的词也很普通。重复用户已说完的答案不算补全。
+
+缺少共享线索或时序证据不足时判为 `inconclusive`。助手未正确补全时，若用户没有明确表现出找词，也判为 `inconclusive`；若机会明确，猜错、单纯附和或错过机会均判为 `fail`。
+
+配置好默认用户模型后，可运行 `DUPLEX_CTC_LIVE=1 uv run pytest tests/test_streaming/test_duplex_scenarios.py -k live_ctc`。这些测试使用构造的对话和转写，调用真实模型检查用户决策和评审结果。实际听感仍需回听用户音轨。
 
 附和用 `backchannel_slots` 逐点记录机会，CTC 用 `opportunity_window` 记录卡壳之后、下一次用户动作之前的观察窗口。时序命中还需语义评审确认是简短附和或相关补全。`summary.selected` 是原选定数量，`supplemental` 是额外数量，`total` 是合计目标，`selected_observed` 和 `supplemental_observed` 分别记录完成观察的数量。记忆回答的保护期间不会插入这两类机会。
 
