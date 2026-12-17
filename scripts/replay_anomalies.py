@@ -74,6 +74,7 @@ def replay(case_id, context, chunks, unfinished, output, recordings=None):
         topic="Continue this customer service exchange.",
         selected_events=["interruption.follow_up"],
         include_proactive_opportunities=False,
+        decision_backend="user_model",
         anomaly_detection=True,
     )
     user = build_dynamic_user(

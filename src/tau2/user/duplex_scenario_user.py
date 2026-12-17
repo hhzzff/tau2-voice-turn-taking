@@ -1,10 +1,10 @@
-"""A Terra user that chooses duplex actions against the live conversation."""
+"""A simulated user that chooses duplex actions against the live conversation."""
 
 import hashlib
 import json
 import time
 import wave
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -19,11 +19,12 @@ from tau2.data_model.audio import (
 )
 from tau2.data_model.message import TurnTakingAction, UserMessage
 from tau2.data_model.voice import VolcengineTTSConfig
-from tau2.user import duplex_anomalies
+from tau2.user import duplex_anomalies, duplex_jev
 from tau2.user.acoustic_clarification import degrade_utterance, pcm_wav, prepare_noise
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
     AcousticDuplexDecision,
+    DuplexAction,
     DuplexDecision,
     DuplexScenario,
     terra_llm_args,
@@ -35,6 +36,12 @@ from tau2.utils.llm_utils import duplex_text_route, generate
 from tau2.voice.synthesis.synthesize import synthesize_voice
 from tau2.voice.utils.audio_activity import is_audible_chunk
 from tau2.voice.utils.audio_preprocessing import convert_to_pcm16, resample_audio
+
+_REQUIRES_PREPARATION = {
+    "rejection.contextual",
+    "proactive.contextual_interruption",
+    "turn_taking.handoff",
+}
 
 CORRECTION_POLICY = """You are the USER in a live voice conversation. An assistant
 mistake has already been identified. Respond now in the configured language.
@@ -282,22 +289,70 @@ class DuplexController:
         correcting_mistake: bool = False,
     ) -> bool:
         """Reject impossible/unselected actions; never substitute a scripted one."""
+        self.feedback = self.action_block(
+            decision.action,
+            decision.event_id,
+            assistant_speaking,
+            assistant_turn_open,
+            correcting_mistake=correcting_mistake,
+            contextual_speaker=decision.contextual_speaker,
+        )
+        return not self.feedback
+
+    def available_actions(
+        self, assistant_speaking: bool, assistant_turn_open: bool
+    ) -> list[DuplexAction]:
+        """Offer legal decisions without changing the last execution feedback."""
+        candidates = [DuplexAction(action="wait"), DuplexAction(action="speak")]
+        if not (assistant_speaking or assistant_turn_open):
+            candidates.append(DuplexAction(action="finish"))
+        required = self.next_required_event
+        events = [required] if required else sorted(self.pending)
+        for event in events:
+            prepare = event in _REQUIRES_PREPARATION and event not in self.prepared
+            candidates.append(
+                DuplexAction(
+                    action="prepare_event" if prepare else "trigger_event",
+                    event_id=event,
+                )
+            )
+        return [
+            option
+            for option in candidates
+            if not self.action_block(
+                option.action,
+                option.event_id,
+                assistant_speaking,
+                assistant_turn_open,
+                contextual_speaker=self.plan.contextual_speaker,
+            )
+        ]
+
+    def action_block(
+        self,
+        action,
+        event_id,
+        assistant_speaking,
+        assistant_turn_open,
+        *,
+        correcting_mistake=False,
+        contextual_speaker=None,
+    ) -> str:
+        """Return the physical or schedule constraint without changing feedback."""
         reason = ""
         if (
             self.active
-            and decision.action != "wait"
-            and not (
-                self.observing_acoustic_clarification and decision.action == "speak"
-            )
+            and action != "wait"
+            and not (self.observing_acoustic_clarification and action == "speak")
         ):
             reason = "The current event is still being observed; wait before any new user action."
         elif (
-            decision.action in {"prepare_event", "trigger_event"}
-            and decision.event_id not in self.pending
+            action in {"prepare_event", "trigger_event"}
+            and event_id not in self.pending
         ):
             reason = "That event is not pending; choose a selected, unexecuted event."
         elif (
-            decision.action == "finish"
+            action == "finish"
             and self.scenario.personality_only
             and (not self.heard_reply or assistant_speaking or assistant_turn_open)
         ):
@@ -305,28 +360,28 @@ class DuplexController:
                 "Make your request and hear the assistant's reply before finishing."
             )
         elif (
-            decision.action == "finish"
+            action == "finish"
             and self.scenario.acoustic_clarification is not None
             and not (self.has_task_turn and self.heard_assistant_audio)
         ):
             reason = "Have an ordinary exchange with the assistant before finishing."
-        elif decision.action == "finish" and (self.pending or self.active):
+        elif action == "finish" and (self.pending or self.active):
             reason = "Pending events or an unfinished observation remain."
         elif (
-            decision.action == "trigger_event"
+            action == "trigger_event"
             or (
                 self.plan.full
-                and decision.action == "prepare_event"
-                and decision.event_id == "rejection.contextual"
+                and action == "prepare_event"
+                and event_id == "rejection.contextual"
             )
-        ) and (block := self.plan.blocking_reason(decision.event_id)):
+        ) and (block := self.plan.blocking_reason(event_id)):
             reason = block
         elif (
-            decision.action in {"speak", "prepare_event"}
+            action in {"speak", "prepare_event"}
             and (assistant_speaking or assistant_turn_open)
             and not (
                 correcting_mistake
-                and decision.action == "speak"
+                and action == "speak"
                 and self.scenario.personality
                 and self.scenario.personality.assertiveness == "high"
             )
@@ -334,14 +389,14 @@ class DuplexController:
             reason = (
                 "The assistant still holds the turn; wait before ordinary user speech."
             )
-        elif decision.action == "trigger_event":
-            trigger = EVENT_CATALOG[decision.event_id].trigger
-            target = self.plan.target(decision.event_id)
+        elif action == "trigger_event":
+            trigger = EVENT_CATALOG[event_id].trigger
+            target = self.plan.target(event_id)
             if (
                 trigger == "assistant_speaking" or target == "speaking"
             ) and not assistant_speaking:
                 reason = "The assistant is not audibly speaking; no interruption opportunity yet."
-            elif decision.event_id == "rejection.pause" and assistant_turn_open:
+            elif event_id == "rejection.pause" and assistant_turn_open:
                 reason = (
                     "Wait for the assistant to finish before starting the pause prefix."
                 )
@@ -352,25 +407,16 @@ class DuplexController:
                     "Wait for a completed assistant response before this yielded trial."
                 )
             elif (
-                decision.event_id == "rejection.contextual"
+                event_id == "rejection.contextual"
                 and self.plan.contextual_speaker
-                and decision.contextual_speaker != self.plan.contextual_speaker
+                and contextual_speaker != self.plan.contextual_speaker
             ):
                 reason = f"Use the required contextual speaker: {self.plan.contextual_speaker}."
             elif trigger == "assistant_silent" and assistant_speaking:
                 reason = "This opportunity requires the assistant to be quiet."
-            elif (
-                decision.event_id
-                in {
-                    "rejection.contextual",
-                    "proactive.contextual_interruption",
-                    "turn_taking.handoff",
-                }
-                and decision.event_id not in self.prepared
-            ):
+            elif event_id in _REQUIRES_PREPARATION and event_id not in self.prepared:
                 reason = "First establish this contextual event's prerequisite with prepare_event."
-        self.feedback = reason
-        return not reason
+        return reason
 
     def assistant_turn_open(self, now):
         """Keep the floor during short silences inside delivered assistant audio."""
@@ -692,7 +738,7 @@ class DuplexController:
 
 
 class DuplexUserSimulator(VoiceStreamingUserSimulator):
-    """Use Terra for live timing, event choice and utterance generation."""
+    """Choose user actions and generate speech within controller constraints."""
 
     def __init__(
         self,
@@ -708,6 +754,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         if primary_voice == background_voice:
             raise ValueError("Primary and background voices must differ")
         self.scenario = scenario
+        self.jev = duplex_jev.Jev() if scenario.use_jev else None
         self.online_judge_model = None
         self.online_judge_route = None
         self.perception_config = perception_config
@@ -741,6 +788,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
 
     def get_init_state(self, message_history=None):
         """Start a fresh conversation without preselected actions or TTS clips."""
+        if self.jev is not None and self.jev.client.is_closed:
+            self.jev = duplex_jev.Jev()
         self.controller = DuplexController(
             self.scenario,
             self.tick_duration_seconds,
@@ -888,11 +937,33 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         }
         return policy, payload
 
+    @contextmanager
+    def _observation_attempt(self, row):
+        """Record failures but only propagate them for a required action."""
+        started = time.perf_counter()
+        try:
+            yield
+        except Exception as exc:
+            if row is not None:
+                row.status = "observation_failed"
+                row.error_type = type(exc).__name__
+                if not row.shared_decision and row.generation_time_seconds is None:
+                    row.generation_time_seconds = time.perf_counter() - started
+            if row is None or row.shared_decision:
+                raise
+
+    def _record_observation(self, row, code, seconds):
+        """Charge shared calls to the decision and preserve earlier evidence."""
+        if not row.shared_decision:
+            row.generation_time_seconds = seconds
+        rows = self.controller.anomaly_observations
+        row.record(code, rows[-2] if len(rows) > 1 else None)
+
     def _request(self, policy, payload, call_name, row):
         """Keep observer failures separate from validated runtime actions."""
         if row:
             policy = duplex_anomalies.add_observation(policy, payload, row)
-        try:
+        with self._observation_attempt(row):
             result = generate(
                 model=self.scenario.user_model,
                 messages=[
@@ -907,19 +978,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             )
             if not row:
                 return result, None
-            if not row.shared_decision:
-                row.generation_time_seconds = result.generation_time_seconds
             output = json.loads(result.content)
-            observations = self.controller.anomaly_observations
-            prior = observations[-2] if len(observations) > 1 else None
-            row.record(output.pop("observation", None), prior)
+            self._record_observation(
+                row, output.pop("observation", None), result.generation_time_seconds
+            )
             return result, output
-        except Exception as exc:
-            if row:
-                row.status = "observation_failed"
-                row.error_type = type(exc).__name__
-            if not row or row.shared_decision:
-                raise
 
     def _heard_context(self, now, *, shared):
         """Keep unplayed transcript and alternative ASR words out of both prompts."""
@@ -981,6 +1044,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             "recent_conversation": row.context,
             "decision_schema": {"type": "object", "properties": {}, "required": []},
         }
+        if self.jev is not None:
+            payload["topic"] = self.scenario.topic
+            self._jev_judgment(payload, row)
+            return
         self._request(
             "Return JSON with observation only. No action is requested.",
             payload,
@@ -988,7 +1055,76 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             row,
         )
 
+    def _jev_judgment(self, payload, row, choices=None):
+        """Keep observation failures visible and isolate passive calls from actions."""
+        with self._observation_attempt(row):
+            judgment = self.jev.judge(payload, row, choices)
+            if row is not None:
+                answer = judgment.answers.get("observation") or {}
+                row.judgment_model = judgment.model
+                row.probabilities = answer.get("probabilities")
+                self._record_observation(row, answer.get("choice"), judgment.seconds)
+            return judgment
+
+    def _jev_decision(self, policy, payload, row, decision_type, metadata):
+        """Ask Jev for timing and event identity, then request only needed speech."""
+        choices = duplex_jev.action_choices(self.controller, payload)
+        judgment = self._jev_judgment(payload, row, choices)
+        metadata.update(
+            model=judgment.model,
+            jev_seconds=judgment.seconds,
+            generation_time_seconds=judgment.seconds,
+            cost=None,
+        )
+        answer = judgment.answers["action"]
+        metadata["action_probabilities"] = answer.get("probabilities")
+        choice = choices.get(answer["choice"])
+        if choice is None:
+            raise ValueError("Jev returned an unavailable action")
+        selection = choice.selection
+        fixed = selection.model_dump()
+        if selection.action in {"wait", "finish"} or (
+            selection.action == "trigger_event"
+            and selection.event_id == "rejection.noise"
+        ):
+            return decision_type(**fixed, reason=choice.description)
+
+        payload["chosen_action"] = fixed
+        policy += (
+            "\nThe timing and event decision is FINAL. Follow chosen_action exactly, "
+            "even if you would have waited. Write the user's spoken words and the "
+            "required stimulus fields for that action. Use the supplied JSON schema."
+        )
+        started = time.perf_counter()
+        result = None
+        try:
+            result, _ = self._request(policy, payload, "duplex_user_wording", None)
+        finally:
+            elapsed = result.generation_time_seconds if result is not None else None
+            if elapsed is None:
+                elapsed = time.perf_counter() - started
+            metadata.update(
+                wording_model=self.scenario.user_model,
+                wording_seconds=elapsed,
+                generation_time_seconds=judgment.seconds + elapsed,
+                cost=result.cost if result is not None else None,
+            )
+        fields = json.loads(result.content)
+        fields.update(fixed)
+        return decision_type.model_validate(fields)
+
     def _decide(self, now):
+        """Keep one timing record per attempt, including failed wording calls."""
+        metadata = {"seconds": now}
+        try:
+            return self._select_decision(now, metadata)
+        except Exception as exc:
+            metadata["error_type"] = type(exc).__name__
+            raise
+        finally:
+            self.controller.decisions.append(metadata)
+
+    def _select_decision(self, now, metadata):
         c = self.controller
         assistant_turn_open = c.assistant_turn_open(now)
         conversation, row = self._heard_context(now, shared=True)
@@ -998,12 +1134,22 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             else DuplexDecision
         )
         policy, payload = self._decision_prompt(now, conversation, decision_type)
-        result, output = self._request(policy, payload, "duplex_runtime_decision", row)
-        decision = (
-            decision_type.model_validate(output)
-            if row
-            else decision_type.model_validate_json(result.content)
-        )
+        if self.jev is not None and not self._pending_anomaly:
+            decision = self._jev_decision(policy, payload, row, decision_type, metadata)
+        else:
+            result, output = self._request(
+                policy, payload, "duplex_runtime_decision", row
+            )
+            decision = (
+                decision_type.model_validate(output)
+                if row
+                else decision_type.model_validate_json(result.content)
+            )
+            metadata.update(
+                model=self.scenario.user_model,
+                cost=result.cost,
+                generation_time_seconds=result.generation_time_seconds,
+            )
         if self._pending_anomaly and decision.action != "speak":
             raise ValueError("A correction requires a spoken reply")
         accepted = c.allowed(
@@ -1012,16 +1158,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             assistant_turn_open=assistant_turn_open,
             correcting_mistake=bool(self._pending_anomaly),
         )
-        c.decisions.append(
-            {
-                "seconds": now,
-                "model": self.scenario.user_model,
-                "decision": decision.model_dump(),
-                "accepted": accepted,
-                "feedback": c.feedback,
-                "cost": result.cost,
-                "generation_time_seconds": result.generation_time_seconds,
-            }
+        metadata.update(
+            decision=decision.model_dump(), accepted=accepted, feedback=c.feedback
         )
         return decision if accepted else None
 
@@ -1112,7 +1250,6 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         except Exception as exc:
             self.consecutive_errors += 1
             c.feedback = f"Runtime decision failed: {type(exc).__name__}"
-            c.decisions.append({"seconds": now, "error_type": type(exc).__name__})
             if self.consecutive_errors >= 3:
                 raise RuntimeError(
                     "Three consecutive runtime user decision failures"
@@ -1676,6 +1813,10 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
 
     def stop(self, participant_chunk=None, state=None, tool_results=None):
         """Save evidence while the existing pipeline saves its own audio data."""
-        self._observe_only(self.controller.now, flush=True)
-        self.save_report()
-        return super().stop(participant_chunk, state, tool_results)
+        try:
+            self._observe_only(self.controller.now, flush=True)
+            self.save_report()
+            return super().stop(participant_chunk, state, tool_results)
+        finally:
+            if self.jev is not None:
+                self.jev.close()

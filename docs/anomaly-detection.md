@@ -10,7 +10,21 @@ python -m experiments.tau_voice.duplex_bench run \
 
 The flag also works with `prepare`. A saved scenario can set
 `"anomaly_detection": true`. Omitting the run flag inherits the scenario.
-Use `--no-anomaly-detection` for a matched control. Detection defaults to off.
+Detection defaults to off. With detection enabled, the simulator uses Jev
+for anomaly judgments and runtime action selection by default. Set
+`TYPESAFE_API` in the environment. The TypeSafe request includes the
+topic, user context, heard dialogue and, for action selection, relevant
+scheduling information. Audio stays with the configured speech providers. With detection
+disabled, the configured user model makes the decisions by default.
+
+Use `--decision-backend jev` on both arms of an on/off comparison to hold
+the decision model fixed. Use `--decision-backend user_model` on both arms
+to reproduce the original workflow. The same `decision_backend` values
+work in scenario JSON. The configured user model (Terra by default)
+writes spoken turns, including externally requested corrections. The
+controller still enforces scheduling and overlap constraints. Passive
+observations never request speech. Jev uses its native Choice output
+without fitted thresholds. Missing credentials fail explicitly.
 The proportional-only mode lacks played-audio evidence and cannot enable it.
 
 Read `events.json` → `anomaly_observations` in time order. Each entry
@@ -50,6 +64,18 @@ own words. Only a validated and allowed user decision can produce audio.
    observations once with those calls, and standalone observation calls
    separately. Count ASR calls in `perception.json`. Model and ASR durations
    are wall-clock seconds. They do not advance the simulation clock.
+   Jev decisions include `jev_seconds`, `action_probabilities` and, for
+   spoken turns, `wording_model` and `wording_seconds`. Their combined
+   duration is already included in `generation_time_seconds`. Monetary
+   cost, when available, covers wording only. If wording fails, the decision
+   retains the two durations and the error type. When no wording duration
+   comes back, the simulator measures the elapsed time locally.
+6. Inspect `llm_calls/*_duplex_jev_*.json` for each successful Jev call.
+   The log includes the request body, returned fields and measured duration.
+   HTTP headers are excluded. The current assistant segment appears only in
+   `latest_assistant` during observation, even when a user interjects. Earlier
+   segments remain in history. Jev observations include `judgment_model`
+   and `probabilities` in the session report.
 
 The default cadence is one second of simulation time. A fresh sample can
 share an ordinary decision. When a decision is suppressed, a separate call
@@ -59,6 +85,7 @@ does not request a new turn. See [ADR 0003](adr/0003-anomaly-detection.md).
 ## English replay
 
 The [development set](../labels/anomoly-detection/README.md) contains 100 cases.
+The replay utility pins `user_model` for compatibility with recorded prompts.
 This command makes paid model calls using `OPENAI_API_KEY`.
 
 ```bash

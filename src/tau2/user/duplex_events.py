@@ -247,6 +247,7 @@ class DuplexScenario(BaseModel):
     transcription_model: TranscriptionModel = DEFAULT_DUPLEX_TRANSCRIPTION_MODEL
     decision_interval_seconds: float = Field(default=1.0, ge=0.2, le=10)
     anomaly_detection: bool = DEFAULT_DUPLEX_ANOMALY_DETECTION
+    decision_backend: Literal["jev", "user_model"] | None = None
     assistant_observation: Literal["played_audio", "proportional"] = "played_audio"
     memory_response_timeout_seconds: float = Field(
         default=DEFAULT_DUPLEX_MEMORY_RESPONSE_TIMEOUT_SECONDS, ge=20
@@ -273,6 +274,13 @@ class DuplexScenario(BaseModel):
             ) != set(self.event_ids):
                 raise ValueError("event_order must contain every event_id exactly once")
         return self
+
+    @property
+    def use_jev(self) -> bool:
+        """Use Jev by default for anomaly runs, retaining existing ordinary runs."""
+        if self.decision_backend is None:
+            return self.anomaly_detection
+        return self.decision_backend == "jev"
 
     @property
     def personality_only(self) -> bool:
@@ -327,12 +335,17 @@ class DuplexTopic(BaseModel):
         return value
 
 
-class DuplexDecision(BaseModel):
-    """One model decision, made against the current conversation context."""
+class DuplexAction(BaseModel):
+    """An action and optional event selected before wording is generated."""
 
     model_config = ConfigDict(extra="forbid")
     action: Literal["wait", "speak", "prepare_event", "trigger_event", "finish"]
     event_id: str | None = None
+
+
+class DuplexDecision(DuplexAction):
+    """One model decision, made against the current conversation context."""
+
     text: str = ""
     continuation: str = ""
     expected_completion: str = ""

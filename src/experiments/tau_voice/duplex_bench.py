@@ -1,7 +1,7 @@
 """Prepare, execute and score a selected subset of duplex events.
 
-Specify only event types. Terra generates a topic, then chooses the event,
-timing and content during the live conversation. Preparation saves policy only.
+Specify only event types. The simulator chooses events and timing,
+then generates speech during the live conversation. Preparation saves policy only.
 """
 
 import argparse
@@ -79,6 +79,7 @@ def prepare(args):
         user_model=args.user_model,
         assistant_observation=args.assistant_observation,
         anomaly_detection=args.anomaly_detection,
+        decision_backend=args.decision_backend,
         include_proactive_opportunities=args.proactive_opportunities,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -282,11 +283,17 @@ def _run(args):
         scenario.language = args.language
     if args.assistant_observation:
         scenario.assistant_observation = args.assistant_observation
+    if args.decision_backend is not None:
+        scenario.decision_backend = args.decision_backend
     if args.anomaly_detection is not None:
         scenario.anomaly_detection = args.anomaly_detection
     scenario = DuplexScenario.model_validate(scenario.model_dump())
     if args.proactive_opportunities is not None:
         scenario.include_proactive_opportunities = args.proactive_opportunities
+    if scenario.use_jev and not os.environ.get("TYPESAFE_API"):
+        raise ValueError(
+            "Jev requires TYPESAFE_API or use --decision-backend user_model"
+        )
     # Refuse accidental reuse of artifacts, including an interrupted earlier run.
     if args.output.exists() and any(args.output.iterdir()):
         raise FileExistsError("Choose an empty output directory for a new trial")
@@ -325,6 +332,7 @@ def _run(args):
                 if args.provider == "open_model"
                 else agent_route,
                 "user_model": scenario.user_model,
+                "decision_backend": "jev" if scenario.use_jev else "user_model",
                 "judge_model": args.judge_model,
                 "judge_route": args.judge_route or args.route,
             },
@@ -572,7 +580,7 @@ def build_parser():
         "--assistant-observation",
         choices=["played_audio", "proportional"],
         default="played_audio",
-        help="Default: transcribe already played assistant audio before Terra decisions",
+        help="Default: transcribe already played assistant audio before user decisions",
     )
     planning.add_argument("--output", type=Path, required=True)
     planning.add_argument(
@@ -583,9 +591,15 @@ def build_parser():
     )
     planning.set_defaults(func=prepare)
     execution = commands.add_parser(
-        "run", help="Let Terra choose live duplex actions against a voice model"
+        "run", help="Run live duplex actions against a voice model"
     )
     for subcommand in (planning, execution):
+        subcommand.add_argument(
+            "--decision-backend",
+            choices=["jev", "user_model"],
+            help="Default to Jev with anomaly detection, otherwise the user model. "
+            "The user model always writes spoken text.",
+        )
         subcommand.add_argument(
             "--anomaly-detection",
             action=argparse.BooleanOptionalAction,
