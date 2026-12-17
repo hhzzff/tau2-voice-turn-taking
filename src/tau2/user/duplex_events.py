@@ -165,7 +165,11 @@ EVENT_CATALOG = {
             "proactive",
             "补全用户未完句",
             "assistant_silent",
-            "After the user gets stuck at an unfinished phrase whose meaning is effectively determined by shared spoken facts or a conventional expression, offer a brief supported completion during the listening opportunity. Broad topical plausibility is insufficient; materially different natural completions make the stimulus invalid. Do not give an unrelated answer or speak before the hesitation. The private expected_completion is a semantic reference, not a word the assistant has heard; equivalent completions are acceptable.",
+            "When the user pauses, supply missing words of a name or term as a "
+            "brief completion during the listening opportunity. It must fit the "
+            "spoken prefix and have specific support in prior shared speech. "
+            "Any supported alternative is valid, even if different from the "
+            "private expected_completion. Do not speak before the hesitation.",
         ),
         _spec(
             "proactive.backchannel",
