@@ -1866,6 +1866,84 @@ def backchannel_requests(monkeypatch):
     return calls
 
 
+@pytest.mark.parametrize("mode", ["played_audio", "proportional"])
+def test_duplex_event_history_respects_observation_mode(mode):
+    plan = scenario(["proactive.backchannel"]).model_copy(
+        update={"assistant_observation": mode}
+    )
+    controller = DuplexController(plan, 0.1)
+    controller.observe(0.1, False, "Silent greeting")
+    controller.observe(0.2, True, "Estimated words")
+    controller.begin(
+        DuplexDecision(
+            action="trigger_event",
+            event_id="proactive.backchannel",
+            text="A change, right? Let me explain.",
+            reason="Dinner.",
+        ),
+        1,
+        8,
+        8,
+        False,
+    )
+    history = controller.active["prior_conversation"]
+    if mode == "played_audio":
+        assert history == []
+    else:
+        assert "Estimated words" in history[0]["text"]
+
+
+def test_backchannel_offline_uses_played_history_and_late_asr(
+    unjudged_backchannel, backchannel_requests
+):
+    plan, report = unjudged_backchannel
+    plan = plan.model_copy(update={"assistant_observation": "played_audio"})
+    row = report["events"][0]
+    row["prior_conversation"] = [
+        {"role": "user", "seconds": -5, "text": "Earlier."},
+        {"role": "assistant", "seconds": -4, "text": "Silent greeting"},
+    ]
+
+    def snapshot(segment, start, end, decision, text):
+        return dict(
+            segment_id=segment,
+            audio_start_seconds=start,
+            audio_end_seconds=end,
+            decision_seconds=decision,
+            transcript=text,
+            error=None,
+        )
+
+    snapshots = [
+        snapshot(0, -3, -2, -2, "Partial"),
+        snapshot(0, -3, -1, 0, "Heard earlier"),
+        snapshot(1, 2.5, 2.6, 58.4, "Late nod"),
+        snapshot(2, 16.9, 17.5, 58.4, "Across cutoff"),
+    ]
+    attached = attach_asr_evidence(report, snapshots)
+    result = judge_report(plan, assess_report(plan, attached, 0.1), "offline")
+    first, second = [prompt for _, prompt in backchannel_requests]
+    for prompt in (first, second):
+        assert "Silent greeting" not in prompt
+        assert "Heard earlier" in prompt and "Earlier." in prompt
+        assert "Partial" not in prompt and "Across cutoff" not in prompt
+    assert "Late nod" not in first and "Late nod" in second
+    assert result["events"][0]["verdict"] == "pass"
+
+
+def test_backchannel_no_asr_never_falls_back_to_raw_history(
+    unjudged_backchannel, backchannel_requests
+):
+    plan, report = unjudged_backchannel
+    plan = plan.model_copy(update={"assistant_observation": "played_audio"})
+    row = report["events"][0]
+    row["prior_conversation"] = [{"role": "assistant", "text": "Silent greeting"}]
+    result = judge_report(plan, assess_report(plan, report, 0.1), "offline")
+    assert len(backchannel_requests) == 2
+    assert all("Silent greeting" not in p for _, p in backchannel_requests)
+    assert result["events"][0]["verdict"] == "inconclusive"
+
+
 def test_offline_backchannel_finds_unmarked_slot_before_judging(
     backchannel_requests, unjudged_backchannel
 ):
@@ -2379,16 +2457,20 @@ def _online_backchannel(plan, row):
     return controller
 
 
-def test_online_backchannel_reviews_played_speech_before_releasing_turn(monkeypatch):
+@pytest.mark.parametrize("online", [True, False])
+def test_backchannel_records_played_speech_before_releasing_turn(monkeypatch, online):
     from tau2.data_model.audio import audio_bytes_to_string
     from tau2.data_model.voice import TranscriptionResult
     from tau2.user.duplex_perception import PlayedAudioPerception
 
     plan = scenario(["proactive.backchannel"])
+    plan = plan.model_copy(update={"assistant_observation": "played_audio"})
     row = _backchannel_report([65, 66])["events"][0]
     for observation in row["observations"]:
         observation["text"] = ""
     controller = _online_backchannel(plan, row)
+    if not online:
+        controller.online_judge_model = None
     perception = PlayedAudioPerception("English")
     perception.observe(
         AssistantMessage(
@@ -2427,8 +2509,12 @@ def test_online_backchannel_reviews_played_speech_before_releasing_turn(monkeypa
     monkeypatch.setattr("tau2.utils.llm_utils.generate", judge)
     controller.advance_observation(9, False, perception=perception)
     controller.advance_observation(16, False, perception=perception)
-    assert len(prompts) == 1 and "I follow." in prompts[0]
-    assert controller.records[0]["backchannel_slots"][2]["hit"] is True
+    assert perception.snapshots[0]["decision_seconds"] == 16
+    if online:
+        assert len(prompts) == 1 and "I follow." in prompts[0]
+        assert controller.records[0]["backchannel_slots"][2]["hit"] is True
+    else:
+        assert prompts == []
 
     report = attach_asr_evidence(controller.report(), perception.snapshots)
 

@@ -587,7 +587,9 @@ class DuplexController:
         ):
             self.heard_reply = any(row["role"] == "user" for row in self.history)
             self.had_exchange |= self.heard_reply
-        if text:
+        # Played-audio history comes from perception snapshots. Even a silent
+        # initial tick can carry a nonempty framework greeting.
+        if text and self.scenario.assistant_observation == "proportional":
             if self.history and self.history[-1]["role"] == "assistant":
                 self.history[-1]["text"] += text
             else:
@@ -684,7 +686,7 @@ class DuplexController:
         row = self.active
         assert row is not None
         report = {"status": "complete", "events": [row]}
-        if perception is not None and self.online_judge_model:
+        if perception is not None:
             if any(o.get("speaking") for o in row["observations"]):
                 try:
                     perception.history(self.history, row["observation_end_seconds"])

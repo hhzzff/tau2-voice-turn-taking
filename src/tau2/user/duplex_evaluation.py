@@ -267,6 +267,34 @@ def _reviewable(row) -> bool:
     )
 
 
+def _played_history(row, snapshots):
+    """Rebuild the pre-turn dialogue from user turns and heard ASR prefixes."""
+    start = row["start_seconds"]
+    users = [entry for entry in row["prior_conversation"] if entry["role"] == "user"]
+    latest = {}
+    for snapshot in snapshots:
+        if (
+            not snapshot.get("error")
+            and "audio_start_seconds" in snapshot
+            and snapshot["audio_end_seconds"] <= start + 1e-6
+            and snapshot["decision_seconds"] <= start + 1e-6
+        ):
+            latest[snapshot["segment_id"]] = snapshot
+    heard = [
+        {
+            "role": "assistant",
+            "seconds": item["audio_start_seconds"],
+            "audio_end_seconds": item["audio_end_seconds"],
+            "text": item["transcript"],
+            "text_source": "asr_of_played_audio",
+            "segment_id": item["segment_id"],
+        }
+        for item in latest.values()
+        if item.get("transcript")
+    ]
+    return sorted(users + heard, key=lambda entry: entry.get("seconds", 0))[-60:]
+
+
 def attach_asr_evidence(report: dict, snapshots: list[dict]) -> dict:
     """Attach actual heard-audio hypotheses with explicit review boundaries.
 
@@ -283,13 +311,22 @@ def attach_asr_evidence(report: dict, snapshots: list[dict]) -> dict:
         start = row["start_seconds"]
         end = row["observation_end_seconds"]
 
+        if "prior_conversation" in row:
+            row["prior_conversation"] = _played_history(row, snapshots)
+
         def prefixes(boundary):
             latest = {}
             for snapshot in snapshots:
                 if (
                     not snapshot.get("error")
                     and start <= snapshot["audio_end_seconds"] <= boundary + 1e-6
-                    and snapshot["decision_seconds"] <= boundary + 1e-6
+                    and (
+                        snapshot["decision_seconds"] <= boundary + 1e-6
+                        or (
+                            row["event_id"] == "proactive.backchannel"
+                            and snapshot.get("audio_start_seconds", -1) >= start - 1e-6
+                        )
+                    )
                 ):
                     latest[snapshot["segment_id"]] = snapshot
             return list(latest.values())
@@ -360,6 +397,15 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
     rows = []
     for record in report["events"]:
         row = dict(record)
+        # Old recordings may lack perception.json. Never treat raw assistant
+        # messages (including silent placeholders) as heard dialogue.
+        if plan.assistant_observation == "played_audio" and "prior_conversation" in row:
+            row["prior_conversation"] = [
+                entry
+                for entry in row["prior_conversation"]
+                if entry["role"] != "assistant"
+                or entry.get("text_source") == "asr_of_played_audio"
+            ]
         row["verdict"] = "not_evaluated"
         if row["status"] != "error":
             row["reason"] = "The planned stimulus or observation window was incomplete."
