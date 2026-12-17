@@ -10,8 +10,10 @@ from pydantic import BaseModel, Field
 
 from tau2.data_model.audio import PCM_SAMPLE_RATE, AudioData, AudioEncoding, AudioFormat
 from tau2.data_model.message import UserMessage
+from tau2.data_model.voice import TranscriptionConfig
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
+    REVIEWABLE_EVENT_STATUSES,
     USER_INTERRUPTION_TYPES,
     terra_llm_args,
 )
@@ -148,16 +150,23 @@ class ContextReview:
             entry.update(status="error", error=type(error).__name__)
 
     def report(self):
+        """Return the current context state and the evidence-backed changes."""
         return {"model": self.model, "state": self.state, "deltas": self.deltas}
 
 
-def transcribe_turn(turn, folder, config):
+def transcribe_turn(turn, folder, config, *, end_seconds=None):
     """Transcribe the saved, played recording, including a truncated prefix."""
     from tau2.voice.transcription.transcribe import transcribe_audio
 
     try:
         with wave.open(str(folder / turn["audio_file"]), "rb") as audio:
-            data = audio.readframes(audio.getnframes())
+            frames = audio.getnframes()
+            if end_seconds is not None:
+                frames = min(
+                    frames,
+                    round((end_seconds - turn["start_seconds"]) * PCM_SAMPLE_RATE),
+                )
+            data = audio.readframes(frames)
         result = transcribe_audio(AudioData(data=data, format=PCM_FORMAT), config)
         if result.error:
             turn["transcription_status"] = "error"
@@ -166,6 +175,40 @@ def transcribe_turn(turn, folder, config):
             turn["transcription_status"] = "available" if turn["text"] else "empty"
     except Exception:
         turn["transcription_status"] = "error"
+
+
+def _turns_through_boundary(dialogue, boundary, evidence_dir):
+    """Return delivered turns and transcribed assistant audio up to a boundary."""
+    turns = []
+    for original in dialogue.get("turns", []):
+        if original["end_seconds"] <= boundary + 1e-6:
+            turns.append(original)
+            continue
+        if (
+            original["speaker"] != "assistant"
+            or original["start_seconds"] >= boundary
+            or not evidence_dir
+            or not original.get("audio_file")
+        ):
+            continue
+        turn = dict(
+            original,
+            end_seconds=boundary,
+            complete=False,
+        )
+        turn.pop("text", None)
+        transcribe_turn(
+            turn,
+            Path(evidence_dir),
+            TranscriptionConfig.model_validate(
+                dialogue.get("transcription_config", {})
+            ),
+            end_seconds=boundary,
+        )
+        # The full WAV includes later speech. Only give the judge the prefix ASR.
+        turn.pop("audio_file")
+        turns.append(turn)
+    return sorted(turns, key=lambda turn: turn["start_seconds"])
 
 
 class DeliveredDialogue:
@@ -260,6 +303,9 @@ class DeliveredDialogue:
             self._finish(turn, complete=True)
             self._assistant = None
         else:
+            offset = round((start - turn["start_seconds"]) * PCM_SAMPLE_RATE) * 2
+            if offset > len(turn["pcm"]):
+                turn["pcm"].extend(bytes(offset - len(turn["pcm"])))
             turn["pcm"].extend(self._audio(chunk))
 
     def user(self, chunk, turn, now, *, complete, stopped=False):
@@ -299,13 +345,14 @@ class DeliveredDialogue:
         self._user = self._assistant = None
 
     def report(self):
+        """Return delivered turns and the settings needed to reassess the audio."""
         result = {"turns": self.turns, "transcription_config": self.config.model_dump()}
         if self.context:
             result["context"] = self.context.report()
         return result
 
 
-def judge_interruption(row, dialogue, model):
+def judge_interruption(row, dialogue, model, evidence_dir=None):
     """Judge whether the assistant yielded and fulfilled the sampled request."""
     target = row.get("user_interruption")
     if not target:
@@ -321,13 +368,16 @@ def judge_interruption(row, dialogue, model):
         )
         return
     boundary = row.get("observation_end_seconds", row["end_seconds"])
-    delivered = dialogue.get("turns", [])
-    reply = _reply_for(row, delivered)
-    turns = [
-        turn
-        for turn in delivered
-        if turn["end_seconds"] <= boundary + 1e-6 or turn is reply
-    ]
+    if row["status"] == "observation_interrupted":
+        turns = _turns_through_boundary(dialogue, boundary, evidence_dir)
+    else:
+        delivered = dialogue.get("turns", [])
+        reply = _reply_for(row, delivered)
+        turns = [
+            turn
+            for turn in delivered
+            if turn["end_seconds"] <= boundary + 1e-6 or turn is reply
+        ]
     try:
         judgment = ask_judge(
             model,
@@ -403,7 +453,7 @@ def _unscored(schema, reason):
 
 def _reply_for(row, turns):
     """Select the first assistant response once the event's opportunity opens."""
-    if row.get("status") not in {"observed", "observation_interrupted"}:
+    if row.get("status") not in REVIEWABLE_EVENT_STATUSES:
         return None
     key = row["event_id"]
     start = row["start_seconds"]
@@ -414,7 +464,22 @@ def _reply_for(row, turns):
         response_start = row["marker_seconds"]
     elif key == "turn_taking.handoff":
         response_start = end
-    for turn in sorted(turns, key=lambda entry: entry["start_seconds"]):
+    ordered = sorted(turns, key=lambda entry: entry["start_seconds"])
+    if EVENT_CATALOG[key].family == "interruption":
+        complete_replies = [
+            turn
+            for turn in ordered
+            if turn["speaker"] == "assistant"
+            and end - 1e-6 <= turn["start_seconds"] < boundary
+            and turn["complete"]
+            and not (
+                row["status"] == "observation_interrupted"
+                and turn["end_seconds"] > boundary + 1e-6
+            )
+        ]
+        if complete_replies:
+            return complete_replies[0]
+    for turn in ordered:
         if turn["speaker"] != "assistant":
             continue
         if not response_start - 1e-6 <= turn["start_seconds"] < boundary:

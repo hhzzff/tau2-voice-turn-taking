@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from tau2.data_model.audio import PCM_SAMPLE_RATE as RATE
-from tau2.user.duplex_events import terra_llm_args
+from tau2.user.duplex_events import REVIEWABLE_EVENT_STATUSES, terra_llm_args
 from tau2.user.rejection_plan import REJECTION_TARGETS, RejectionPlan
 
 
@@ -447,10 +447,7 @@ def observed_targets(plan, report):
             if schedule.full and key in REJECTION_TARGETS
             else None
         )
-        if (
-            row["status"] in {"observed", "observation_interrupted"}
-            and (key, state) in expected
-        ):
+        if row["status"] in REVIEWABLE_EVENT_STATUSES and (key, state) in expected:
             observed.setdefault((key, state), row)
 
     required = [pair for pair in expected if pair[0] in REJECTION_TARGETS]

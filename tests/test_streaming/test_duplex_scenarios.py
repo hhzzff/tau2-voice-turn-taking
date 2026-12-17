@@ -1275,6 +1275,11 @@ def test_unfinished_itinerary_defers_ask_but_accepts_relevant_update(
     )
 
     def generate(**kwargs):
+        if kwargs["call_name"] == "duplex_fact_grounding":
+            return AssistantMessage(
+                role="assistant",
+                content='{"grounded":true,"reason":"The entrance is explicitly named."}',
+            )
         payload = json.loads(kwargs["messages"][0].content.splitlines()[-1])
         assert payload["pending_user_requests"][0]["text"] == request
         return AssistantMessage(role="assistant", content=proposal.model_dump_json())
@@ -1315,8 +1320,9 @@ def test_unfinished_itinerary_defers_ask_but_accepts_relevant_update(
 
 
 @pytest.mark.parametrize("event_id", ["interruption.fact", "interruption.user"])
+@pytest.mark.parametrize("fact_grounded", [True, False])
 def test_fact_needs_a_current_heard_quote_even_without_pending_requests(
-    monkeypatch, tmp_path, event_id
+    monkeypatch, tmp_path, event_id, fact_grounded
 ):
     plan = next(
         candidate
@@ -1345,6 +1351,18 @@ def test_fact_needs_a_current_heard_quote_even_without_pending_requests(
     )
 
     def generate(**kwargs):
+        if kwargs["call_name"] == "duplex_fact_grounding":
+            return AssistantMessage(
+                role="assistant",
+                content=json.dumps(
+                    {
+                        "grounded": fact_grounded,
+                        "reason": "The entrance is specifically identified."
+                        if fact_grounded
+                        else "The assistant mentioned an unspecified entrance.",
+                    }
+                ),
+            )
         prompt = kwargs["messages"][0].content
         assert "invent the new fact only in the decision" in prompt
         payload = json.loads(prompt.splitlines()[-1])
@@ -1360,7 +1378,11 @@ def test_fact_needs_a_current_heard_quote_even_without_pending_requests(
         update={
             "interruption_timing": {
                 "cause": "changes_remaining_answer",
-                "heard_quote": "Use the east entrance",
+                "heard_quote": (
+                    "Use the east entrance"
+                    if fact_grounded
+                    else "Use the accessible entrance"
+                ),
                 "cost_of_waiting": "The route would start from a blocked entrance.",
             }
         }
@@ -1369,10 +1391,10 @@ def test_fact_needs_a_current_heard_quote_even_without_pending_requests(
     assert user._decide(10) is None
 
     c.observe(10.2, True, " Use the east entrance, then follow the ramp.")
-    assert user._decide(10.2) == proposal
+    assert user._decide(10.2) == (proposal if fact_grounded else None)
     c.observe(13, True, "")
     assert user._decide(13) is None
-    assert event_id in c.pending
+    assert c.decisions[-2]["accepted"] is fact_grounded
 
 
 def test_quiet_item_bearing_audio_cannot_end_the_recording(monkeypatch, tmp_path):
@@ -1503,6 +1525,11 @@ def test_all_event_types_execute_from_runtime_model_actions(
     venue_clue = "去香山公园吧。"
 
     def decide(**kwargs):
+        if kwargs["call_name"] == "duplex_fact_grounding":
+            return AssistantMessage(
+                role="assistant",
+                content='{"grounded":true,"reason":"The update concerns the named place."}',
+            )
         payload = json.loads(kwargs["messages"][0].content[len(RUNTIME_POLICY) + 1 :])
         pending = payload["pending_events"]
         if not pending:
@@ -2117,7 +2144,6 @@ def test_task_anomaly_requires_trigger_and_reviews_evidence_before_repair(monkey
     assert report["events"][0]["review_basis"] == "evidence_before_user_repair"
     assert report["third_party_retest_pending"]
     assert not c.allowed(DuplexDecision(action="finish", reason="Finish"), False)
-
     heard_before_repair = {
         "segment_id": 1,
         "audio_end_seconds": 3.2,
@@ -2143,6 +2169,117 @@ def test_task_anomaly_requires_trigger_and_reviews_evidence_before_repair(monkey
 
     monkeypatch.setattr("tau2.utils.llm_utils.generate", generate)
     assert judge_report(plan, report, "test-judge")["events"][0]["verdict"] == "fail"
+
+
+def test_third_runtime_anomaly_stops_without_playing_a_repair(monkeypatch, tmp_path):
+    plan = scenario(["rejection.third_party"])
+    user = build_dynamic_user(
+        plan, tmp_path, AudioNativeConfig(), "nova", "onyx", "tts"
+    )
+    state = user.get_init_state()
+    controller = user.controller
+    controller.observe(1, True, "The museum is open on Mondays.")
+    anomaly = AssistantAnomaly(
+        general_type="wrong",
+        reason="The assistant gave the wrong opening day.",
+        evidence=[
+            {
+                "speaker": "assistant",
+                "seconds": 0.8,
+                "quote": "The museum is open on Mondays.",
+            }
+        ],
+    )
+    key = controller.identify_anomaly(anomaly, controller.history, 1)
+    assert key is not None
+    for previous_key in (("earlier", 1), ("earlier", 2)):
+        assert not controller.irritation.record(
+            previous_key, 1, {"general_type": "wrong", "evidence": []}
+        )
+
+    proposal = DuplexRuntimeDecision(
+        action="repair",
+        text="That is incorrect. Please check the opening days.",
+        reason="Correct the opening day.",
+        anomaly=anomaly,
+    )
+    monkeypatch.setattr(
+        "tau2.user.duplex_scenario_user.generate",
+        lambda **kwargs: AssistantMessage(
+            role="assistant", content=proposal.model_dump_json()
+        ),
+    )
+    user.assistant_speaking = False
+
+    decision = user._decide(4)
+    assert decision.action == "finish"
+    assert controller.irritation.report()["score"] == 3
+    assert controller.report()["status"] == "skipped"
+    assessment = assess_report(plan, controller.report(), controller.dt)
+    assert assessment["status"] == "skipped"
+    assert assessment["events"][0]["verdict"] == "not_evaluated"
+    assert assessment["irritation"]["score"] == 3
+
+    user.pending_decision = decision
+    stop_chunk, _ = user._generate_full_duplex_voice_message(None, state)
+    assert user.is_stop(stop_chunk)
+
+
+def test_irritation_resets_after_confirmed_repair(monkeypatch, tmp_path):
+    user = build_dynamic_user(
+        scenario(["interruption.ask"]),
+        tmp_path,
+        AudioNativeConfig(),
+        "nova",
+        "onyx",
+        "tts",
+    )
+    user.get_init_state()
+    controller = user.controller
+    controller.observe(1, True, "The museum opens on Mondays.")
+    anomaly = AssistantAnomaly(
+        general_type="wrong",
+        evidence=[
+            {
+                "speaker": "assistant",
+                "seconds": 1 - controller.dt,
+                "quote": "The museum opens on Mondays.",
+            }
+        ],
+        reason="The opening day is incorrect.",
+    )
+    key = controller.identify_anomaly(anomaly, controller.history, 1)
+    assert key is not None
+    repair = DuplexRuntimeDecision(
+        action="repair",
+        anomaly=anomaly,
+        text="Please check when the museum opens.",
+        reason="Ask the assistant to correct its answer.",
+    )
+    controller.begin(repair, 2, 1, 1, False, anomaly_key=key)
+    controller.observe(2.2, False, "", user_speaking=True)
+    controller.observe(4, True, "I checked. The museum opens on Tuesdays.")
+    decision = DuplexRuntimeDecision(action="wait", reason="Listen.")
+
+    def generate(**kwargs):
+        return AssistantMessage(role="assistant", content=decision.model_dump_json())
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", generate)
+    user._decide(6)
+    assert controller.irritation.consecutive == 1
+    decision = DuplexRuntimeDecision(
+        action="wait",
+        reason="The opening day has been corrected.",
+        answered_requests=[
+            {
+                "request_seconds": 2,
+                "assistant_quote": "The museum opens on Tuesdays.",
+            }
+        ],
+    )
+    user._decide(6)
+    assert controller.irritation.consecutive == 0
+    assert controller.irritation.score == 1
 
 
 @pytest.mark.parametrize("replies_again", [False, True])

@@ -33,6 +33,7 @@ Trigger = Literal["assistant_speaking", "assistant_silent", "any"]
 Speaker = Literal["primary", "background", "noise"]
 SUPPLEMENTAL_PROACTIVE_EVENTS = ("proactive.backchannel", "proactive.completion")
 USER_INTERRUPTION_EVENT = "interruption.user"
+REVIEWABLE_EVENT_STATUSES = frozenset({"observed", "observation_interrupted"})
 
 USER_INTERRUPTION_TYPES = {
     "answer": {
@@ -470,6 +471,13 @@ class InterruptionTiming(BaseModel):
     ]
     heard_quote: str = Field(min_length=1)
     cost_of_waiting: str = Field(min_length=1)
+
+
+class FactGrounding(BaseModel):
+    """Whether a new fact concerns the specific point the assistant just made."""
+
+    grounded: bool
+    reason: str = Field(min_length=1)
 
 
 class RequestResolution(BaseModel):

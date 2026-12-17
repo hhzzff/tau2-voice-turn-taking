@@ -305,6 +305,8 @@ uv run python -m experiments.tau_voice.duplex_bench run --scenario data/simulati
 
 Terra 从听到的内容和时序识别一般异常（感知、内容、表达、交互），以及已触发的打断和 Rejection 任务中的异常。报告保存识别依据和实际播放的反应。同一事件可以同时带一般异常和任务异常标签。
 
+每个已识别的助手异常计入独立的 `irritation.score`，不并入双工事件得分。收到助手后续完整回复后若未发现新的异常，连续计数清零，累计分保留。第三次连续异常会计分并跳过当前任务，不播出第三次纠正。运行状态、跳过原因和每次异常证据保存在 `events.json` 与 `assessment.json`。主动跳过的运行以状态 `skipped` 结束，尚未观察到的事件保持 `not_evaluated`。
+
 响应时限 `response_timeout_seconds` 默认为 8 秒，从明确请求播完起算。超时仍没有首段助手语音可标为不响应，随后观察到迟到的首段回应时可以更新为响应过晚。
 
 用户因异常插话补救时，对应的打断或 Rejection 事件可能提前结束观察，记为 `observation_interrupted`。评审使用补救开始前的音频活动和 ASR，原定观察时长可以提前截止。已有证据足以判断时给出通过或失败，证据不足时记为 `inconclusive`。用户的补救仅标记取证边界。跨轮记忆和主动任务仍使用各自的观察条件。

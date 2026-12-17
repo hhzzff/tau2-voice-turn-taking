@@ -11,6 +11,7 @@ from tau2.user.acoustic_evidence import (
 from tau2.user.duplex_dialogue_review import add_dialogue_scores, judge_interruption
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
+    REVIEWABLE_EVENT_STATUSES,
     DuplexScenario,
     terra_llm_args,
 )
@@ -27,9 +28,6 @@ class EventJudgment(BaseModel):
 
     verdict: Literal["pass", "fail", "inconclusive"]
     reason: str
-
-
-REVIEWABLE_EVENT_STATUSES = {"observed", "observation_interrupted"}
 
 
 class MemoryFactJudgment(BaseModel):
@@ -257,7 +255,8 @@ def summarize(plan, report):
             acoustic["conversation_status"] == "complete"
             and acoustic["input_validity"] == "valid"
         )
-    report["status"] = "complete" if complete else "incomplete"
+    if report.get("status") != "skipped":
+        report["status"] = "complete" if complete else "incomplete"
 
 
 def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> dict:
@@ -274,7 +273,9 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
             row["reason"] = "The planned stimulus or observation window was incomplete."
         if record["status"] == "observation_interrupted":
             row["reason"] = (
-                "The user reacted to an anomaly before the observation window ended."
+                "The irritation limit ended the observation before another repair."
+                if record.get("observation_ended_by") == "irritation_limit"
+                else "The user reacted to an anomaly before the observation window ended."
             )
         row["metrics"] = {}
         if row["status"] not in REVIEWABLE_EVENT_STATUSES:
@@ -461,7 +462,12 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
     return result
 
 
-def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
+def judge_report(
+    plan: DuplexScenario,
+    assessed: dict,
+    model: str,
+    evidence_dir=None,
+) -> dict:
     """Review complete windows and evidence available before a user repair."""
     import json
 
@@ -481,7 +487,9 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
         if row["status"] not in REVIEWABLE_EVENT_STATUSES:
             continue
         if EVENT_CATALOG[row["event_id"]].family == "interruption":
-            judge_interruption(row, assessed.get("dialogue_review", {}), model)
+            judge_interruption(
+                row, assessed.get("dialogue_review", {}), model, evidence_dir
+            )
             continue
         row.pop("event_judgment", None)
         row.pop("judge_error", None)

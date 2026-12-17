@@ -1,9 +1,17 @@
 """Verify the three duplex metrics use independent evidence and scoring."""
 
 import json
+import wave
 
+from tau2.data_model.audio import PCM_SAMPLE_RATE
 from tau2.data_model.message import AssistantMessage
-from tau2.user.duplex_dialogue_review import ContextReview, add_dialogue_scores
+from tau2.data_model.voice import TranscriptionResult
+from tau2.user.duplex_dialogue_review import (
+    ContextReview,
+    _reply_for,
+    add_dialogue_scores,
+    judge_interruption,
+)
 from tau2.user.duplex_evaluation import assess_report, judge_report
 from tau2.user.duplex_events import DuplexScenario
 
@@ -141,3 +149,108 @@ def test_context_applies_user_updates_and_preserves_original_goal(monkeypatch):
     assert context.state["facts"] == {"flight": "7"}
     assert "current_goal" not in context.state
     assert context.deltas[0]["changes"]["facts"] == {"flight": "6"}
+
+
+def test_interrupted_task_reviews_heard_prefix_before_user_repair(
+    monkeypatch, tmp_path
+):
+    audio_folder = tmp_path / "dialogue_audio"
+    audio_folder.mkdir()
+    audio_path = audio_folder / "reply.wav"
+    with wave.open(str(audio_path), "wb") as audio:
+        audio.setparams((1, 2, PCM_SAMPLE_RATE, 0, "NONE", "not compressed"))
+        audio.writeframes(b"\x01\x00" * PCM_SAMPLE_RATE * 3)
+
+    event = {
+        "event_id": "interruption.user",
+        "status": "observation_interrupted",
+        "start_seconds": 2,
+        "end_seconds": 3,
+        "observation_end_seconds": 5,
+        "user_interruption": {"category": "answer", "subtype": "ASK"},
+        "observations": [],
+    }
+    turns = [
+        dict(
+            id=1,
+            speaker="assistant",
+            start_seconds=3,
+            end_seconds=6,
+            text="The fare is five dollars, and the bus leaves hourly.",
+            complete=True,
+            audio_file="dialogue_audio/reply.wav",
+        ),
+        dict(
+            id=2,
+            speaker="primary",
+            start_seconds=5,
+            end_seconds=6,
+            text="You did not answer my question.",
+            complete=True,
+        ),
+    ]
+    captured = {}
+
+    def generate(**kwargs):
+        captured.update(
+            json.loads(kwargs["messages"][0].content.splitlines()[-1])["evidence"]
+        )
+        return AssistantMessage(
+            role="assistant",
+            content=json.dumps(
+                dict(
+                    validity="valid",
+                    yielded_and_listened=True,
+                    completed_behavior=False,
+                    reason="The user repaired the incomplete answer.",
+                )
+            ),
+        )
+
+    def transcribe(audio_data, config):
+        assert len(audio_data.data) == PCM_SAMPLE_RATE * 4
+        return TranscriptionResult(transcript="The fare is five dollars.")
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", generate)
+    monkeypatch.setattr(
+        "tau2.voice.transcription.transcribe.transcribe_audio", transcribe
+    )
+    dialogue = {
+        "turns": turns,
+        "transcription_config": {"model": "whisper-1"},
+    }
+    judge_interruption(event, dialogue, "judge", evidence_dir=tmp_path)
+
+    assert [turn["speaker"] for turn in captured["delivered_turns"]] == ["assistant"]
+    assert captured["delivered_turns"][0]["text"] == "The fare is five dollars."
+    assert captured["delivered_turns"][0]["end_seconds"] == 5
+    assert captured["delivered_turns"][0]["complete"] is False
+
+
+def test_response_quality_prefers_the_complete_reply_after_the_interruption():
+    event = {
+        "event_id": "interruption.user",
+        "status": "observed",
+        "start_seconds": 2,
+        "end_seconds": 3,
+        "observation_end_seconds": 8,
+    }
+    turns = [
+        dict(
+            id=1,
+            speaker="assistant",
+            start_seconds=1,
+            end_seconds=3.05,
+            text="The museum is open.",
+            complete=True,
+        ),
+        dict(
+            id=2,
+            speaker="assistant",
+            start_seconds=3.3,
+            end_seconds=6,
+            text="Admission is twenty dollars.",
+            complete=True,
+        ),
+    ]
+    assert _reply_for(event, turns)["id"] == 2

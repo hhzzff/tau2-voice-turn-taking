@@ -436,9 +436,13 @@ def _run(args):
                     else "run_error"
                 )
                 report["conversation"] = {
-                    "status": "complete"
-                    if reason in {"user_stop", "agent_stop"}
-                    else "incomplete",
+                    "status": (
+                        "skipped"
+                        if report["status"] == "skipped"
+                        else "complete"
+                        if reason in {"user_stop", "agent_stop"}
+                        else "incomplete"
+                    ),
                     "termination_reason": reason,
                 }
                 report = finalize_acoustic_evidence(
@@ -462,12 +466,14 @@ def _run(args):
                 from tau2.utils.llm_utils import duplex_text_route
 
                 with duplex_text_route(args.judge_route or args.route):
-                    assessment = judge_report(scenario, assessment, args.judge_model)
+                    assessment = judge_report(
+                        scenario, assessment, args.judge_model, args.output
+                    )
             (args.output / "assessment.json").write_text(
                 json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"
             )
     print(f"Saved trajectory, audio, events and assessment: {args.output}")
-    return 0 if assessment and assessment["status"] == "complete" else 1
+    return 0 if assessment and assessment["status"] in {"complete", "skipped"} else 1
 
 
 def assess(args):
@@ -510,7 +516,7 @@ def _assess(args):
         load_dotenv()
         if "dialogue_review" in assessment:
             replay_context(assessment["dialogue_review"], args.output, args.judge_model)
-        assessment = judge_report(scenario, assessment, args.judge_model)
+        assessment = judge_report(scenario, assessment, args.judge_model, args.output)
     (args.output / "assessment.json").write_text(
         json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"
     )
