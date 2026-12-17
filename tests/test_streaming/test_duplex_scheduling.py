@@ -22,14 +22,7 @@ from tau2.user.duplex_events import DuplexScenario
 # At 100 ms per tick the assistant speaks in ticks [20, 40) and [64, 80)
 # of every 16 s slot, irrespective of the user's proposals or actual output.
 OVERLAP = [
-    "interruption.follow_up",
-    "interruption.denial",
-    "interruption.repeat_request",
-    "interruption.topic_switch",
-    "interruption.correction",
-    "interruption.impatience",
-    "interruption.shut_up",
-    "interruption.clarification",
+    "interruption.user",
     "rejection.backchannel",
     "rejection.noise",
 ]
@@ -68,10 +61,7 @@ def scheduled_decision(payload, either_while_speaking):
     if event in PREPARE and event not in payload["prepared_events"] and elapsed < 10:
         return {"action": "prepare_event", "event_id": event, "text": PREPARE[event]}
     if slot < len(payload["executed_events"]):
-        if (
-            event in {"rejection.backchannel", "interruption.shut_up"}
-            and 48 <= elapsed < 53
-        ):
+        if event == "rejection.backchannel" and 48 <= elapsed < 53:
             return {"action": "speak", "text": "A different question."}
         noise_probe = 55
         if event == "rejection.noise" and noise_probe <= elapsed < noise_probe + 5:
@@ -119,7 +109,7 @@ def scheduled_decision(payload, either_while_speaking):
     scope="module", params=[False, True], ids=["quiet-floor", "speaking-floor"]
 )
 def continuous_session(request, tmp_path_factory):
-    """Run all actions on one clock, sharing that recording across all 22 checks."""
+    """Run all actions on one clock, sharing that recording across event checks."""
     either_while_speaking = request.param
     tmp_path = tmp_path_factory.mktemp("continuous-scheduling")
     monkeypatch = pytest.MonkeyPatch()
@@ -167,6 +157,7 @@ def continuous_session(request, tmp_path_factory):
     plan = DuplexScenario(
         selected_events=ORDER,
         event_order=ORDER,
+        seed=2,  # Sample ASK so this audio-only fixture does not require a FACT quote.
         language="English",
         assistant_observation="proportional",
         decision_interval_seconds=0.2,

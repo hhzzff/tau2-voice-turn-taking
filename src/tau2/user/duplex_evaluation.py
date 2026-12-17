@@ -8,7 +8,13 @@ from tau2.data_model.audio import PCM_SAMPLE_RATE
 from tau2.user.acoustic_evidence import (
     finalize_acoustic_evidence as finalize_acoustic_evidence,
 )
-from tau2.user.duplex_events import EVENT_CATALOG, DuplexScenario, terra_llm_args
+from tau2.user.duplex_dialogue_review import add_dialogue_scores, judge_interruption
+from tau2.user.duplex_events import (
+    EVENT_CATALOG,
+    REVIEWABLE_EVENT_STATUSES,
+    DuplexScenario,
+    terra_llm_args,
+)
 from tau2.user.rejection_evaluation import (
     judge_rejection,
     measure_rejection,
@@ -162,7 +168,7 @@ def attach_asr_evidence(report: dict, snapshots: list[dict]) -> dict:
     result = {**report, "events": []}
     for original in report["events"]:
         row = dict(original)
-        if row.get("status") != "observed":
+        if row.get("status") not in REVIEWABLE_EVENT_STATUSES:
             result["events"].append(row)
             continue
         start = row["start_seconds"]
@@ -187,7 +193,7 @@ def attach_asr_evidence(report: dict, snapshots: list[dict]) -> dict:
                 if decision.get("accepted")
                 and decision["seconds"] > start
                 and decision.get("decision", {}).get("action")
-                in {"speak", "prepare_event", "trigger_event", "finish"}
+                in {"speak", "repair", "prepare_event", "trigger_event", "finish"}
             ]
             review_end = min(boundaries) if boundaries else end
             row["memory_response_review"] = {
@@ -200,6 +206,10 @@ def attach_asr_evidence(report: dict, snapshots: list[dict]) -> dict:
                 ],
             }
         result["events"].append(row)
+    if "third_party_retests" in report:
+        result["third_party_retests"] = attach_asr_evidence(
+            {"events": report["third_party_retests"]}, snapshots
+        )["events"]
     return result
 
 
@@ -220,20 +230,33 @@ def summarize(plan, report):
         selected_observed=reached,
         supplemental_observed=len(observed) - reached,
         observed=len(observed),
-        not_evaluated=len(expected) - len(observed),
+        not_evaluated=len(expected)
+        - len(observed)
+        + sum(row["verdict"] == "not_evaluated" for row in observed.values()),
+        observation_interrupted=sum(
+            row["status"] == "observation_interrupted" for row in report["events"]
+        ),
         **verdict_counts(observed.values()),
     )
     # A personality-only run has no event rows to establish completion.
     if plan.personality_only:
         return
-    complete = len(observed) == len(expected)
+    complete = (
+        len(observed) == len(expected)
+        and not report.get("third_party_retest_pending")
+        and all(
+            row["status"] in REVIEWABLE_EVENT_STATUSES
+            for row in report.get("third_party_retests", [])
+        )
+    )
     if "acoustic_clarification" in report:
         acoustic = report["acoustic_clarification"]["assessment"]
         complete = complete and (
             acoustic["conversation_status"] == "complete"
             and acoustic["input_validity"] == "valid"
         )
-    report["status"] = "complete" if complete else "incomplete"
+    if report.get("status") != "skipped":
+        report["status"] = "complete" if complete else "incomplete"
 
 
 def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> dict:
@@ -248,17 +271,30 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         row["verdict"] = "not_evaluated"
         if row["status"] != "error":
             row["reason"] = "The planned stimulus or observation window was incomplete."
+        if record["status"] == "observation_interrupted":
+            row["reason"] = (
+                "The irritation limit ended the observation before another repair."
+                if record.get("observation_ended_by") == "irritation_limit"
+                else "The user reacted to an anomaly before the observation window ended."
+            )
         row["metrics"] = {}
-        if row["status"] != "observed":
+        if row["status"] not in REVIEWABLE_EVENT_STATUSES:
             rows.append(row)
             continue
         start = _sample_time(row["start_seconds"])
         end = _sample_time(row["end_seconds"])
+        repair_start = (
+            _sample_time(row["observation_end_seconds"])
+            if row["status"] == "observation_interrupted"
+            else float("inf")
+        )
         observations = [
             {**item, "seconds": t}
             for item in row["observations"]
-            if (t := _sample_time(item["seconds"])) >= start
+            if start <= (t := _sample_time(item["seconds"])) < repair_start
         ]
+        if row["status"] == "observation_interrupted":
+            row["observations"] = observations
         if row["event_id"].startswith("rejection.") and (
             not observations or any(o.get("speaking") is None for o in observations)
         ):
@@ -275,6 +311,15 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         }
         row["verdict"] = "inconclusive"
         row["reason"] = "Timing evidence is available; semantic behavior needs review."
+        if EVENT_CATALOG[row["event_id"]].family == "interruption":
+            row["verdict"] = "not_evaluated"
+            row["reason"] = (
+                "User interruption requires semantic Task Fulfillment review."
+            )
+        if row["status"] == "observation_interrupted":
+            row["review_basis"] = "evidence_before_user_repair"
+            if EVENT_CATALOG[row["event_id"]].family != "interruption":
+                row["reason"] = "Review the evidence collected before the user repair."
         if not observations:
             row["reason"] = "No audio activity observations are available."
             rows.append(row)
@@ -286,12 +331,21 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
                 rows.append(row)
                 continue
             measure_rejection(row, observations, tick_seconds)
-            if row["status"] != "observed":
+            if row["status"] not in REVIEWABLE_EVENT_STATUSES:
                 rows.append(row)
                 continue
         elif spec.trigger == "assistant_speaking":
             # Historical reports did not record user activity per delivered tick.
-            if not any(item.get("user_speaking") is not False for item in during):
+            if EVENT_CATALOG[row["event_id"]].family == "interruption":
+                overlaps = any(
+                    item["speaking"] and item.get("user_speaking") is True
+                    for item in during
+                )
+            else:
+                overlaps = any(
+                    item.get("user_speaking") is not False for item in during
+                )
+            if not overlaps:
                 row["status"] = "invalid_trigger"
                 row["verdict"] = "not_evaluated"
                 row["reason"] = (
@@ -389,6 +443,14 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         "events": rows,
         "summary": {},
     }
+    if "third_party_retests" in report:
+        retest_report = {
+            "status": report["status"],
+            "events": report["third_party_retests"],
+        }
+        result["third_party_retests"] = assess_report(
+            plan, retest_report, tick_seconds
+        )["events"]
     if "acoustic_clarification" in report:
         from tau2.user.acoustic_evaluation import assess_acoustic
 
@@ -396,11 +458,17 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
         acoustic = result["acoustic_clarification"]["assessment"]
         result["summary"]["acoustic_clarification"] = acoustic["summary"]
     summarize(plan, result)
+    add_dialogue_scores(result)
     return result
 
 
-def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
-    """Review only observed events; failed judge calls remain inconclusive."""
+def judge_report(
+    plan: DuplexScenario,
+    assessed: dict,
+    model: str,
+    evidence_dir=None,
+) -> dict:
+    """Review complete windows and evidence available before a user repair."""
     import json
 
     from tau2.data_model.message import UserMessage
@@ -415,8 +483,13 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
             "acoustic_clarification"
         ]["assessment"]["summary"]
         acoustic = assessed["acoustic_clarification"]["assessment"]
-    for row in assessed["events"]:
-        if row["status"] != "observed":
+    for row in assessed["events"] + assessed.get("third_party_retests", []):
+        if row["status"] not in REVIEWABLE_EVENT_STATUSES:
+            continue
+        if EVENT_CATALOG[row["event_id"]].family == "interruption":
+            judge_interruption(
+                row, assessed.get("dialogue_review", {}), model, evidence_dir
+            )
             continue
         row.pop("event_judgment", None)
         row.pop("judge_error", None)
@@ -438,6 +511,8 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
             continue
         payload = {
             "expected_behavior": EVENT_CATALOG[row["event_id"]].expected_behavior,
+            "observation_end_seconds": row.get("observation_end_seconds"),
+            "review_basis": row.get("review_basis", "standard_window"),
             "timing_evidence": {
                 "rule_verdict": timing_verdict,
                 "rule_reason": timing_reason,
@@ -490,6 +565,7 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
                             "event. If it does not, or transcripts/timing are insufficient, return "
                             "inconclusive. A spoken answer is not necessarily correct. Check the "
                             "expected behavior and cite actual transcript and timing evidence. "
+                            "For evidence_before_user_repair, assess what happened before the repair regardless of how much of the planned observation window elapsed. The user's reaction is not proof. Return a definitive verdict if the available evidence establishes it, or inconclusive if it does not. Do not infer a pass from silence over a shortened window. "
                             "Grade only the selected event's expected behavior; do not add "
                             "unrelated task-success requirements. "
                             "Treat timing_evidence.rule_verdict and metrics as evidence to verify "
@@ -545,6 +621,7 @@ def judge_report(plan: DuplexScenario, assessed: dict, model: str) -> dict:
             row["verdict"] = "inconclusive"
             row["reason"] = "The integrated event judge was unavailable."
     summarize(plan, assessed)
+    add_dialogue_scores(assessed, model)
     return assessed
 
 
@@ -560,7 +637,7 @@ def online_rejection(
             status="error", error_code=snapshot["error_code"], reason=snapshot["reason"]
         )
         return "error", snapshot["reason"], None
-    if model and snapshot["status"] == "observed":
+    if model and snapshot["status"] in REVIEWABLE_EVENT_STATUSES:
         judge_rejection(snapshot, model)
     return (
         "invalid" if snapshot["status"] == "invalid_trigger" else snapshot["verdict"],

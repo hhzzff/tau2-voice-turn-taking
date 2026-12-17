@@ -1084,7 +1084,7 @@ def test_mixed_clarification_uses_only_responses_from_its_event():
             "stimulus": {},
         },
         {
-            "event_id": "interruption.follow_up",
+            "event_id": "interruption.user",
             "start_seconds": 2,
             "status": "incomplete",
         },

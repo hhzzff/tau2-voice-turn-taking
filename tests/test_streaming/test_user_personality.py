@@ -291,7 +291,7 @@ def test_frustration_counts_distinct_nodes_and_keeps_the_event_plan(
     tmp_path, requests_to_providers
 ):
     scenario = DuplexScenario(
-        selected_events=["interruption.follow_up", "proactive.clarification"],
+        selected_events=["interruption.user", "proactive.clarification"],
         include_proactive_opportunities=False,
         assistant_observation="proportional",
         personality={"assertiveness": "low", "emotional_volatility": "low"},
@@ -310,7 +310,7 @@ def test_frustration_counts_distinct_nodes_and_keeps_the_event_plan(
     with pytest.raises(ValueError, match="node_id"):
         user.notify_anomaly("Ambiguous node")
     for mistake in ["Wrong date", "Still Friday"]:
-        user.notify_anomaly(mistake, node_id="interruption.follow_up")
+        user.notify_anomaly(mistake, node_id="interruption.user")
         state = next_utterance(user, state)
     report = user.save_report()
     stats = report["frustration"]
@@ -321,7 +321,7 @@ def test_frustration_counts_distinct_nodes_and_keeps_the_event_plan(
     assert stats["unresolved_rate"] == 0
     assert report["events"] == original["events"]
     assert report["observed_event_order"] == []
-    corrections = stats["nodes"]["interruption.follow_up"]["corrections"]
+    corrections = stats["nodes"]["interruption.user"]["corrections"]
     assert [row["mistake"] for row in corrections] == ["Wrong date", "Still Friday"]
     assert corrections[0]["audio_file"] == "synthesized_audio/0001.wav"
     assert corrections[0]["tone"] == "calm"
@@ -335,7 +335,7 @@ def test_unresolved_rate_counts_only_nodes_still_failing_after_three_repairs(
 ):
     # One selected node plus both supplemental opportunities are preplanned.
     plan = DuplexScenario(
-        selected_events=["interruption.follow_up"],
+        selected_events=["interruption.user"],
         assistant_observation="proportional",
         personality={"assertiveness": "high", "emotional_volatility": "high"},
     )
@@ -349,7 +349,7 @@ def test_unresolved_rate_counts_only_nodes_still_failing_after_three_repairs(
         tts_provider="elevenlabs",
     )
     state = user.get_init_state()
-    failing, recovered = "interruption.follow_up", "proactive.completion"
+    failing, recovered = "interruption.user", "proactive.completion"
     for node_id in (failing, recovered):
         user.notify_anomaly("Wrong day", node_id=node_id)
         state = next_utterance(user, state)

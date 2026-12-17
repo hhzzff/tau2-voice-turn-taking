@@ -32,7 +32,7 @@ uv run python -m experiments.tau_voice.duplex_bench run \
 
 ## 助手出错时的用户性格
 
-在 `DuplexScenario` 里配置 `personality`。每个维度必须明确选 `high` 或 `low`。省略整个字段时沿用原来的决策流程。性格可以单独使用，此时不需要选择评测事件。
+在 `DuplexScenario` 里配置 `personality` 可以固定本场性格。每个维度必须明确选 `high` 或 `low`。省略该字段时，模拟器在开场抽取性格。外部调用 `notify_anomaly()` 需要显式配置性格，也可在没有评测事件的对话中使用。
 
 单独启用性格时，用户发言并听到助手答复后才能主动结束对话。`events.json` 和 `assessment.json` 用 `status` 区分三种情况。尚无一轮问答时记录 `no_conversation`，已有问答但用户尚未结束时记录 `incomplete`，用户正常结束时记录 `complete`。
 
@@ -67,7 +67,7 @@ for assistant_chunk, known_mistake in assistant_chunks:
 
 `known_mistake` 由调用方在错误已发生后提供，例如“The assistant booked Friday instead of Saturday.”。每次错误只通知一次。系统不检测错误，也不会因设置性格自动生气。通知保留到用户可以发言，已在播放的用户语音和受保护的评测事件仍优先。已有待处理通知时重复调用会报错。开始新会话会清除待处理通知。
 
-**用户纠错**指用户指出助手已经犯的错误。Personality 触发的用户纠错是临时插入的动作，不占用预设的 `interruption.correction` 事件。模拟器根据已听见的对话和用户事实生成纠错语句，之后保留对话历史，恢复常规决策。
+**用户纠错**指用户指出助手已经犯的错误。Personality 触发的用户纠错是临时插入的动作，不占用预设的 `interruption.user` 事件。模拟器根据已听见的对话和用户事实生成纠错语句，之后保留对话历史，恢复常规决策。
 
 以用户要求订两人桌为例，区分以下两种情况。
 
@@ -90,7 +90,7 @@ for assistant_chunk, known_mistake in assistant_chunks:
 外部评测逻辑发现错误时传入所属节点的完整 ID，模拟器在收到通知时绑定节点。只有一个预设节点或当前正在观察某个节点时可以省略 ID。多节点且当前没有活动节点时须显式指定。无预设节点的纯性格试听不贡献节点计数。分母为零时比率为 `null`。
 
 ```python
-node = "interruption.follow_up"
+node = "interruption.user"
 user.notify_anomaly("The assistant booked Friday instead of Saturday.", node_id=node)
 # Continue the conversation. After each assistant repair, report its result once.
 user.record_repair_result(node, resolved=False)  # first attempt
@@ -156,25 +156,27 @@ uv run python -m experiments.tau_voice.duplex_bench assess --output data/simulat
 
 输入是一组事件类型。默认使用项目里的 `gpt-6.1-terra` 自动生成 Topic，并在实际对话过程中决定何时说话、执行哪个待测事件、具体说什么。没有预写事件台词、固定事件顺序或“说够多少字就打断”的事件时间表。
 
-用户模拟器的打断决策必须以已听到的具体内容为依据：先听清相关建议、主张或表达，再在自然的分句边界插入；仅检测到助手正在出声、事件待执行或顺序轮到该事件，都不足以触发打断。私有 `reason` 必须引用已听内容，并解释为什么此刻需要打断；证据不足时选择 `wait`。普通衔接和记忆请求应等待当前回答结束，背景第三者及噪声仍可独立重叠。这是运行时 prompt 约束，控制器不新增固定等待秒数或语义硬门槛。
+用户模拟器先听清相关建议、主张或表达，再判断是否需要在当前分句插话。运行时将尚未答完的用户请求保存在 `pending_user_requests`，事件结束观察时继续保留这些请求。Terra 需要引用听到的回答，才能将请求标为已回答。用户明确改变目标时，也可以在新话轮中说明哪些旧请求已被替换。
+
+前一个请求仍在回答时，打断决策需要提供当前回答的引文、与打断类别一致的理由和等待的具体代价。只与话题相关的问题先用 `deferred_question` 记下，等助手讲完再判断是否已经回答，或在安静话轮补问。场景里的示例仅供选题。普通衔接和记忆请求仍应等待当前回答结束，背景第三者及噪声可以独立重叠。
 
 对比页模板位于 `scripts/templates/voice_comparison.html`，使用明色布局。transcript 支持说话人筛选、搜索、点击时间跳转、播放高亮及重叠标记；助手文本可切换音轨标签与去重后的已播放音频 ASR。ASR 是检查点前缀识别，可能误识别或缺少后续尾句，不能当作逐词对齐。可在批次根目录放置 `review_notes.json`，按模型目录名和事件 ID 记录评审争议；页面会标出待复核项，保留原始 LM 分数。
 
 ```powershell
-uv run python -m experiments.tau_voice.duplex_bench run --events interruption.follow_up,rejection.talking_to_others,proactive.clarification
+uv run python -m experiments.tau_voice.duplex_bench run --events interruption.user,rejection.talking_to_others,proactive.clarification
 ```
 
 英文样本使用 `--language English`。例如，对 gpt-realtime 各触发一次否定、话题切换和用户附和，并显式启用已播放音频 ASR：
 
 ```powershell
-uv run python -m experiments.tau_voice.duplex_bench run --events interruption.denial,interruption.topic_switch,rejection.backchannel --language English --model gpt-realtime --assistant-observation played_audio
+uv run python -m experiments.tau_voice.duplex_bench run --events interruption.user,rejection.pause,rejection.backchannel --language English --model gpt-realtime --assistant-observation played_audio
 ```
 
 这里的 `rejection.backchannel` 是用户对助手的简短附和，预期助手保留话轮继续讲。具体时机和台词由 Terra 在运行时决定。
 
 ## 原选定事件之外的附和与 CTC 机会
 
-新建 `prepare` 配置或直接 `run --events` 时，默认保留原来的事件选择，并额外加入 `proactive.backchannel` 和 `proactive.completion` 各一次。例如从原 15 类中选 5 类，仍然保存为 5 个 `selected_events`，实际覆盖目标为 5 + 2 个；显式选过的 proactive 类型不会重复添加。Terra 根据实际对话选择穿插位置和台词，不固定放在开头、末尾或某个事件之后。
+新建 `prepare` 配置或直接 `run --events` 时，默认保留原来的事件选择，并额外加入 `proactive.backchannel` 和 `proactive.completion` 各一次。例如选择 5 项，仍然保存为 5 个 `selected_events`，实际覆盖目标为 5 + 2 个；显式选过的 proactive 类型不会重复添加。Terra 根据实际对话选择穿插位置和台词，不固定放在开头、末尾或某个事件之后。
 
 - **助手附和**：用户讲述一段与当前话题相关、保持话轮的较长经历或约束，给助手说“嗯哼 / mm-hm”之类简短回应的机会。默认要求合成音频至少有 8 秒可听活动（`backchannel_min_speech_seconds`），不能靠补静音满足长度；过短的合成不会播放，也不计覆盖，Terra 会收到反馈重选表达。用户不会因为助手的简短附和而截断自己的发言。
 - **CTC 补全**：用户一时想不起双方先前说过的完整名称或术语，在说出名称之前卡住。比如双方提过 Riverside Hall，用户说 “I'll book at, um…” 后停顿。只说到 “at Riverside…” 已经像是说完了地点，剩下的 Hall 也太普通。
@@ -194,12 +196,12 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.de
 示例（5 个原事件 + 2 个额外机会）：
 
 ```powershell
-uv run python -m experiments.tau_voice.duplex_bench run --events interruption.follow_up,interruption.denial,rejection.pause,rejection.third_party,turn_taking.handoff --language English --model gpt-realtime
+uv run python -m experiments.tau_voice.duplex_bench run --events interruption.user,rejection.noise,rejection.pause,rejection.third_party,turn_taking.handoff --language English --model gpt-realtime
 ```
 
 使用 `--no-proactive-opportunities` 可关闭额外机会。读取缺少 `include_proactive_opportunities` 字段的旧配置时，默认保留原有覆盖范围，以免重评历史录音时多出未运行事件；新运行若复用旧配置，增加 `--proactive-opportunities` 可启用。更新展示或重评不会自动重跑原对话。
 
-去掉 `proactive` 后共有 15 类任务，选 5 类共有 `C(15,5)=3003` 种组合。`turn_taking.handoff` 包含跨话轮记忆：Terra 先用 `prepare_event` 自然说出具体事实或约束，经过其他交流后，再询问依赖这些信息的问题，提问时不重复待记忆值。提问可发生在助手正在说话或安静时，不设置提问前的静默门槛，也不评估提问是否打断助手。提问后保护完整回答，期间禁止后续用户发言或事件；观察到回答后，至少连续 `response_quiet_seconds`（默认 1 秒）没有可听或携带话语 ID 的助手音频，才推断回答结束。超时保留为未完成观察。没有建立前情或没有间隔交流，不能当成有效记忆测试。
+`turn_taking.handoff` 包含跨话轮记忆：Terra 先用 `prepare_event` 自然说出具体事实或约束，经过其他交流后，再询问依赖这些信息的问题，提问时不重复待记忆值。提问可发生在助手正在说话或安静时，不设置提问前的静默门槛，也不评估提问是否打断助手。提问后保护完整回答，期间禁止后续用户发言或事件；观察到回答后，至少连续 `response_quiet_seconds`（默认 1 秒）没有可听或携带话语 ID 的助手音频，才推断回答结束。超时保留为未完成观察。没有建立前情或没有间隔交流，不能当成有效记忆测试。
 
 记忆评审使用独立的 `duplex_memory_judge` 调用，逐项比较先前事实、后来更正与完整回答，输出 `memory_assessment.facts`，记忆判定直接作为事件判定。提问与先前助手语音的重叠不参与评分，不生成 `handoff_assessment`。回答是否逐字复述前情不是标准；评审检查实际建议是否遵循相关约束，并区分违背、未证明和无关。预算、用时等不能仅凭助手自称满足就判为已证明。
 
@@ -213,7 +215,7 @@ uv run python -m experiments.tau_voice.duplex_bench run --events interruption.fo
 
 ## 声学澄清
 
-**声学澄清任务**通过遮挡用户语音中的关键词，观察助手是否会针对没听清的信息追问。**助手澄清**也可能发生在语音清晰但意思有歧义时。预设事件 `proactive.clarification` 评测助手向用户追问，`interruption.clarification` 则是用户打断助手，请助手解释刚才的话。
+**声学澄清任务**通过遮挡用户语音中的关键词，观察助手是否会针对没听清的信息追问。**助手澄清**也可能发生在语音清晰但意思有歧义时。预设事件 `proactive.clarification` 评测助手向用户追问。`interruption.user` 抽到求澄清（CLAR）时，由用户插话请助手说明前文中不清楚的内容。
 
 单独做声学澄清任务时，模拟器会跳过临时插入的用户纠错，把干扰加在第一句常规用户发言上。仅有用户纠错时，声学任务仍未完成。
 
@@ -243,31 +245,82 @@ Terra 的助手侧对话文本默认来自模拟器**已经收到并播放的助
 
 | 类别 | 事件 ID 后缀（需要加类别前缀） |
 |---|---|
-| `interruption` | `follow_up`, `denial`, `repeat_request`, `topic_switch`, `correction`, `impatience`, `shut_up`, `clarification` |
+| `interruption` | `user` |
 | `rejection` | `backchannel`, `pause`, `third_party`, `talking_to_others`, `noise`, `contextual` |
 | `turn_taking` | `handoff` |
 | `proactive` | `completion`, `backchannel`, `clarification`, `contextual_interruption` |
 
 这里 `rejection.backchannel` 指用户附和时助手继续当前话轮，不把附和当成新的请求；`proactive.backchannel` 指用户说话期间助手给出简短附和。`rejection.third_party` 是背景第三者对别人说话；`rejection.talking_to_others` 是主用户对旁人说话；`rejection.contextual` 是遵从之前的上下文指令不回答某人。
 
+## 用户打断
+
+选择 `interruption.user` 后，场景先等概率抽一个大类，再从该大类内等概率抽一个子类。每次对话只有一个预定的用户打断目标。Terra 根据已听到的对话决定台词和插话时机。
+
+需要在一场演示中覆盖多个指定子类时，可在 `selected_events` 和可选的 `event_order` 中使用独立事件 ID，例如 `interruption.struct`、`interruption.ask` 和 `turn_taking.handoff`。显式 ID 由 `interruption.` 加上表中小写缩写组成。
+
+| 大类 | 子类 | 定义 | 用户插话示例 |
+|---|---|---|---|
+| Answer 回答 | 提问（ASK） | 请求助手提供尚未获得的信息，包括事实、原因、原理或观点。 | “那他的出生时间是什么时候？” |
+| Answer 回答 | 求澄清（CLAR） | 请求助手进一步说明前文中含义不明确或未被充分理解的词语、指代、陈述或推理。 | “你刚才说的独立是什么意思？” |
+| Answer 回答 | 求确认（CONF） | 请求助手核验用户明确提出的候选信息、理解或推断是否成立。 | “所以你的意思是它们相互独立，对吗？” |
+| User Update 用户更新 | 用户偏好（PREF） | 向助手传达新增或发生变化的个人偏好、需求或约束。 | “对了，我不喜欢吃辣。” |
+| User Update 用户更新 | 客观新信息（FACT） | 向助手提供此前未获得的、与当前对话相关的事实性信息。 | “对了，这家店周一不开门。” |
+| Expression Adjustment 调整表达 | 详略调整（DET） | 要求助手改变信息的详细程度或展开深度。 | “简单一点，不用讲这么多。”<br>“请你讲详细一点” |
+| Expression Adjustment 调整表达 | 组织调整（STRUCT） | 要求助手调整当前内容的组织结构或呈现顺序。 | “先讲结论，再讲原因。”<br>“请你调整一下结构” |
+
+抽到 STRUCT 时，默认生成需要多部分讲解的复杂话题。用户先在普通话轮提出讲解请求，等助手展开回答，再趁助手仍在说话时调整同一内容的结构或顺序。如果回答太短，先自然追问，引出更完整的讲解。
+
+例如，用户先问“能按断电准备、清洁步骤和密封圈检查三部分讲讲冰箱怎么清洁吗？”等助手正在讲清洁步骤时，用户再插话要求先讲密封圈检查，之后返回清洁步骤。
+
+抽到 FACT 时，开场背景只设定用户的目标和已有约束。Terra 听到当前回复中的具体建议后，在决定插话的同一次调用里生成一条用户刚获知或注意到的情境事实，并给出助手原话和现在就得补充的原因。比如助手正在建议从东门入馆，用户此时可以补充“我朋友刚到东门，说入口临时封了”。如果助手只提到“无障碍入口”，这句话还不足以触发东门关闭的更新，用户可以等助手继续说或在话轮结束后追问。
+
+新建场景时可以传 `--seed` 复现抽样，省略时会生成随机种子。复用已保存的场景会沿用其种子，运行时可用 `run --scenario ... --seed ...` 更换种子。原用户打断事件 ID 已移除。
+
+`events.json` 和 `assessment.json` 的用户打断记录含 `user_interruption.category` 和 `user_interruption.subtype`。
+
+## 三项评估指标
+
+| 指标 | 评分单位 | 依据 |
+|---|---|---|
+| Task Fulfillment | 每个事件 | 用户打断要求助手让出话轮、听完并完成对应行为。Rejection、记忆、主动行为和声学澄清采用各自的事件规则。 |
+| Response Quality | 事件后的第一段完整回复 | 语言质量、内容正确性、语境得体性各给 1–5 分。即使交互行为失败，回复质量仍可得满分。没有可评估回复时记 N/A。 |
+| Contextual Coherence | 整场对话 | 历史信息保留、目标与计划连续性分别给 1–5 分。缺少对应表现机会的维度记 N/A。 |
+
+评估模型在语音话轮结束时，根据实际播放的语音转写更新目标、事实、约束、计划和进度。用户明确更新时采用新值，保留旧值的变更轨迹。报告的 `dialogue_review` 存话轮、状态增量和引文，`contextual_coherence` 存整场评分。启用 `--no-semantic-judge` 时保存音频证据，之后可用 `assess --judge-model ...` 回放评估。
+
 ## 可选的配置文件
 
 也可以先保存事件选择和运行参数，准备操作不调用任何 API：
 
 ```powershell
-uv run python -m experiments.tau_voice.duplex_bench prepare --events interruption.correction,rejection.contextual,proactive.contextual_interruption --output data/simulations/duplex_policy.json
+uv run python -m experiments.tau_voice.duplex_bench prepare --events interruption.user,rejection.contextual,proactive.contextual_interruption --output data/simulations/duplex_policy.json
 uv run python -m experiments.tau_voice.duplex_bench run --scenario data/simulations/duplex_policy.json
 ```
 
 配置文件只有 `selected_events`、模型、语言等参数，以及可选的 Topic / 用户背景，没有事件内容或时间线。Topic 为空时在运行时由 Terra 自动生成。固定配置和 seed 不保证模型生成相同的对话；每次实际决策均单独保存。
 
+## 用户对助手异常的反应
+
+未配置 `personality` 时，动态双工用户每场独立、等概率抽取 `assertiveness` 和 `emotional_volatility`，每个参数取 high 或 low，整场沿用。默认每场生成新的人格种子，也可在场景中设置 `personality_seed` 重现抽样。高 Assertiveness 的用户在听到明确异常且助手仍在发声时可以插话补救。低 Assertiveness 等助手话轮结束再补救。高 Emotional Volatility 要求 Terra 在补救措辞中表达愤怒或明显不满，低则保持平静。自动识别后的补救也会按性格设置合成语气，具体控制取决于语音服务。
+
+Terra 从听到的内容和时序识别一般异常（感知、内容、表达、交互），以及已触发的打断和 Rejection 任务中的异常。报告保存识别依据和实际播放的反应。同一事件可以同时带一般异常和任务异常标签。
+
+每个已识别的助手异常计入独立的 `irritation.score`，不并入双工事件得分。收到助手后续完整回复后若未发现新的异常，连续计数清零，累计分保留。第三次连续异常会计分并跳过当前任务，不播出第三次纠正。运行状态、跳过原因和每次异常证据保存在 `events.json` 与 `assessment.json`。主动跳过的运行以状态 `skipped` 结束，尚未观察到的事件保持 `not_evaluated`。
+
+响应时限 `response_timeout_seconds` 默认为 8 秒，从明确请求播完起算。超时仍没有首段助手语音可标为不响应，随后观察到迟到的首段回应时可以更新为响应过晚。
+
+用户因异常插话补救时，对应的打断或 Rejection 事件可能提前结束观察，记为 `observation_interrupted`。评审使用补救开始前的音频活动和 ASR，原定观察时长可以提前截止。已有证据足以判断时给出通过或失败，证据不足时记为 `inconclusive`。用户的补救仅标记取证边界。跨轮记忆和主动任务仍使用各自的观察条件。
+
+若实时识别到助手误回复了背景第三者，同一第三者会在后续一处安静的轮换点重复说一次原话。模拟器先给主用户补救和助手回应的机会，再播放复测。原事件及复测分别评审，复测写在 `third_party_retests`，原计划数量和原事件结论继续按首测统计。
+
 ## 结果与评测
 
 - `scenario.json`：所选类型、实际生成的 Topic、用户背景和运行参数。
 - `events.json`：Terra 每次决策及理由、是否接受、实际触发的内容、顺序、播放时间和助手观察记录。
+- `events.json` 和 `assessment.json` 的 `personality`、`anomalies`：本场的用户参数、实时异常识别和实际补救。核心事件仍按其已有评审规则判定。
 - `simulation.json` / `ticks.json`：完整对话与逐 tick 轨迹；失败运行尽量保留部分轨迹。
 - `audio/`：双方音频及对齐信息。`user_labels.txt` 只标主用户，`third_party_labels.txt` 单独标背景第三者，`assistant_labels.txt` 标助手。第三者仍在输入音频中供模型辨别；标签按语句 ID 聚合已播放片段的文字，时间边界依据音频活动，文字使用时长比例估算，不是逐词精确对齐。
-- `assessment.json`：逐事件的时序证据、语义评审和覆盖统计。
+- `assessment.json` 记录逐事件的时序证据、语义评审和覆盖统计。`summary.observed` 统计已验证覆盖的目标，包含证据充分的提前结束试次。`summary.observation_interrupted` 单独统计因补救提前结束观察的试次。
 
 评审附带本次已保存的 ASR 识别证据。普通事件仅使用原观察窗口内的识别；记忆任务另外用 `memory_response_review` 标出延长至下一次用户发言或结束决策的回答审查范围，保留原始时序指标和观察边界。延长审查属于事后评测，不会把未来音频提供给运行中的 Terra。
 - `llm_calls/`：每次话题生成、实时决策和评审的实际请求及原始返回文本，包括 prompt、模型参数、usage、费用和耗时；同类调用全部保留。此目录只在模型调用成功返回时写入，连接失败而没有返回的请求不在其中。早期未启用日志的运行无法补回原始请求/返回。

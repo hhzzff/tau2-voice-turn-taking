@@ -74,7 +74,7 @@ def prepare(args):
             value.strip() for value in (args.events or "").split(",") if value.strip()
         ],
         acoustic_clarification=_acoustic_config(args),
-        seed=args.seed,
+        **({"seed": args.seed} if args.seed is not None else {}),
         language=args.language,
         user_model=args.user_model,
         assistant_observation=args.assistant_observation,
@@ -269,12 +269,15 @@ def _run(args):
                 if value.strip()
             ],
             acoustic_clarification=_acoustic_config(args),
+            **({"seed": args.seed} if args.seed is not None else {}),
         )
     )
     if args.scenario:
         scenario.acoustic_clarification = _acoustic_config(
             args, scenario.acoustic_clarification
         )
+        if args.seed is not None:
+            scenario.seed = args.seed
     if args.user_model:
         scenario.user_model = args.user_model
     if args.language:
@@ -433,9 +436,13 @@ def _run(args):
                     else "run_error"
                 )
                 report["conversation"] = {
-                    "status": "complete"
-                    if reason in {"user_stop", "agent_stop"}
-                    else "incomplete",
+                    "status": (
+                        "skipped"
+                        if report["status"] == "skipped"
+                        else "complete"
+                        if reason in {"user_stop", "agent_stop"}
+                        else "incomplete"
+                    ),
                     "termination_reason": reason,
                 }
                 report = finalize_acoustic_evidence(
@@ -459,12 +466,14 @@ def _run(args):
                 from tau2.utils.llm_utils import duplex_text_route
 
                 with duplex_text_route(args.judge_route or args.route):
-                    assessment = judge_report(scenario, assessment, args.judge_model)
+                    assessment = judge_report(
+                        scenario, assessment, args.judge_model, args.output
+                    )
             (args.output / "assessment.json").write_text(
                 json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"
             )
     print(f"Saved trajectory, audio, events and assessment: {args.output}")
-    return 0 if assessment and assessment["status"] == "complete" else 1
+    return 0 if assessment and assessment["status"] in {"complete", "skipped"} else 1
 
 
 def assess(args):
@@ -502,8 +511,12 @@ def _assess(args):
     if args.judge_model:
         from dotenv import load_dotenv
 
+        from tau2.user.duplex_dialogue_review import replay_context
+
         load_dotenv()
-        assessment = judge_report(scenario, assessment, args.judge_model)
+        if "dialogue_review" in assessment:
+            replay_context(assessment["dialogue_review"], args.output, args.judge_model)
+        assessment = judge_report(scenario, assessment, args.judge_model, args.output)
     (args.output / "assessment.json").write_text(
         json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -558,7 +571,9 @@ def build_parser():
     planning.add_argument(
         "--dns-noise-path", help="DNS WAV file or directory to preload for dns_noise"
     )
-    planning.add_argument("--seed", type=int, default=42)
+    planning.add_argument(
+        "--seed", type=int, help="Seed for reproducible scenario sampling"
+    )
     planning.add_argument(
         "--language", choices=["Chinese", "English"], default="Chinese"
     )
@@ -585,6 +600,9 @@ def build_parser():
     source.add_argument(
         "--events",
         help="Comma-separated event types; no scripted content or trigger timing",
+    )
+    execution.add_argument(
+        "--seed", type=int, help="Override the scenario sampling seed"
     )
     execution.add_argument(
         "--acoustic-clarification",

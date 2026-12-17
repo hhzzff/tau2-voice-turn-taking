@@ -10,8 +10,8 @@ def test_prepare_preserves_selected_and_supplemental_event_denominators(tmp_path
     for events, expected in [
         ([], []),
         (
-            ["--events", "follow_up"],
-            ["interruption.follow_up", "proactive.backchannel", "proactive.completion"],
+            ["--events", "interruption.user"],
+            ["interruption.user", "proactive.backchannel", "proactive.completion"],
         ),
     ]:
         scenario_path = tmp_path / f"scenario-{len(expected)}.json"

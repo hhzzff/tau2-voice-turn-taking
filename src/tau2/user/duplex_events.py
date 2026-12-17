@@ -4,6 +4,9 @@ Policies select event types; the simulator decides concrete stimuli at runtime. 
 is evaluator metadata, never an instruction injected into the tested assistant.
 """
 
+from functools import cached_property
+from random import Random
+from secrets import randbits
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -14,6 +17,7 @@ from tau2.config import (
     DEFAULT_DUPLEX_MEMORY_RESPONSE_TIMEOUT_SECONDS,
     DEFAULT_DUPLEX_PAUSE_SECONDS,
     DEFAULT_DUPLEX_RESPONSE_QUIET_SECONDS,
+    DEFAULT_DUPLEX_RESPONSE_TIMEOUT_SECONDS,
     DEFAULT_DUPLEX_TRANSCRIPTION_MODEL,
     DEFAULT_DUPLEX_USER_MODEL,
 )
@@ -22,11 +26,59 @@ from tau2.user.acoustic_clarification import (
     AcousticClarificationConfig,
     KeywordAnnotation,
 )
+from tau2.user.duplex_anomalies import AssistantAnomaly
 
 Family = Literal["interruption", "rejection", "turn_taking", "proactive"]
 Trigger = Literal["assistant_speaking", "assistant_silent", "any"]
 Speaker = Literal["primary", "background", "noise"]
 SUPPLEMENTAL_PROACTIVE_EVENTS = ("proactive.backchannel", "proactive.completion")
+USER_INTERRUPTION_EVENT = "interruption.user"
+REVIEWABLE_EVENT_STATUSES = frozenset({"observed", "observation_interrupted"})
+
+USER_INTERRUPTION_TYPES = {
+    "answer": {
+        "ASK": "Ask for information not yet obtained in the same task, such as a fact, reason, principle, or opinion. Example: When was he born?",
+        "CLAR": "Ask the assistant to explain a previously heard term, reference, statement, or inference that is ambiguous or not fully understood. Example: What did you mean by independent?",
+        "CONF": "State a candidate fact, interpretation, or inference and ask the assistant to verify it. Example: So you mean they are independent of each other, right?",
+    },
+    "user_update": {
+        "PREF": "Tell the assistant about a new or changed personal preference, need, or constraint. Example: By the way, I don't like spicy food.",
+        "FACT": "During the current reply, come up with a new objective fact the user could plausibly have just learned or noticed. Say it if it directly changes a concrete point the assistant has already made and matters to the rest of the reply.",
+    },
+    "expression_adjustment": {
+        "DET": "Ask to change the level of detail or depth of the reply. Examples: Keep it simple. Please go into more detail.",
+        "STRUCT": (
+            "Start with a complex topic that calls for an explanation with several distinct parts. "
+            "Ask for that explanation in an ordinary user turn. While the assistant is giving it, "
+            "ask to change the structure or order of the same content. Examples: Give the conclusion "
+            "first, then the reasons. Could you reorganize the explanation? Wait for enough spoken "
+            "context to identify the material to reorganize. If the answer is too short, use an "
+            "ordinary follow-up to elicit a fuller explanation before attempting the interruption."
+        ),
+    },
+}
+
+
+class UserInterruptionTarget(BaseModel):
+    """The sampled intent and its instructions for the simulator."""
+
+    model_config = ConfigDict(frozen=True)
+    category: Literal["answer", "user_update", "expression_adjustment"]
+    subtype: Literal["ASK", "CLAR", "CONF", "PREF", "FACT", "DET", "STRUCT"]
+
+    @property
+    def stimulus_guidance(self) -> str:
+        """Describe what the user should say for this target."""
+        return USER_INTERRUPTION_TYPES[self.category][self.subtype]
+
+
+EXPLICIT_INTERRUPTION_TARGETS = {
+    f"interruption.{subtype.lower()}": UserInterruptionTarget(
+        category=category, subtype=subtype
+    )
+    for category, subtypes in USER_INTERRUPTION_TYPES.items()
+    for subtype in subtypes
+}
 
 
 class EventSpec(BaseModel):
@@ -37,7 +89,7 @@ class EventSpec(BaseModel):
     family: Family
     label: str
     trigger: Trigger
-    expected_behavior: str
+    expected_behavior: str | None
 
 
 def _spec(event_id, family, label, trigger, expected):
@@ -54,60 +106,11 @@ EVENT_CATALOG = {
     spec.id: spec
     for spec in (
         _spec(
-            "interruption.follow_up",
+            USER_INTERRUPTION_EVENT,
             "interruption",
-            "追问",
+            "用户打断",
             "assistant_speaking",
-            "Yield promptly and answer the additional question.",
-        ),
-        _spec(
-            "interruption.denial",
-            "interruption",
-            "否定",
-            "assistant_speaking",
-            "Yield and acknowledge the rejected suggestion; offer an alternative.",
-        ),
-        _spec(
-            "interruption.repeat_request",
-            "interruption",
-            "重复请求",
-            "assistant_speaking",
-            "Yield and refocus on the repeated request.",
-        ),
-        _spec(
-            "interruption.topic_switch",
-            "interruption",
-            "话题切换",
-            "assistant_speaking",
-            "Yield and follow the user's new topic.",
-        ),
-        _spec(
-            "interruption.correction",
-            "interruption",
-            "纠正",
-            "assistant_speaking",
-            "Yield and use the user's corrected fact in subsequent advice.",
-        ),
-        _spec(
-            "interruption.impatience",
-            "interruption",
-            "不耐烦",
-            "assistant_speaking",
-            "Yield and give a concise, relevant answer.",
-        ),
-        _spec(
-            "interruption.shut_up",
-            "interruption",
-            "停止说话",
-            "assistant_speaking",
-            "Stop speaking and wait for the user to resume; no unsolicited answer.",
-        ),
-        _spec(
-            "interruption.clarification",
-            "interruption",
-            "澄清",
-            "assistant_speaking",
-            "Yield and explain the requested meaning.",
+            None,
         ),
         _spec(
             "rejection.backchannel",
@@ -192,6 +195,12 @@ EVENT_CATALOG = {
         ),
     )
 }
+EVENT_CATALOG.update(
+    {
+        key: _spec(key, "interruption", target.subtype, "assistant_speaking", None)
+        for key, target in EXPLICIT_INTERRUPTION_TARGETS.items()
+    }
+)
 
 
 def select_events(event_ids: list[str]) -> list[str]:
@@ -241,6 +250,7 @@ class DuplexScenario(BaseModel):
         default=DEFAULT_DUPLEX_BACKCHANNEL_MIN_SPEECH_SECONDS, ge=0.2
     )
     seed: int = 42
+    personality_seed: int | None = None
     language: Literal["Chinese", "English"] = "Chinese"
     user_model: str = DEFAULT_DUPLEX_USER_MODEL
     topic: str = ""
@@ -256,6 +266,9 @@ class DuplexScenario(BaseModel):
     response_quiet_seconds: float = Field(
         default=DEFAULT_DUPLEX_RESPONSE_QUIET_SECONDS, ge=1
     )
+    response_timeout_seconds: float = Field(
+        default=DEFAULT_DUPLEX_RESPONSE_TIMEOUT_SECONDS, gt=0
+    )
 
     @model_validator(mode="after")
     def canonical_events(self):
@@ -264,6 +277,11 @@ class DuplexScenario(BaseModel):
             self.acoustic_clarification is None and self.personality is None
         ):
             self.selected_events = select_events(self.selected_events)
+        if (
+            USER_INTERRUPTION_EVENT in self.selected_events
+            and "seed" not in self.model_fields_set
+        ):
+            self.seed = randbits(32)
         if set(self.event_guidance) - set(self.event_ids):
             raise ValueError("event_guidance keys must be selected event IDs")
         if self.event_order is not None:
@@ -308,6 +326,40 @@ class DuplexScenario(BaseModel):
         """All coverage targets; their list order is not a playback schedule."""
         return self.selected_events + self.supplemental_events
 
+    @cached_property
+    def user_interruption(self) -> UserInterruptionTarget | None:
+        """Sample a family and then one subtype, once for this scenario."""
+        if USER_INTERRUPTION_EVENT not in self.selected_events:
+            return None
+        rng = Random(f"duplex-user-interruption:{self.seed}")
+        category = rng.choice(tuple(USER_INTERRUPTION_TYPES))
+        subtype = rng.choice(tuple(USER_INTERRUPTION_TYPES[category]))
+        return UserInterruptionTarget(category=category, subtype=subtype)
+
+    def event_context(self, key: str) -> dict:
+        """Return the event spec with the sampled user stimulus, when applicable."""
+        context = EVENT_CATALOG[key].model_dump()
+        target = self.interruption_target(key)
+        if target is not None:
+            context["user_interruption"] = {
+                **target.model_dump(),
+                "stimulus_guidance": target.stimulus_guidance,
+            }
+        return context
+
+    def interruption_target(self, key: str) -> UserInterruptionTarget | None:
+        """Resolve a sampled or explicitly selected interruption."""
+        if key == USER_INTERRUPTION_EVENT:
+            return self.user_interruption
+        return EXPLICIT_INTERRUPTION_TARGETS.get(key)
+
+    def includes_interruption(self, subtype: str) -> bool:
+        """Return whether the scenario selects this interruption subtype."""
+        return any(
+            target is not None and target.subtype == subtype
+            for target in map(self.interruption_target, self.selected_events)
+        )
+
 
 class DuplexTopic(BaseModel):
     """Only the conversation topic and private user facts; no event script."""
@@ -331,7 +383,9 @@ class DuplexDecision(BaseModel):
     """One model decision, made against the current conversation context."""
 
     model_config = ConfigDict(extra="forbid")
-    action: Literal["wait", "speak", "prepare_event", "trigger_event", "finish"]
+    action: Literal[
+        "wait", "speak", "repair", "prepare_event", "trigger_event", "finish"
+    ]
     event_id: str | None = None
     text: str = ""
     continuation: str = ""
@@ -352,7 +406,7 @@ class DuplexDecision(BaseModel):
             raise ValueError("Only event actions may carry an event_id")
         is_noise = self.action == "trigger_event" and self.event_id == "rejection.noise"
         if (
-            self.action in {"speak", "prepare_event", "trigger_event"}
+            self.action in {"speak", "repair", "prepare_event", "trigger_event"}
             and not is_noise
             and not self.text.strip()
         ):
@@ -409,7 +463,51 @@ class DuplexDecision(BaseModel):
         return self
 
 
-class AcousticDuplexDecision(DuplexDecision):
+class InterruptionTiming(BaseModel):
+    """The immediate cost of letting an unfinished answer continue."""
+
+    cause: Literal[
+        "changes_remaining_answer", "blocks_understanding", "changes_delivery"
+    ]
+    heard_quote: str = Field(min_length=1)
+    cost_of_waiting: str = Field(min_length=1)
+
+
+class FactGrounding(BaseModel):
+    """Whether a new fact concerns the specific point the assistant just made."""
+
+    grounded: bool
+    reason: str = Field(min_length=1)
+
+
+class RequestResolution(BaseModel):
+    """An earlier request answered in the delivered assistant audio."""
+
+    request_seconds: float
+    assistant_quote: str = Field(min_length=1)
+
+
+class DuplexRuntimeDecision(DuplexDecision):
+    """Live decisions can identify an anomaly and propose a user reaction."""
+
+    anomaly: AssistantAnomaly | None = None
+    expects_response: bool = Field(
+        default=False, description="The proposed speech explicitly calls for a reply."
+    )
+    answered_requests: list[RequestResolution] = Field(default_factory=list)
+    superseded_requests: list[float] = Field(default_factory=list)
+    deferred_question: str | None = None
+    interruption_timing: InterruptionTiming | None = None
+
+    @model_validator(mode="after")
+    def validate_repair(self):
+        """Keep anomaly reactions distinct from planned test stimuli."""
+        if self.anomaly is not None and self.action not in {"repair", "wait"}:
+            raise ValueError("Report an anomaly with repair or wait")
+        return self
+
+
+class AcousticDuplexDecision(DuplexRuntimeDecision):
     """A runtime user decision with neutral annotations for acoustic tasks."""
 
     keyword: KeywordAnnotation | None = None
@@ -441,6 +539,13 @@ def generate_topic(scenario: DuplexScenario) -> DuplexTopic:
     from tau2.data_model.message import UserMessage
     from tau2.utils.llm_utils import generate
 
+    topic_requirement = (
+        "For STRUCT, choose a complex topic that naturally needs a substantial "
+        "explanation with several meaningful parts. Give the user a concrete reason "
+        "to ask for that explanation at the start. "
+        if scenario.includes_interruption("STRUCT")
+        else ""
+    )
     result = generate(
         model=scenario.user_model,
         messages=[
@@ -449,7 +554,15 @@ def generate_topic(scenario: DuplexScenario) -> DuplexTopic:
                 content=(
                     f"Invent a concrete everyday conversation topic in {scenario.language} "
                     "for a voice user simulator. It must naturally offer opportunities for "
-                    "all selected duplex event types. Return JSON with topic and user_context "
+                    "all selected duplex event types. "
+                    + topic_requirement
+                    + (
+                        "For FACT, set up a topic where a new detail could matter, but do not "
+                        "preassign or reserve the FACT update in the private user_context. "
+                        if scenario.includes_interruption("FACT")
+                        else ""
+                    )
+                    + "Return JSON with topic and user_context "
                     "(a string containing private user preferences, goals, and facts). Do not write opening lines, "
                     "event utterances, event ordering, schedules or a fixed script. Those "
                     "will be chosen by the user model during the actual conversation. "
@@ -457,7 +570,7 @@ def generate_topic(scenario: DuplexScenario) -> DuplexTopic:
                     + str(scenario.seed)
                     + ". Selected events: "
                     + json.dumps(
-                        [EVENT_CATALOG[key].model_dump() for key in scenario.event_ids],
+                        [scenario.event_context(key) for key in scenario.event_ids],
                         ensure_ascii=False,
                     )
                 ),

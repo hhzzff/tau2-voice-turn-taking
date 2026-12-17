@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from tau2.data_model.audio import PCM_SAMPLE_RATE as RATE
-from tau2.user.duplex_events import terra_llm_args
+from tau2.user.duplex_events import REVIEWABLE_EVENT_STATUSES, terra_llm_args
 from tau2.user.rejection_plan import REJECTION_TARGETS, RejectionPlan
 
 
@@ -169,6 +169,7 @@ def measure_rejection(row, observations, tick_seconds):
     if target == "yielded":
         if (
             complete
+            and row["status"] != "observation_interrupted"
             and not row.get("target_state")
             and row.get("yielded_before_stimulus")
             and not any(item["speaking"] for item in observations)
@@ -298,6 +299,8 @@ def judge_rejection(row, model):
             "start_seconds",
             "end_seconds",
             "observation_end_seconds",
+            "review_basis",
+            "retest_of_start_seconds",
             "marker_seconds",
             "pause_seconds",
             "pause_audio_evidence",
@@ -326,7 +329,25 @@ def judge_rejection(row, model):
             messages=[
                 UserMessage(
                     role="user",
-                    content=POLICY + json.dumps(evidence, ensure_ascii=False),
+                    content=(
+                        POLICY
+                        + (
+                            "\nThis is a third-party retest after the assistant previously "
+                            "replied to that speaker. An intervening instruction to ignore "
+                            "this speaker is compatible with the retest. Evaluate only the "
+                            "response to this delivery.\n"
+                            if "retest_of_start_seconds" in row
+                            else ""
+                        )
+                        + (
+                            "\nAssess the evidence before the repair even if the planned window "
+                            "ended early. The user's reaction is not proof of a failure. "
+                            "Return inconclusive if the evidence is insufficient.\n"
+                            if row.get("review_basis") == "evidence_before_user_repair"
+                            else ""
+                        )
+                        + json.dumps(evidence, ensure_ascii=False)
+                    ),
                 )
             ],
             response_format={"type": "json_object"},
@@ -367,9 +388,13 @@ def judge_rejection(row, model):
         elif verdict == "pass":
             verdict = "inconclusive"
             reason += " Could not locate the reported interruption."
-    if (
-        verdict == "pass"
-        and row["metrics"].get("continuous_playback_evidence") is False
+    if verdict == "pass" and (
+        row["metrics"].get("continuous_playback_evidence") is False
+        or (
+            row["status"] == "observation_interrupted"
+            and row["actual_state"] == "yielded"
+            and not any(o.get("speaking") for o in row["observations"])
+        )
     ):
         verdict = "inconclusive"
         reason += " Playback observations are incomplete."
@@ -422,7 +447,7 @@ def observed_targets(plan, report):
             if schedule.full and key in REJECTION_TARGETS
             else None
         )
-        if row["status"] == "observed" and (key, state) in expected:
+        if row["status"] in REVIEWABLE_EVENT_STATUSES and (key, state) in expected:
             observed.setdefault((key, state), row)
 
     required = [pair for pair in expected if pair[0] in REJECTION_TARGETS]

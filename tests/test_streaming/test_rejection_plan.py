@@ -196,7 +196,7 @@ def test_unordered_mixed_run_allows_interruption_until_failed_ordinary(monkeypat
         CONTEXT,
         BACKCHANNEL,
         PAUSE,
-        "interruption.follow_up",
+        "interruption.user",
     ]
     c = DuplexController(
         DuplexScenario(selected_events=events, include_proactive_opportunities=False),
