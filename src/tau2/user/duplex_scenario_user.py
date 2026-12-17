@@ -553,6 +553,7 @@ class DuplexController:
         stimulus_audible=None,
         tool_pending=False,
         onset_offset_seconds=None,
+        restart_offsets_seconds=(),
     ):
         """Accumulate actual incoming chunks and per-event evidence."""
         self.now = now
@@ -619,6 +620,11 @@ class DuplexController:
                         else {}
                     ),
                     "text": text,
+                    **(
+                        {"restart_offsets_seconds": restart_offsets_seconds}
+                        if restart_offsets_seconds
+                        else {}
+                    ),
                     "user_speaking": user_speaking,
                     "tool_pending": self.tool_pending,
                     "stimulus_audible": stimulus_audible,
@@ -674,44 +680,43 @@ class DuplexController:
         self.active = None
         self.observing_until = None
 
+    def _online_report(self, row, perception, *, checkpoint):
+        """Attach heard evidence, optionally transcribing the latest prefix."""
+        from tau2.user.duplex_evaluation import attach_asr_evidence
+
+        report = {"status": "complete", "events": [row]}
+        if perception is None:
+            return report
+        if checkpoint is not None:
+            try:
+                perception.history(self.history, checkpoint)
+            except RuntimeError as error:
+                row["online_asr_error"] = str(error)
+        return attach_asr_evidence(report, perception.snapshots)
+
     def _review_backchannel(self, perception):
         """Keep invalid invitations pending while the user can still retry."""
         from tau2.user.duplex_evaluation import (
-            OnlineBackchannelReview,
             assess_report,
-            attach_asr_evidence,
             judge_report,
+            save_backchannel_review,
         )
 
         row = self.active
         assert row is not None
-        report = {"status": "complete", "events": [row]}
-        if perception is not None:
-            if any(o.get("speaking") for o in row["observations"]):
-                try:
-                    perception.history(self.history, row["observation_end_seconds"])
-                except RuntimeError as error:
-                    row["online_asr_error"] = str(error)
-            report = attach_asr_evidence(report, perception.snapshots)
+        checkpoint = (
+            row["observation_end_seconds"]
+            if any(o.get("speaking") for o in row["observations"])
+            else None
+        )
+        report = self._online_report(row, perception, checkpoint=checkpoint)
         reviewed = assess_report(self.scenario, report, self.dt)
         result = reviewed["events"][0]
         if self.online_judge_model:
             route = self.online_judge_route
             with duplex_text_route(route) if route else nullcontext():
                 judge_report(self.scenario, reviewed, self.online_judge_model)
-        if result["verdict"] in {"pass", "fail"}:
-            review = OnlineBackchannelReview(
-                online_judgment=result["event_judgment"],
-                online_judge_model=result["judge_model"],
-                online_input_sha256=result["judge_input_sha256"],
-            )
-            row.update(review.model_dump())
-        if "backchannel_segmentation" in result:
-            row["backchannel_segmentation"] = result["backchannel_segmentation"]
-            row["backchannel_tcus"] = result["backchannel_tcus"]
-        row["backchannel_slots"] = result["backchannel_slots"]
-        if "user_speech_end_seconds" in result:
-            row["user_speech_end_seconds"] = result["user_speech_end_seconds"]
+        save_backchannel_review(row, result)
         if result["status"] == "invalid_trigger":
             row.update(
                 status="invalid_trigger",
@@ -729,15 +734,11 @@ class DuplexController:
         Invalid attempts stay pending for a natural retry. Every contextual
         attempt consumes its preparation, so retries need a fresh agreement.
         """
-        from tau2.user.duplex_evaluation import attach_asr_evidence, online_rejection
+        from tau2.user.duplex_evaluation import online_rejection
 
         row = self.active
         if perception is not None and (self.plan.full or self.online_judge_model):
-            try:
-                perception.history(self.history, now)
-            except RuntimeError as error:
-                row["online_asr_error"] = str(error)
-            reviewed = attach_asr_evidence({"events": [row]}, perception.snapshots)
+            reviewed = self._online_report(row, perception, checkpoint=now)
             row.update(reviewed["events"][0])
         route = self.online_judge_route
         row["online_judge_model"] = self.online_judge_model
@@ -1091,9 +1092,9 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     wav.writeframes(decoded.data)
             self.acoustic_assistant_observations.append(observation)
         c = self.controller
-        onset = None
+        onset, restarts = None, ()
         if c.active and c.active["event_id"] == "proactive.backchannel":
-            onset = c.backchannel_speech.observe(
+            onset, restarts = c.backchannel_speech.observe(
                 incoming, now - c.dt, c.dt, self.assistant_speaking
             )
         if self.perception is not None:
@@ -1101,6 +1102,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 incoming,
                 max(0, now - self.tick_duration_seconds),
                 new_segment=onset is not None,
+                restart_offsets_seconds=restarts,
             )
         c.observe(
             now,
@@ -1111,6 +1113,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             stimulus_audible=self.last_stimulus_audible,
             tool_pending=bool(incoming and incoming.tool_calls),
             onset_offset_seconds=onset,
+            restart_offsets_seconds=restarts,
         )
         if (
             c.active

@@ -162,6 +162,22 @@ class BackchannelSlot(BaseModel):
     hit: bool | None = None
     hit_onsets_seconds: list[float] = Field(default_factory=list)
 
+    @property
+    def eligible_onsets(self) -> list[float]:
+        """Exclude starts whose transcript cannot be attributed to this run."""
+        return [
+            onset
+            for onset in self.candidate_onsets_seconds
+            if onset not in self.unverified_onsets_seconds
+        ]
+
+    def record_hits(self, onsets: list[float]) -> None:
+        """Keep an unresolved opportunity unknown unless a hit is proven."""
+        self.hit_onsets_seconds = onsets
+        self.hit = (
+            True if onsets else (None if self.unverified_onsets_seconds else False)
+        )
+
     @classmethod
     def at_boundary(cls, index, current, following):
         """Measure the inclusive window against the next unit, marked or not."""
@@ -247,7 +263,7 @@ def delivered_slots(row, tick):
 def _speech_bounds(chunk, tick):
     """Find sample boundaries in the first and last active 10 ms PCM frames."""
     if not chunk.audio_content or not chunk.audio_format:
-        return 0.0, tick
+        return 0.0, tick, ()
     audio = convert_to_pcm16(
         AudioData(data=chunk.get_audio_bytes(), format=chunk.audio_format)
     )
@@ -256,16 +272,20 @@ def _speech_bounds(chunk, tick):
     channels = audio.format.channels
     width = max(1, round(rate / 100)) * channels
     first = last = None
+    restarts = []
     for i in range(0, len(samples), width):
         frame = samples[i : i + width]
         if np.mean(frame**2) >= AUDIO_RMS_THRESHOLD**2:
             active = np.flatnonzero(np.abs(frame) >= AUDIO_RMS_THRESHOLD)
+            onset = (i + int(active[0])) // channels
             if first is None:
-                first = (i + int(active[0])) // channels
+                first = onset
+            elif (onset - last) / rate >= DEFAULT_DUPLEX_BACKCHANNEL_GAP_SECONDS:
+                restarts.append(onset / rate)
             last = (i + int(active[-1])) // channels + 1
     if first is None:
-        return 0.0, tick
-    return first / rate, last / rate
+        return 0.0, tick, ()
+    return first / rate, last / rate, tuple(restarts)
 
 
 class BackchannelSpeechTracker:
@@ -275,33 +295,42 @@ class BackchannelSpeechTracker:
         self.last_end = None
 
     def observe(self, chunk, start, tick, speaking):
-        """Return an onset offset only at the start of a new speech run."""
+        """Return the first run’s optional onset and all within-tick restarts."""
         if not speaking:
-            self.last_end = None
-            return None
-        first, last = _speech_bounds(chunk, tick)
+            return None, ()
+        first, last, restarts = _speech_bounds(chunk, tick)
         previous = self.last_end
         self.last_end = start + last
         if (
             previous is None
             or start + first - previous >= DEFAULT_DUPLEX_BACKCHANNEL_GAP_SECONDS - 1e-6
         ):
-            return first
-        return None
+            return first, restarts
+        return None, restarts
 
 
-def _speech_runs(observations):
+def _speech_runs(observations, tick):
     """Retain legacy tick-only reports and split at measured new onsets."""
     runs = []
-    continuing = False
     for observation in observations:
         if observation.get("speaking"):
-            if not continuing or "onset_offset_seconds" in observation:
+            if (
+                not runs
+                or "onset_offset_seconds" in observation
+                or observation["seconds"] - runs[-1][-1]["run_end"]
+                >= DEFAULT_DUPLEX_BACKCHANNEL_GAP_SECONDS - 1e-6
+            ):
                 runs.append([])
-            runs[-1].append(observation)
-            continuing = True
-        else:
-            continuing = False
+            start = observation["seconds"]
+            piece = observation
+            for offset in observation.get("restart_offsets_seconds", ()):
+                split = start + offset
+                runs[-1].append({**piece, "run_end": split})
+                # Approximate tick text cannot be attributed to either piece.
+                runs[-1][-1]["text"] = ""
+                runs.append([])
+                piece = {"seconds": split, "text": ""}
+            runs[-1].append({**piece, "run_end": start + tick})
     return runs
 
 
@@ -343,10 +372,13 @@ def measure_backchannel(row, observations, tick, *, require_asr):
 
     # Keep the previous answer and post-turn reply in this list. An ASR segment
     # spanning either one and a candidate cannot identify what the candidate said.
-    runs = _speech_runs(observations)
+    runs = _speech_runs(observations, tick)
     for index, run in enumerate(runs):
         first = run[0]
-        if first is observations[0] and row.get("assistant_was_speaking") is not False:
+        if (
+            first["seconds"] == observations[0]["seconds"]
+            and row.get("assistant_was_speaking") is not False
+        ):
             continue
         onset = round(first["seconds"] + first.get("onset_offset_seconds", 0), 6)
         if onset >= user_end:
@@ -363,9 +395,9 @@ def measure_backchannel(row, observations, tick, *, require_asr):
         if not require_asr and any((o.get("text") or "").strip() for o in run):
             continue
         # Allow silence padding, but no overlap with a different speech run.
-        lower = runs[index - 1][-1]["seconds"] + tick if index else row["start_seconds"]
+        lower = runs[index - 1][-1]["run_end"] if index else row["start_seconds"]
         upper = runs[index + 1][0]["seconds"] if index + 1 < len(runs) else math.inf
-        end = run[-1]["seconds"] + tick
+        end = run[-1]["run_end"]
         if not any(
             not segment.get("error")
             and (segment.get("transcript") or "").strip()

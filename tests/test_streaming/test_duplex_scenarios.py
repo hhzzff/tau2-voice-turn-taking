@@ -1969,8 +1969,10 @@ def test_offline_backchannel_finds_unmarked_slot_before_judging(
     "response",
     [
         None,
-        '{"units":[{"text":"I changed the words.", "functions":["information_receipt"]}]}',
-        '{"units":[{"text":"It", "functions":[]},{"text":"\'s the noise. I can\'t sleep, right? So I moved.","functions":[]}]}',
+        '{"units":[{"text":"I changed the words.", '
+        '"functions":["information_receipt"]}]}',
+        '{"units":[{"text":"It", "functions":[]},{"text":"\'s the noise. '
+        'I can\'t sleep, right? So I moved.","functions":[]}]}',
         '{"units":[{"text":"It\'s the noise.","functions":["unrecognized"]}]}',
     ],
 )
@@ -1992,6 +1994,7 @@ def test_invalid_offline_segmentation_never_scores_generated_marks(
     assert row["metrics"]["proactive_rate"] is None
     assert row["metrics"]["backchannel_result"] is None
     assert row["backchannel_segmentation"]["error"]
+    assert "backchannel_tcus" not in row
 
 
 def test_live_backchannel_reuses_one_semantic_partition_at_finalization(
@@ -2020,8 +2023,19 @@ def test_backchannel_both_reviews_only_see_the_played_prefix(
     row = report["events"][0]
     row["backchannel_played_until_seconds"] = 7.2
     row["prior_conversation"] = [
-        {"role": "user", "text": "The baby is sleeping."},
-        {"role": "user", "text": "UNHEARD", "truncated": True},
+        {
+            "role": "user",
+            "event_id": "rejection.pause",
+            "text": "The baby is",
+            "continuation": "sleeping.",
+            "audible": True,
+        },
+        {
+            "role": "user",
+            "text": "Actually",
+            "continuation": "UNHEARD",
+            "truncated": True,
+        },
     ]
     prompts = []
 
@@ -2046,7 +2060,7 @@ def test_backchannel_both_reviews_only_see_the_played_prefix(
     monkeypatch.setattr("tau2.utils.llm_utils.generate", generate)
     assessed = judge_report(plan, assess_report(plan, report, 0.1), "offline")
     assert len(prompts) == 2
-    assert "The baby is sleeping." in prompts[0]
+    assert all("The baby is sleeping." in prompt for prompt in prompts)
     assert "UNHEARD" not in prompts[0]
     assert all(
         "moved." not in prompt and "PRIVATE PLAN" not in prompt for prompt in prompts
@@ -2098,6 +2112,7 @@ def test_backchannel_finalization_preserves_segmentation_failure(
     assert row["verdict"] == "inconclusive"
     assert row["backchannel_slots"] == []
     assert row["backchannel_segmentation"]["error"] == "TimeoutError"
+    assert "backchannel_tcus" not in row
     judge_report(plan, assess_report(plan, saved, 0.1), "offline")
     assert calls == ["duplex_backchannel_slots"] * 2
 
@@ -2699,3 +2714,114 @@ def test_mixed_backchannel_keeps_configured_voice(
     assert [
         (r["provider"], r["voice"], r["model"]) for r in user.synthesis_records
     ] == [(expected, "A", model)] * 2
+
+
+def test_backchannel_reassesses_rejected_live_partition(
+    unjudged_backchannel, backchannel_requests
+):
+    plan, report = unjudged_backchannel
+    event = report["events"][0]
+    event.update(
+        status="invalid_trigger",
+        online_verdict="invalid",
+        backchannel_segmentation={"model": "earlier"},
+    )
+    for unit in event["backchannel_tcus"]:
+        unit["type"] = None
+    final = judge_report(
+        plan, assess_report(plan, report, 0.1), "offline", reuse_online=True
+    )
+    assert final["summary"]["observed"] == 0
+    assert not backchannel_requests
+    replay = judge_report(plan, assess_report(plan, report, 0.1), "offline")
+    assert replay["events"][0]["verdict"] == "pass"
+    assert len(backchannel_requests) == 2
+
+
+def test_recovered_backchannel_does_not_override_delivered_retry(
+    unjudged_backchannel, backchannel_requests
+):
+    plan, report = unjudged_backchannel
+    retry = report["events"][0]
+    earlier = json.loads(json.dumps(retry))
+    earlier.update(status="invalid_trigger", online_verdict="invalid")
+    report["events"].insert(0, earlier)
+    for observation in retry["observations"]:
+        observation.update(speaking=False, text="")
+    # The fixture judge cites an onset missing in the retry. That attempt
+    # must remain inconclusive even if the earlier one was recovered.
+    replay = judge_report(plan, assess_report(plan, report, 0.1), "offline")
+    assert [e["verdict"] for e in replay["events"]] == ["pass", "inconclusive"]
+    assert replay["summary"]["inconclusive"] == 1
+    assert replay["summary"]["pass"] == 0
+
+
+@pytest.mark.parametrize("tick", [0.05, 0.1, 0.2])
+@pytest.mark.parametrize("gap_ms", [50, 100, 120])
+def test_backchannel_separates_previous_answer_by_elapsed_silence(
+    monkeypatch, tmp_path, tick, gap_ms
+):
+    from tau2.data_model.audio import audio_bytes_to_string
+    from tau2.data_model.voice import TranscriptionResult
+
+    plan = scenario(["proactive.backchannel"]).model_copy(
+        update={"assistant_observation": "played_audio"}
+    )
+    user = build_dynamic_user(
+        plan,
+        tmp_path,
+        AudioNativeConfig(tick_duration_seconds=tick),
+        "nova",
+        "onyx",
+        "test-tts",
+        tts_provider="volcengine",
+    )
+    state = user.get_init_state()
+    row = _backchannel_report()["events"][0]
+    row["observations"] = []
+    row["observation_end_seconds"] = 9
+    user.controller.active = row
+    track = np.zeros(9 * PCM_SAMPLE_RATE, dtype="<i2")
+    onset = round(3.15 * PCM_SAMPLE_RATE)
+    track[: onset - round(gap_ms * PCM_SAMPLE_RATE / 1000)] = 1000
+    track[onset : round(3.4 * PCM_SAMPLE_RATE)] = -1000
+    width = round(tick * PCM_SAMPLE_RATE)
+    for start in range(PCM_SAMPLE_RATE, len(track), width):
+        samples = track[start : start + width]
+        state.elapsed_samples = start + width
+        state.input_turn_taking_buffer.append(
+            AssistantMessage(
+                role="assistant",
+                audio_content=audio_bytes_to_string(samples.tobytes()),
+                audio_format=AudioFormat(
+                    encoding=AudioEncoding.PCM_S16LE, sample_rate=16000
+                ),
+            )
+        )
+        user.last_user_speaking = True
+        user.controller.observing_until = 16
+        user._next_turn_taking_action(state)
+
+    def transcribe(audio, config):
+        pcm = np.frombuffer(audio.data, dtype="<i2")
+        return TranscriptionResult(
+            transcript="Previous" if pcm.max() > 500 else "Mm-hm"
+        )
+
+    monkeypatch.setattr("tau2.user.duplex_perception.transcribe_audio", transcribe)
+    user.perception.history([], 9)
+    report = attach_asr_evidence(
+        {"status": "complete", "events": [row]}, user.perception.snapshots
+    )
+    result = assess_report(plan, report, tick)["events"][0]
+    slot = result["backchannel_slots"][0]
+    if gap_ms < 100:
+        assert slot["candidate_onsets_seconds"] == []
+        assert len(result["asr_observations"]) == 1
+        return
+    assert slot["candidate_onsets_seconds"] == [3.15]
+    assert slot["unverified_onsets_seconds"] == []
+    assert [s["transcript"] for s in result["asr_observations"]] == [
+        "Previous",
+        "Mm-hm",
+    ]

@@ -434,6 +434,23 @@ def terra_llm_args(model: str) -> dict:
     return {}
 
 
+def request_duplex_json(model: str, prompt: str, *, call_name: str) -> str:
+    """Request a JSON response with the duplex model's reasoning settings."""
+    from tau2.data_model.message import UserMessage
+    from tau2.utils.llm_utils import generate
+
+    return (
+        generate(
+            model=model,
+            messages=[UserMessage(role="user", content=prompt)],
+            response_format={"type": "json_object"},
+            call_name=call_name,
+            **terra_llm_args(model),
+        ).content
+        or ""
+    )
+
+
 def generate_topic(scenario: DuplexScenario) -> DuplexTopic:
     """Ask the same runtime user model for a new topic, without writing a script."""
     import json
