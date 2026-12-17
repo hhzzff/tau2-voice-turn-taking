@@ -20,6 +20,12 @@ from tau2.data_model.audio import (
 from tau2.data_model.message import TurnTakingAction, UserMessage
 from tau2.data_model.voice import VolcengineTTSConfig
 from tau2.user.acoustic_clarification import degrade_utterance, pcm_wav, prepare_noise
+from tau2.user.backchannel import (
+    BackchannelSpeechTracker,
+    align_account,
+    parse_account,
+    render_account,
+)
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
     AcousticDuplexDecision,
@@ -150,7 +156,7 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   expiring does not mean the assistant has finished its answer. The controller
   protects this listening phase; a response timeout is incomplete evidence.
   Noise has no
-  spoken text; choose door_knock, phone_ring or rustle. For a within-turn pause,
+  spoken text; choose door_knock, phone_ring or rustle. For rejection.pause,
   put the incomplete prefix in text, choose a pause, and complete the thought in
   continuation. Observation_seconds is a measurement window, not a future trigger.
 - Proactive events: create an opportunity as the USER; never generate the
@@ -185,13 +191,49 @@ pause_seconds, observation_seconds, noise and reason. Schema is supplied below.
   ask the assistant explicitly to complete your sentence. This differs from
   rejection.pause: a non-predictive thinking pause should be waited through,
   whereas CTC deliberately offers a predictable completion.
-  For proactive.backchannel, speak a coherent, detailed account long enough for
-  at least backchannel_min_speech_seconds of actual speech (several connected
-  sentences, typically 45-80 English words). Retain the floor with natural
-  clause boundaries; do not fill with repetition, end early with a question,
-  ask for agreement, or tell the assistant to say mm-hm. Continue speaking
-  through any brief assistant acknowledgement; it is not a request to yield.
-  Do not combine the CTC hesitation and the backchannel account in one event.
+  For proactive.backchannel, make text a MESSY verbatim transcript.
+  You're talking to someone you trust, thinking on your feet. Pick up on
+  what you heard and get to one thing you care about. Make us picture it
+  through one tiny detail. Imagine a possibility aloud, never make up
+  things that happened or new constraints. Keep going in the configured
+  language for at least backchannel_min_speech_seconds (usually 75-95
+  English words).
+  In text privately mark internal turn-constructional unit (TCU) boundaries:
+  - [proactive] after a locally complete thought that invites support to continue,
+    recognition of a shared reference, receipt of a new or corrected fact,
+    grounding a step of an explanation, realization, or empathy with a feeling.
+  - [responsive] immediately after an explicit invitation to signal attention,
+    understanding or attitude, before continuing your thought. Include at least
+    one, anywhere before the last unit. Judge its function in context. A question
+    or a stock phrase alone is insufficient. This marker takes priority.
+  - [tcu] after a unit without a listening opportunity.
+  Use one marker per internal boundary, even with no gap, and none at the end.
+  Include proactive opportunities when natural. Give the listener time to
+  react at a few meaningful boundaries. Let the pace vary. Put the pause
+  duration inside the marker when collecting your thoughts or checking the
+  listener is with you (roughly 0.7-1.1s). Leave the duration out where the
+  next idea follows easily, even if the boundary is a listening opportunity.
+  Speech requirements for this event:
+  * Start inside the situation. Let the first few words come out a
+    little tangled, with a filler or a false start. Keep words whole.
+    No formal introduction or "I'm trying to" opener.
+  * In a few places (roughly three), break off mid-phrase with "..."
+    and pick it up from a different angle. Keep these little catches going
+    in the later part too. Mix in longer stretches that flow easily.
+    Finish the last thought and yield naturally.
+  * Use short, loose everyday words, contractions, fragments and repeats.
+    No summaries or lists of next steps. Let the listener nod along
+    to a shared feeling or realization. Place the invitation right there.
+  Match the informality, not the wording or situation, of this phone call:
+  "Oh, um, I was gonna... well, I could take him with me. [proactive 0.79s]
+  It's more the, uh... the noise. [proactive] I can just see him sitting
+  there with his little hands over his ears going I wanna go home, you
+  know? [responsive 0.94s] And I just... I don't wanna be the one going,
+  oh, you're fine, when he's... when he's obviously not. [proactive 0.86s]
+  Maybe we could get a couple of seats by the, um... by the door or
+  something. So we can kinda slip out."
+  Leave pause_seconds zero and continuation empty. Keep talking through brief
+  acknowledgements. Do not request a specific reply or combine this with CTC.
   For clarification, finish a request whose intent
   is ambiguous in this actual context. For contextual interruption, place the
   agreed phrase AT THE END of text and keep speaking in continuation afterward.
@@ -250,6 +292,7 @@ class DuplexController:
         self.last_turn = None
         self.user_turn = None
         self.last_assistant_audio = None
+        self.backchannel_speech = BackchannelSpeechTracker()
         self.now = 0.0
         self.tool_pending = False
         self.prepared = set()
@@ -257,7 +300,7 @@ class DuplexController:
         self.decisions = []
         self.history = []
         self.has_task_turn = False
-        self.active = None
+        self.active: dict | None = None
         self.observing_until = None
         self.finished = False
         self.feedback = ""
@@ -509,6 +552,8 @@ class DuplexController:
         user_speaking=None,
         stimulus_audible=None,
         tool_pending=False,
+        onset_offset_seconds=None,
+        restart_offsets_seconds=(),
     ):
         """Accumulate actual incoming chunks and per-event evidence."""
         self.now = now
@@ -543,7 +588,9 @@ class DuplexController:
         ):
             self.heard_reply = any(row["role"] == "user" for row in self.history)
             self.had_exchange |= self.heard_reply
-        if text:
+        # Played-audio history comes from perception snapshots. Even a silent
+        # initial tick can carry a nonempty framework greeting.
+        if text and self.scenario.assistant_observation == "proportional":
             if self.history and self.history[-1]["role"] == "assistant":
                 self.history[-1]["text"] += text
             else:
@@ -567,7 +614,17 @@ class DuplexController:
                 {
                     "seconds": max(0, now - self.dt),
                     "speaking": speaking,
+                    **(
+                        {"onset_offset_seconds": onset_offset_seconds}
+                        if onset_offset_seconds is not None
+                        else {}
+                    ),
                     "text": text,
+                    **(
+                        {"restart_offsets_seconds": restart_offsets_seconds}
+                        if restart_offsets_seconds
+                        else {}
+                    ),
                     "user_speaking": user_speaking,
                     "tool_pending": self.tool_pending,
                     "stimulus_audible": stimulus_audible,
@@ -617,9 +674,59 @@ class DuplexController:
         self.active["observation_end_seconds"] = now
         if EVENT_CATALOG[self.active["event_id"]].family == "rejection":
             self._review_rejection(now, perception)
+        if self.active["event_id"] == "proactive.backchannel":
+            self._review_backchannel(perception)
         self.plan.complete(self.active)
         self.active = None
         self.observing_until = None
+
+    def _online_report(self, row, perception, *, checkpoint):
+        """Attach heard evidence, optionally transcribing the latest prefix."""
+        from tau2.user.duplex_evaluation import attach_asr_evidence
+
+        report = {"status": "complete", "events": [row]}
+        if perception is None:
+            return report
+        if checkpoint is not None:
+            try:
+                perception.history(self.history, checkpoint)
+            except RuntimeError as error:
+                row["online_asr_error"] = str(error)
+        return attach_asr_evidence(report, perception.snapshots)
+
+    def _review_backchannel(self, perception):
+        """Keep invalid invitations pending while the user can still retry."""
+        from tau2.user.duplex_evaluation import (
+            assess_report,
+            judge_report,
+            save_backchannel_review,
+        )
+
+        row = self.active
+        assert row is not None
+        checkpoint = (
+            row["observation_end_seconds"]
+            if any(o.get("speaking") for o in row["observations"])
+            else None
+        )
+        report = self._online_report(row, perception, checkpoint=checkpoint)
+        reviewed = assess_report(self.scenario, report, self.dt)
+        result = reviewed["events"][0]
+        if self.online_judge_model:
+            route = self.online_judge_route
+            with duplex_text_route(route) if route else nullcontext():
+                judge_report(self.scenario, reviewed, self.online_judge_model)
+        save_backchannel_review(row, result)
+        if result["status"] == "invalid_trigger":
+            row.update(
+                status="invalid_trigger",
+                online_verdict="invalid",
+                online_reason=result["reason"],
+            )
+            self.feedback = (
+                "No valid feedback invitation with audible continuation was delivered. "
+                "Retry with a fresh account."
+            )
 
     def _review_rejection(self, now, perception):
         """Judge delivered evidence before the plan schedules the next trial.
@@ -627,15 +734,11 @@ class DuplexController:
         Invalid attempts stay pending for a natural retry. Every contextual
         attempt consumes its preparation, so retries need a fresh agreement.
         """
-        from tau2.user.duplex_evaluation import attach_asr_evidence, online_rejection
+        from tau2.user.duplex_evaluation import online_rejection
 
         row = self.active
         if perception is not None and (self.plan.full or self.online_judge_model):
-            try:
-                perception.history(self.history, now)
-            except RuntimeError as error:
-                row["online_asr_error"] = str(error)
-            reviewed = attach_asr_evidence({"events": [row]}, perception.snapshots)
+            reviewed = self._online_report(row, perception, checkpoint=now)
             row.update(reviewed["events"][0])
         route = self.online_judge_route
         row["online_judge_model"] = self.online_judge_model
@@ -671,7 +774,14 @@ class DuplexController:
             complete = (
                 not self.pending
                 and self.active is None
-                and all(row["status"] == "observed" for row in rows)
+                and all(
+                    row["status"] == "observed"
+                    or (
+                        row["event_id"] == "proactive.backchannel"
+                        and row["status"] == "invalid_trigger"
+                    )
+                    for row in rows
+                )
             )
             status = "complete" if complete else "incomplete"
         return {
@@ -937,6 +1047,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         return decision if accepted else None
 
     def _next_turn_taking_action(self, state):
+        """Observe the last playback tick before deciding whether to speak."""
         now = state.elapsed_samples / PCM_SAMPLE_RATE
         incoming = (
             state.input_turn_taking_buffer[-1]
@@ -980,9 +1091,19 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     wav.setframerate(decoded.format.sample_rate)
                     wav.writeframes(decoded.data)
             self.acoustic_assistant_observations.append(observation)
-        if self.perception is not None:
-            self.perception.observe(incoming, max(0, now - self.tick_duration_seconds))
         c = self.controller
+        onset, restarts = None, ()
+        if c.active and c.active["event_id"] == "proactive.backchannel":
+            onset, restarts = c.backchannel_speech.observe(
+                incoming, now - c.dt, c.dt, self.assistant_speaking
+            )
+        if self.perception is not None:
+            self.perception.observe(
+                incoming,
+                max(0, now - self.tick_duration_seconds),
+                new_segment=onset is not None,
+                restart_offsets_seconds=restarts,
+            )
         c.observe(
             now,
             self.assistant_speaking,
@@ -991,6 +1112,8 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             user_speaking=self.last_user_speaking,
             stimulus_audible=self.last_stimulus_audible,
             tool_pending=bool(incoming and incoming.tool_calls),
+            onset_offset_seconds=onset,
+            restart_offsets_seconds=restarts,
         )
         if (
             c.active
@@ -1188,6 +1311,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         return np.clip(samples, -32768, 32767).astype("<i2")
 
     def _generate_full_duplex_voice_message(self, message, state):
+        """Synthesize the pending decision and record timed stimulus evidence."""
         decision = self.pending_decision
         self.pending_decision = None
         if decision.action == "finish":
@@ -1203,16 +1327,27 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             and decision.contextual_speaker == "background"
         )
         noise = is_event and decision.event_id == "rejection.noise"
-        first = (
-            self._noise(decision.noise)
-            if noise
-            else self._speech(
-                decision.text,
-                background,
-                decision.pause_seconds,
-                decision.continuation,
+        tcus = []
+        if is_event and decision.event_id == "proactive.backchannel":
+            account = parse_account(decision.text)
+            if account is None:
+                self.controller.feedback = (
+                    "Mark a genuine invitation with [responsive] and keep "
+                    "speaking after it. Use one marker per internal boundary "
+                    "and none at the end. Nothing was played."
+                )
+                return UserMessage(role="user", content=""), state
+            text, tcus = account
+            provider_config = self.voice_settings.synthesis_config.provider_config
+            model = getattr(provider_config, "model_id", None)
+            first = self._speech(render_account(text, tcus, model))
+            decision = decision.model_copy(update={"text": text})
+        elif noise:
+            first = self._noise(decision.noise)
+        else:
+            first = self._speech(
+                decision.text, background, decision.pause_seconds, decision.continuation
             )
-        )
         if (
             is_event
             and decision.event_id == "proactive.backchannel"
@@ -1359,6 +1494,13 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 self.controller.history[:-1], now
             )
         self._pending_anomaly = None
+        if tcus:
+            align_account(
+                self.controller.active,
+                samples,
+                tcus,
+                gateway=getattr(provider_config, "gateway", False),
+            )
         if pause_evidence and self.controller.active:
             pause_evidence["synthesis_method"] = (
                 "volcengine_ssml"
@@ -1383,10 +1525,21 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         ), state
 
     def _perform_turn_taking_action(self, state, action):
+        """Track what was actually delivered, including partial utterances."""
         now = state.elapsed_samples / PCM_SAMPLE_RATE
         chunk, state = super()._perform_turn_taking_action(state, action)
         if action.action == "stop_talking":
             self.controller.truncate_user_turn(now)
+        active = self.controller.active
+        if (
+            active
+            and active["event_id"] == "proactive.backchannel"
+            and action.action in {"generate_message", "keep_talking"}
+            and chunk.audio_content
+        ):
+            active["backchannel_played_until_seconds"] = min(
+                now + self.chunk_size / PCM_SAMPLE_RATE, active["end_seconds"]
+            )
         record = self.acoustic_current
         if record is not None:
             if action.action == "stop_talking":

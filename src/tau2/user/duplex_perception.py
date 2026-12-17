@@ -13,6 +13,24 @@ from tau2.voice.utils.audio_activity import is_audible_chunk
 from tau2.voice.utils.audio_preprocessing import convert_to_pcm16, resample_audio
 
 
+def played_dialogue(user_history, snapshots):
+    """Merge user turns with the latest successfully heard audio per segment."""
+    users = [dict(entry) for entry in user_history if entry["role"] == "user"]
+    heard = [
+        {
+            "role": "assistant",
+            "seconds": item["audio_start_seconds"],
+            "audio_end_seconds": item["audio_end_seconds"],
+            "text": item["transcript"],
+            "text_source": "asr_of_played_audio",
+            "segment_id": item["segment_id"],
+        }
+        for item in snapshots
+        if item.get("transcript")
+    ]
+    return sorted(users + heard, key=lambda entry: entry.get("seconds", 0))[-60:]
+
+
 class PlayedAudioPerception:
     """Transcribe growing played audio prefixes at user decision checkpoints.
 
@@ -41,8 +59,15 @@ class PlayedAudioPerception:
         """Keep speech heard after a user utterance in a new history entry."""
         self.current = None
 
-    def observe(self, chunk, start_seconds: float):
-        """Append this delivered audio chunk, including quiet speech frames."""
+    def observe(
+        self,
+        chunk,
+        start_seconds: float,
+        *,
+        new_segment: bool = False,
+        restart_offsets_seconds=(),
+    ) -> None:
+        """Append played audio, optionally starting a separate ASR segment."""
         if chunk is None or not chunk.audio_content or chunk.audio_format is None:
             return
         ids = tuple(chunk.utterance_ids or [])
@@ -64,18 +89,32 @@ class PlayedAudioPerception:
             # A text greeting with silent placeholder audio is not heard speech.
             # Preserve zero frames inside an existing utterance for timing.
             return
-        if self.current is None or self.current["utterance_ids"] != ids:
-            self.current = {
-                "segment_id": len(self.segments),
-                "utterance_ids": ids,
-                "seconds": start_seconds,
-                "audio": bytearray(),
-                "recognized_bytes": 0,
-                "text": "",
-            }
-            self.segments.append(self.current)
-        self.current["audio"].extend(audio.data)
-        self.current["audio_end_seconds"] = start_seconds + audio.duration
+        # Split at the same PCM boundaries as the candidate evidence, even
+        # when the prior answer and a new acknowledgement share a long tick.
+        rate = PCM_SAMPLE_RATE
+        width = audio.format.sample_width * audio.format.channels
+        cuts = [round(offset * rate) for offset in restart_offsets_seconds]
+        left = 0
+        for right in [*cuts, audio.num_samples]:
+            if right <= left:
+                continue
+            if (
+                new_segment
+                or self.current is None
+                or self.current["utterance_ids"] != ids
+            ):
+                self.current = {
+                    "segment_id": len(self.segments),
+                    "utterance_ids": ids,
+                    "seconds": start_seconds + left / rate,
+                    "audio": bytearray(),
+                    "recognized_bytes": 0,
+                }
+                self.segments.append(self.current)
+            self.current["audio"].extend(audio.data[width * left : width * right])
+            self.current["audio_end_seconds"] = start_seconds + right / rate
+            new_segment = True
+            left = right
 
     def history(self, user_history: list, decision_seconds: float) -> list:
         """Return user turns and ASR text from the delivered assistant prefixes.
@@ -107,19 +146,9 @@ class PlayedAudioPerception:
                 if result.error:
                     raise RuntimeError("Played assistant audio transcription failed")
                 segment["recognized_bytes"] = len(data)
-                segment["text"] = result.transcript
-            heard.append(
-                {
-                    "role": "assistant",
-                    "seconds": segment["seconds"],
-                    "audio_end_seconds": segment["audio_end_seconds"],
-                    "text": segment["text"],
-                    "text_source": "asr_of_played_audio",
-                    "segment_id": segment["segment_id"],
-                }
-            )
-        users = [dict(entry) for entry in user_history if entry["role"] == "user"]
-        return sorted(users + heard, key=lambda entry: entry["seconds"])[-60:]
+                segment["snapshot"] = row
+            heard.append(segment["snapshot"])
+        return played_dialogue(user_history, heard)
 
     @property
     def audio_format(self) -> AudioFormat:

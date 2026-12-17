@@ -131,15 +131,8 @@ def forced_alignment(samples, sample_rate, text, *, gateway=False):
     raise AlignmentError("alignment_retries_exhausted")
 
 
-def aligned_samples(response, text, keyword, sample_rate, sample_count):
-    """Map a validated textual occurrence using actual character/word times.
-
-    No estimates are made inside an aligned token. Word-only responses must
-    contain exact keyword boundaries. Text mismatch or omitted non-whitespace
-    characters fail closed rather than selecting another occurrence.
-    """
-    if text[keyword.start_char : keyword.end_char] != keyword.text:
-        raise AlignmentError("keyword_text_position_mismatch")
+def aligned_tokens(response, text, sample_rate, sample_count):
+    """Return validated (start char, end char, start time, end time) spans."""
     rows = response.get("characters") or response.get("words")
     if not isinstance(rows, list) or not rows:
         raise AlignmentError("alignment_has_no_tokens")
@@ -165,6 +158,19 @@ def aligned_samples(response, text, keyword, sample_rate, sample_count):
         cursor, previous = position + len(token), end
     if text[cursor:].strip():
         raise AlignmentError("alignment_text_mismatch")
+    return tokens
+
+
+def aligned_samples(response, text, keyword, sample_rate, sample_count):
+    """Map a validated textual occurrence using actual character/word times.
+
+    No estimates are made inside an aligned token. Word-only responses must
+    contain exact keyword boundaries. Text mismatch or omitted non-whitespace
+    characters fail closed rather than selecting another occurrence.
+    """
+    if text[keyword.start_char : keyword.end_char] != keyword.text:
+        raise AlignmentError("keyword_text_position_mismatch")
+    tokens = aligned_tokens(response, text, sample_rate, sample_count)
     selected = [
         row
         for row in tokens

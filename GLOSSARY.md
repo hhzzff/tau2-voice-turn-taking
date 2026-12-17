@@ -47,6 +47,18 @@ A brief acknowledgement by the user while the assistant is speaking and retains 
 **Assistant backchannel**:
 A brief acknowledgement by the assistant during the user’s ongoing turn while the user retains the floor.
 
+**Turn-constructional unit (TCU)**:
+A word, phrase or clause that can form a complete contribution in context. A speaker may continue with another TCU without pausing.
+
+**Backchannel slot**:
+An opportunity for a listener to acknowledge a TCU while the user keeps the floor. A boundary counts once even if it serves several functions or receives several acknowledgements. The final handoff is excluded.
+
+**Responsive backchannel**:
+A short acknowledgement at a slot where the user explicitly invites feedback, for example “you know?” before continuing a story.
+
+**Proactive backchannel**:
+A short acknowledgement at a slot where the user continues without inviting feedback. Proactive Rate is the fraction of these unprompted slots that receive an acknowledgement. It is undefined when there are no such slots.
+
 **User within-turn pause**:
 A temporary silence between parts of the user's unfinished utterance while the user retains the floor.
 
