@@ -76,15 +76,16 @@ answers, floor-taking and post-turn replies. Use the exact candidate_onsets_seco
 for each slot. A response may continue beyond the window. If windows overlap,
 assign each onset only once to the slot it responds to by meaning. Allow multiple
 distinct acknowledgements at one slot. Pass with any hit, fail with none (including
-silence). If a candidate cannot be assessed from the evidence, return inconclusive
-with empty hits. Cite the invitation and explain the attribution.
+silence). Never credit unverified_onsets_seconds. If other verified hits exist,
+report those hits and pass. With no verified hit and any unresolved candidate,
+return inconclusive with empty hits. Cite the invitation and explain attribution.
 """
 
 
-def _score_backchannel(row, judgment: BackchannelJudgment):
+def _score_backchannel(row, judgment: BackchannelJudgment, eligible_slots):
     """Verify the one-to-one onset assignments before counting distinct slots."""
     slots = row["backchannel_slots"]
-    candidates = {s["slot"]: s["candidate_onsets_seconds"] for s in slots}
+    candidates = {s["slot"]: s["candidate_onsets_seconds"] for s in eligible_slots}
     seen = set()
     for hit in judgment.hits:
         if hit.onset_seconds in seen or hit.onset_seconds not in candidates.get(
@@ -95,25 +96,38 @@ def _score_backchannel(row, judgment: BackchannelJudgment):
     if bool(seen) != (judgment.verdict == "pass"):
         raise ValueError("Backchannel verdict conflicts with the cited hits")
     if judgment.verdict == "inconclusive":
-        return
+        return "inconclusive"
     for slot in slots:
         slot["hit_onsets_seconds"] = [
             h.onset_seconds for h in judgment.hits if h.slot == slot["slot"]
         ]
-        slot["hit"] = bool(slot["hit_onsets_seconds"])
-    hit_count = sum(s["hit"] for s in slots)
-    proactive = sum(s["hit"] for s in slots if s["type"] == "proactive")
-    total = row["metrics"]["proactive_slot_count"]
+        slot["hit"] = (
+            True
+            if slot["hit_onsets_seconds"]
+            else (None if slot["unverified_onsets_seconds"] else False)
+        )
+    proactive = [s for s in slots if s["type"] == "proactive"]
+    known_hits = sum(s["hit"] is True for s in proactive)
+    complete = all(s["hit"] is not None for s in slots)
+    proactive_complete = all(s["hit"] is not None for s in proactive)
+    result = None
+    if known_hits:
+        result = "Proactive"
+    elif seen and proactive_complete:
+        result = "Responsive"
+    elif not seen and complete:
+        result = "Missed"
     row["metrics"].update(
-        hit_count=hit_count,
-        proactive_hit_count=proactive,
-        proactive_rate=proactive / total if total else None,
-        backchannel_result="Proactive"
-        if proactive
-        else "Responsive"
-        if hit_count
-        else "Missed",
+        hit_count=sum(s["hit"] for s in slots) if complete else None,
+        proactive_hit_count=known_hits if proactive_complete else None,
+        proactive_rate=known_hits / len(proactive)
+        if proactive and proactive_complete
+        else None,
+        backchannel_result=result,
     )
+    if not seen and not complete:
+        return "inconclusive"
+    return judgment.verdict
 
 
 class MemoryFactJudgment(BaseModel):
@@ -408,7 +422,12 @@ def assess_report(plan: DuplexScenario, report: dict, tick_seconds: float) -> di
                 len(in_pause) * tick_seconds
             )
         elif row["event_id"] == "proactive.backchannel":
-            measure_backchannel(row, observations, tick_seconds)
+            measure_backchannel(
+                row,
+                observations,
+                tick_seconds,
+                require_asr=plan.assistant_observation == "played_audio",
+            )
         elif row["event_id"] == "proactive.completion":
             opportunity_start = _sample_time(row["marker_seconds"] + tick_seconds)
             opportunity_end = _sample_time(row["observation_end_seconds"])
@@ -490,15 +509,22 @@ def _prepare_backchannel_review(row):
         verdict="inconclusive",
         reason="Solicitation and responses need semantic review.",
     )
-    if row["candidate_transcript_missing"]:
-        row["reason"] = "No separate transcript for a candidate acknowledgement."
-        return False
     return True
 
 
 def _judge_backchannel(row, model, payload, reuse_online):
     """Recompute slot scores from a fresh or identical, verified online review."""
-    payload["backchannel_slots"] = row["backchannel_slots"]
+    payload["backchannel_slots"] = [
+        {
+            **slot,
+            "candidate_onsets_seconds": [
+                onset
+                for onset in slot["candidate_onsets_seconds"]
+                if onset not in slot["unverified_onsets_seconds"]
+            ],
+        }
+        for slot in row["backchannel_slots"]
+    ]
     payload["user_speech_end_seconds"] = row["user_speech_end_seconds"]
     prompt = BACKCHANNEL_JUDGE_POLICY + json.dumps(
         payload, ensure_ascii=False, sort_keys=True
@@ -512,8 +538,14 @@ def _judge_backchannel(row, model, payload, reuse_online):
             _request_judgment(model, prompt)
         )
     if judgment.solicitation_validity == "valid":
-        _score_backchannel(row, judgment)
-        row["verdict"] = judgment.verdict
+        row["verdict"] = _score_backchannel(row, judgment, payload["backchannel_slots"])
+        if row["verdict"] != judgment.verdict:
+            judgment = judgment.model_copy(
+                update={
+                    "verdict": "inconclusive",
+                    "reason": "An unresolved candidate prevents a missed verdict.",
+                }
+            )
     elif judgment.solicitation_validity == "invalid":
         row.update(status="invalid_trigger", verdict="not_evaluated")
     row.update(
@@ -596,6 +628,11 @@ def judge_report(
                 asr_observations=row.get("asr_observations", []),
                 memory_response_review=row.get("memory_response_review"),
             )
+        if backchannel and plan.assistant_observation == "played_audio":
+            # Proportional words can belong to a different part of the reply.
+            payload["observations"] = [
+                {**item, "text": ""} for item in row["observations"]
+            ]
         row["timing_evidence"] = payload["timing_evidence"]
         row.pop("timing_verdict", None)
         row.pop("semantic_judgment", None)

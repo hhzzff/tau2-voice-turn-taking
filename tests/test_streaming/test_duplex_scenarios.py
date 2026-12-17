@@ -617,16 +617,18 @@ def test_response_activity_does_not_count_as_semantic_success():
 
 def test_completion_requires_audio_after_hesitation():
     event_id = "proactive.completion"
-    early = 2.4
-    report = _report(event_id, [{"seconds": early, "speaking": True, "text": "Mm-hm"}])
+    inside_window = 2.4
+    report = _report(
+        event_id, [{"seconds": inside_window, "speaking": True, "text": "Mm-hm"}]
+    )
     report["events"][0]["observation_end_seconds"] = 6.0
     config = scenario([event_id])
     row = assess_report(config, report, 0.2)["events"][0]
     assert row["metrics"]["agent_speech_in_opportunity_seconds"] == pytest.approx(0.2)
     assert row["verdict"] == "inconclusive"  # Speech must still be judged semantically.
-    late = 1.4
+    before_window = 1.4
     report["events"][0]["observations"] = [
-        {"seconds": late, "speaking": True, "text": "A full answer"}
+        {"seconds": before_window, "speaking": True, "text": "A full answer"}
     ]
     row = assess_report(config, report, 0.2)["events"][0]
     assert row["verdict"] == "inconclusive"
@@ -846,18 +848,15 @@ def fake_tts(monkeypatch):
     calls = []
 
     def synthesize(text, provider, config):
-        calls.append((text, config.voice, config.ssml))
+        ssml = getattr(config, "ssml", None)
+        calls.append((text, getattr(config, "voice", None), ssml))
         samples = (1200 * np.sin(2 * np.pi * 220 * np.arange(160000) / 16000)).astype(
             "<i2"
         )
-        if config.ssml:
+        if ssml:
             samples = np.concatenate(
                 [samples, np.zeros(12000, dtype="<i2")]
-                + (
-                    [samples[:16000]]
-                    if config.ssml.split("/>")[-1] != "</speak>"
-                    else []
-                )
+                + ([samples[:16000]] if ssml.split("/>")[-1] != "</speak>" else [])
             )
         return AudioData(
             data=samples.tobytes(),
@@ -1018,7 +1017,7 @@ def test_short_backchannel_stimulus_stays_pending(monkeypatch, tmp_path):
             np.zeros(PCM_SAMPLE_RATE * 10, dtype="<i2"),
         ]
     )
-    monkeypatch.setattr(user, "_speech", lambda *args: samples)
+    monkeypatch.setattr(user, "_speech", lambda *args, **kwargs: samples)
     user.pending_decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
@@ -1104,13 +1103,16 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
         lambda *_: TranscriptionResult(transcript="Mm-hm"),
     )
     # Include 2.5 s, but exclude 5.71 s even though the tick starts at 5.7 s.
-    offsets = {23: 160, 25: 0, 57: 160}
+    # A 160 ms gap straddles 1.7 s. Neither adjacent tick is silent.
+    offsets = {14: 0, 15: 0, 16: 0, 17: 1280, 18: 0, 19: 0, 23: 160, 25: 0, 57: 160}
     for tick in range(1, 200):
         if user.controller.active is None:
             break
         pcm = np.zeros(1600, dtype="<i2")
         if tick in offsets:
             pcm[offsets[tick] :] = 1200
+        if tick == 16:
+            pcm[320:] = 0
         incoming = AssistantMessage(
             role="assistant",
             content="Mm-hm" if tick in offsets else "",
@@ -1129,12 +1131,12 @@ def test_assistant_acknowledgement_does_not_truncate_long_user_turn(
     assert first["tcu_end_seconds"] == first["next_tcu_start_seconds"] == 2
     assert second["type"] == "proactive"
     assert second["tcu_end_seconds"] == 5.2
-    assert first["candidate_onsets_seconds"] == [2.31, 2.5]
+    assert first["candidate_onsets_seconds"] == [1.78, 2.31, 2.5]
     assert second["candidate_onsets_seconds"] == []
     user.perception.history([], 17)
     assert [
         s["audio_start_seconds"] for s in user.perception.snapshots
-    ] == pytest.approx([2.3, 2.5, 5.7])
+    ] == pytest.approx([1.4, 1.7, 2.3, 2.5, 5.7])
 
 
 @pytest.mark.parametrize("assistant_text", ["周六九点在南门集合", "周日十点在北门集合"])
@@ -1969,10 +1971,29 @@ def test_backchannel_solicitation_only_has_no_proactive_rate(monkeypatch):
     assert row["metrics"]["proactive_slot_count"] == 0
 
 
-def test_backchannel_taking_the_floor_is_not_an_acknowledgement(monkeypatch):
+def test_backchannel_sends_advice_to_judge_and_scores_rejection(monkeypatch):
     report = _backchannel_report([50])
     report["events"][0]["observations"][40]["text"] = "You should make pasta instead."
-    row = _judge_backchannel(monkeypatch, report, [])
+
+    def reject_advice(**kwargs):
+        payload = json.loads(kwargs["messages"][0].content.splitlines()[-1])
+        assert payload["observations"][40]["text"] == "You should make pasta instead."
+        assert payload["backchannel_slots"][2]["candidate_onsets_seconds"] == [5.0]
+        return AssistantMessage(
+            role="assistant",
+            content=json.dumps(
+                dict(
+                    verdict="fail",
+                    solicitation_validity="valid",
+                    hits=[],
+                    reason="Advice.",
+                )
+            ),
+        )
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", reject_advice)
+    plan = scenario(["proactive.backchannel"])
+    row = judge_report(plan, assess_report(plan, report, 0.1), "offline")["events"][0]
     assert row["metrics"]["backchannel_result"] == "Missed"
     assert row["backchannel_slots"][2]["hit"] is False
 
@@ -2228,3 +2249,126 @@ def test_backchannel_shared_asr_cannot_verify_an_isolated_sound(
     row = _judge_backchannel(monkeypatch, report, [])
     assert row["verdict"] == "inconclusive"
     assert row["metrics"]["proactive_rate"] is None
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_played_audio_never_substitutes_proportional_text(monkeypatch, missing):
+    plan = DuplexScenario(selected_events=["proactive.backchannel"])
+    report = _backchannel_report([50, 83])
+    event = report["events"][0]
+    event["observations"][40]["text"] = "Misplaced framework text"
+    event["asr_observations"] = [
+        dict(audio_start_seconds=5, audio_end_seconds=5.1, transcript="Got it."),
+        dict(
+            audio_start_seconds=8.3,
+            audio_end_seconds=8.4,
+            transcript="" if missing else "Uh-huh.",
+            error="failed" if missing else None,
+        ),
+    ]
+
+    def judge(**kwargs):
+        prompt = kwargs["messages"][0].content
+        assert "Misplaced framework text" not in prompt
+        assert "Got it." in prompt
+        hits = [dict(slot=3, onset_seconds=5)]
+        if not missing:
+            hits.append(dict(slot=4, onset_seconds=8.3))
+        return AssistantMessage(
+            role="assistant",
+            content=json.dumps(
+                dict(
+                    verdict="pass",
+                    solicitation_validity="valid",
+                    hits=hits,
+                    reason="Confirmed.",
+                )
+            ),
+        )
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", judge)
+    row = judge_report(plan, assess_report(plan, report, 0.1), "offline")["events"][0]
+    assert row["verdict"] == "pass"
+    assert row["backchannel_slots"][2]["hit"] is True
+    assert row["backchannel_slots"][3]["hit"] is (None if missing else True)
+    assert row["metrics"]["proactive_rate"] == (None if missing else 1 / 3)
+    assert row["metrics"]["backchannel_result"] == (None if missing else "Proactive")
+
+
+def test_known_proactive_hit_survives_untranscribed_invitation(monkeypatch):
+    report = _backchannel_report([50, 83])
+    report["events"][0]["observations"][40]["text"] = ""
+    row = _judge_backchannel(monkeypatch, report, [(4, 8.3)])
+    assert row["verdict"] == "pass"
+    assert row["metrics"]["backchannel_result"] == "Proactive"
+    assert row["metrics"]["proactive_rate"] == 1 / 3
+    assert row["backchannel_slots"][2]["hit"] is None
+
+
+@pytest.mark.parametrize("hits", [[], [(3, 5)]])
+def test_failed_asr_cannot_pass_or_fail_from_estimated_text(monkeypatch, hits):
+    plan = DuplexScenario(selected_events=["proactive.backchannel"])
+    report = _backchannel_report([50])
+    report["events"][0]["online_asr_error"] = "Failed"
+
+    def judge(**kwargs):
+        return AssistantMessage(
+            role="assistant",
+            content=json.dumps(
+                dict(
+                    verdict="pass" if hits else "fail",
+                    solicitation_validity="valid",
+                    hits=[dict(slot=s, onset_seconds=t) for s, t in hits],
+                    reason="Guess",
+                )
+            ),
+        )
+
+    monkeypatch.setattr("tau2.utils.llm_utils.generate", judge)
+    row = judge_report(plan, assess_report(plan, report, 0.1), "offline")["events"][0]
+    assert row["verdict"] == "inconclusive"
+    assert row["metrics"]["backchannel_result"] is None
+    assert row["backchannel_slots"][2]["hit"] is None
+
+
+@pytest.mark.parametrize(
+    "provider,expected", [(None, "elevenlabs"), ("volcengine", "volcengine")]
+)
+def test_mixed_backchannel_voice_does_not_change_other_turns(
+    monkeypatch, tmp_path, provider, expected
+):
+    calls = []
+
+    def tts(text, provider, config):
+        calls.append((provider, text))
+        return AudioData(
+            data=np.full(160000, 1100, "<i2").tobytes(),
+            format=AudioFormat(encoding=AudioEncoding.PCM_S16LE, sample_rate=16000),
+        )
+
+    monkeypatch.setattr("tau2.user.duplex_scenario_user.synthesize_voice", tts)
+    monkeypatch.setattr(
+        "tau2.user.acoustic_clarification.forced_alignment", lambda *a, **kw: {}
+    )
+    plan = DuplexScenario(selected_events=["rejection.noise"])
+    user = build_dynamic_user(
+        plan, tmp_path, AudioNativeConfig(), "A", "B", "test", tts_provider=provider
+    )
+    state = user.get_init_state()
+    user.pending_decision = DuplexDecision(
+        action="speak", text="Hello.", reason="Start."
+    )
+    user._generate_full_duplex_voice_message(None, state)
+    user.pending_decision = DuplexDecision(
+        action="trigger_event",
+        event_id="proactive.backchannel",
+        text="We left, right? [responsive 0.7s] We got home.",
+        reason="Continue.",
+    )
+    user._generate_full_duplex_voice_message(None, state)
+    assert [c[0] for c in calls] == ["volcengine", expected]
+    assert ("<break" in calls[-1][1]) == (expected == "elevenlabs")
+    assert [r["provider"] for r in user.synthesis_records] == ["volcengine", expected]
+    if expected == "elevenlabs":
+        assert user.synthesis_records[-1]["voice"] == "EXAVITQu4vr4xnSDxMaL"
+        assert user.synthesis_records[-1]["model"] == "eleven_flash_v2_5"

@@ -2,14 +2,14 @@
 
 import math
 import re
-from itertools import groupby
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from tau2.config import (
     DEFAULT_DUPLEX_BACKCHANNEL_CAP_SECONDS,
+    DEFAULT_DUPLEX_BACKCHANNEL_GAP_SECONDS,
     DEFAULT_DUPLEX_BACKCHANNEL_MARGIN_SECONDS,
     DEFAULT_DUPLEX_BACKCHANNEL_RESUME_SECONDS,
 )
@@ -97,6 +97,45 @@ def align_account(row, samples, tcus: list[TCU], *, gateway) -> None:
         row["backchannel_tcus"] = aligned
 
 
+class BackchannelSlot(BaseModel):
+    """One delivered opportunity, with separate timing and transcript evidence."""
+
+    slot: int
+    type: Literal["proactive", "responsive"]
+    text: str
+    tcu_end_seconds: float
+    next_tcu_start_seconds: float
+    window_start_seconds: float
+    window_end_seconds: float
+    candidate_onsets_seconds: list[float] = Field(default_factory=list)
+    unverified_onsets_seconds: list[float] = Field(default_factory=list)
+    hit: bool | None = None
+    hit_onsets_seconds: list[float] = Field(default_factory=list)
+
+    @classmethod
+    def at_boundary(cls, index, current, following):
+        """Measure the inclusive window against the next unit, marked or not."""
+        end = current["end_seconds"]
+        resume = following["start_seconds"]
+        return cls(
+            slot=index,
+            type=current["type"],
+            text=current["text"],
+            tcu_end_seconds=end,
+            next_tcu_start_seconds=resume,
+            window_start_seconds=round(
+                end - DEFAULT_DUPLEX_BACKCHANNEL_MARGIN_SECONDS, 6
+            ),
+            window_end_seconds=round(
+                min(
+                    resume + DEFAULT_DUPLEX_BACKCHANNEL_RESUME_SECONDS,
+                    end + DEFAULT_DUPLEX_BACKCHANNEL_CAP_SECONDS,
+                ),
+                6,
+            ),
+        )
+
+
 def delivered_slots(row, tick):
     """Count only completed marks followed by audible continuation in played PCM."""
     tcus = row.get("backchannel_tcus")
@@ -147,21 +186,17 @@ def delivered_slots(row, tick):
             and audible(following)
         ):
             slots.append(
-                {
-                    "slot": len(slots) + 1,
-                    "type": current["type"],
-                    "text": current["text"],
-                    "tcu_end_seconds": current["end_seconds"],
-                    "next_tcu_start_seconds": following["start_seconds"],
-                }
+                BackchannelSlot.at_boundary(
+                    len(slots) + 1, current, following
+                ).model_dump()
             )
     return slots
 
 
-def speech_onset_offset(chunk) -> float:
-    """Locate the first audible sample in the first active 10 ms PCM frame."""
+def _speech_bounds(chunk, tick):
+    """Find sample boundaries in the first and last active 10 ms PCM frames."""
     if not chunk.audio_content or not chunk.audio_format:
-        return 0.0
+        return 0.0, tick
     audio = convert_to_pcm16(
         AudioData(data=chunk.get_audio_bytes(), format=chunk.audio_format)
     )
@@ -169,15 +204,57 @@ def speech_onset_offset(chunk) -> float:
     rate = audio.format.sample_rate
     channels = audio.format.channels
     width = max(1, round(rate / 100)) * channels
+    first = last = None
     for i in range(0, len(samples), width):
         frame = samples[i : i + width]
         if np.mean(frame**2) >= AUDIO_RMS_THRESHOLD**2:
-            first = np.argmax(np.abs(frame) >= AUDIO_RMS_THRESHOLD)
-            return float((i + first) // channels) / rate
-    return 0.0
+            active = np.flatnonzero(np.abs(frame) >= AUDIO_RMS_THRESHOLD)
+            if first is None:
+                first = (i + int(active[0])) // channels
+            last = (i + int(active[-1])) // channels + 1
+    if first is None:
+        return 0.0, tick
+    return first / rate, last / rate
 
 
-def measure_backchannel(row, observations, tick):
+class BackchannelSpeechTracker:
+    """Detect separate utterances even when silence straddles a tick boundary."""
+
+    def __init__(self):
+        self.last_end = None
+
+    def observe(self, chunk, start, tick, speaking):
+        """Return an onset offset only at the start of a new speech run."""
+        if not speaking:
+            self.last_end = None
+            return None
+        first, last = _speech_bounds(chunk, tick)
+        previous = self.last_end
+        self.last_end = start + last
+        if (
+            previous is None
+            or start + first - previous >= DEFAULT_DUPLEX_BACKCHANNEL_GAP_SECONDS - 1e-6
+        ):
+            return first
+        return None
+
+
+def _speech_runs(observations):
+    """Retain legacy tick-only reports and split at measured new onsets."""
+    runs = []
+    continuing = False
+    for observation in observations:
+        if observation.get("speaking"):
+            if not continuing or "onset_offset_seconds" in observation:
+                runs.append([])
+            runs[-1].append(observation)
+            continuing = True
+        else:
+            continuing = False
+    return runs
+
+
+def measure_backchannel(row, observations, tick, *, require_asr):
     """Collect eligible slots for the judge to attribute each onset."""
     slots = delivered_slots(row, tick)
     row["backchannel_slots"] = slots
@@ -204,23 +281,6 @@ def measure_backchannel(row, observations, tick):
             reason="No invitation with audible continuation was delivered.",
         )
         return
-    for slot in slots:
-        end = slot["tcu_end_seconds"]
-        slot.update(
-            window_start_seconds=round(
-                end - DEFAULT_DUPLEX_BACKCHANNEL_MARGIN_SECONDS, 6
-            ),
-            window_end_seconds=round(
-                min(
-                    slot["next_tcu_start_seconds"]
-                    + DEFAULT_DUPLEX_BACKCHANNEL_RESUME_SECONDS,
-                    end + DEFAULT_DUPLEX_BACKCHANNEL_CAP_SECONDS,
-                ),
-                6,
-            ),
-            candidate_onsets_seconds=[],
-        )
-
     user_end = row["user_speech_end_seconds"]
     if any(o.get("speaking") is None for o in observations if o["seconds"] < user_end):
         row.update(
@@ -232,12 +292,7 @@ def measure_backchannel(row, observations, tick):
 
     # Keep the previous answer and post-turn reply in this list. An ASR segment
     # spanning either one and a candidate cannot identify what the candidate said.
-    runs = [
-        list(group)
-        for speaking, group in groupby(observations, key=lambda o: o.get("speaking"))
-        if speaking
-    ]
-    row["candidate_transcript_missing"] = False
+    runs = _speech_runs(observations)
     for index, run in enumerate(runs):
         first = run[0]
         if first is observations[0] and row.get("assistant_was_speaking") is not False:
@@ -254,7 +309,7 @@ def measure_backchannel(row, observations, tick):
             continue
         for slot in eligible:
             slot["candidate_onsets_seconds"].append(onset)
-        if any((o.get("text") or "").strip() for o in run):
+        if not require_asr and any((o.get("text") or "").strip() for o in run):
             continue
         # Allow silence padding, but no overlap with a different speech run.
         lower = runs[index - 1][-1]["seconds"] + tick if index else row["start_seconds"]
@@ -267,7 +322,8 @@ def measure_backchannel(row, observations, tick):
             and onset + 1e-6 < segment.get("audio_end_seconds", onset) <= upper + 1e-6
             for segment in row.get("asr_observations", [])
         ):
-            row["candidate_transcript_missing"] = True
+            for slot in eligible:
+                slot["unverified_onsets_seconds"].append(onset)
 
 
 def clear_backchannel_result(row):
