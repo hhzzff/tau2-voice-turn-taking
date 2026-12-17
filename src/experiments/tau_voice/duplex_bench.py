@@ -88,7 +88,7 @@ def prepare(args):
 
 def _backchannel_only(scenario):
     return (
-        scenario.event_ids == ["proactive.backchannel"]
+        scenario.selected_events == ["proactive.backchannel"]
         and scenario.acoustic_clarification is None
     )
 
@@ -99,28 +99,6 @@ def _default_tts_provider(scenario, gateway):
     if scenario.acoustic_clarification is not None:
         return "openai"
     return "volcengine"
-
-
-def _backchannel_voice(scenario, gateway, requested_provider):
-    """Use the reference voice only for the backchannel turn in mixed runs."""
-    if (
-        gateway
-        or requested_provider
-        or _backchannel_only(scenario)
-        or "proactive.backchannel" not in scenario.event_ids
-    ):
-        return None
-    from tau2.config import (
-        DEFAULT_DUPLEX_BACKCHANNEL_TTS_MODEL,
-        DEFAULT_DUPLEX_ELEVENLABS_VOICE,
-    )
-    from tau2.data_model.voice import ElevenLabsTTSConfig
-
-    return ElevenLabsTTSConfig(
-        model_id=DEFAULT_DUPLEX_BACKCHANNEL_TTS_MODEL,
-        voice_id=DEFAULT_DUPLEX_ELEVENLABS_VOICE,
-        seed=scenario.seed,
-    )
 
 
 def build_dynamic_user(
@@ -150,7 +128,6 @@ def build_dynamic_user(
     )
     from tau2.user.duplex_scenario_user import DuplexUserSimulator
 
-    backchannel_voice = _backchannel_voice(scenario, gateway, tts_provider)
     tts_provider = tts_provider or _default_tts_provider(scenario, gateway)
     if gateway and tts_provider != "elevenlabs":
         raise ValueError("--byted-gateway requires ElevenLabs TTS")
@@ -197,7 +174,6 @@ def build_dynamic_user(
         primary_voice=primary_voice,
         background_voice=background_voice,
         tts_model=tts_model,
-        backchannel_voice=backchannel_voice,
         perception_config=TranscriptionConfig(
             model="scribe_v1" if gateway else scenario.transcription_model,
             language="zh" if scenario.language == "Chinese" else "en",
@@ -324,8 +300,6 @@ def _run(args):
         raise FileExistsError("Choose an empty output directory for a new trial")
     args.output.mkdir(parents=True, exist_ok=True)
     gateway = args.route == "modelhub"
-    requested_provider = args.tts_provider
-    backchannel_voice = _backchannel_voice(scenario, gateway, requested_provider)
     _resolve_voice_options(args, scenario, gateway)
     agent_route = getattr(args, "agent_route", None) or args.route
     realtime_gateway = agent_route == "modelhub" and args.provider != "open_model"
@@ -353,17 +327,6 @@ def _run(args):
                 "background_voice": args.background_voice,
                 "tts_model": args.tts_model,
                 "tts_provider": args.tts_provider,
-                **(
-                    {
-                        "backchannel_tts": {
-                            "provider": "elevenlabs",
-                            "model": backchannel_voice.model_id,
-                            "voice": backchannel_voice.voice_id,
-                        }
-                    }
-                    if backchannel_voice
-                    else {}
-                ),
                 "asr_model": "scribe_v1" if gateway else scenario.transcription_model,
                 "route": args.route,
                 "agent_route": "native"
@@ -404,7 +367,7 @@ def _run(args):
                 args.background_voice,
                 args.tts_model,
                 gateway=gateway,
-                tts_provider=requested_provider,
+                tts_provider=args.tts_provider,
             )
             user.online_judge_model = args.judge_model
             user.online_judge_route = args.judge_route or args.route

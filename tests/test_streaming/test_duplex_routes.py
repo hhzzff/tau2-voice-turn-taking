@@ -92,16 +92,12 @@ def test_benchmark_topic_uses_selected_channel(
     assert saved["audio_native_config"]["byted_gateway"] is (
         gateway or agent_route == "modelhub"
     )
-    if not gateway:
-        # Supplemental opportunities must not change the other turns' TTS.
+    assert "backchannel_tts" not in saved
+    if event == "proactive.backchannel":
+        assert saved["tts_provider"] == "elevenlabs"
+        assert saved["tts_model"] == "eleven_flash_v2_5"
+    elif not gateway:
         assert saved["tts_provider"] == "volcengine"
-        assert saved["backchannel_tts"] == dict(
-            provider="elevenlabs",
-            model="eleven_flash_v2_5",
-            voice="EXAVITQu4vr4xnSDxMaL",
-        )
-    else:
-        assert "backchannel_tts" not in saved
     assert saved["judge_model"] == "gpt-4.1-mini"
     assert all("fixture-" not in f.read_text() for f in tmp_path.rglob("*.json"))
 

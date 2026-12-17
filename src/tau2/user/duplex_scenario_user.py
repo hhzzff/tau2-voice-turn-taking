@@ -18,7 +18,7 @@ from tau2.data_model.audio import (
     audio_bytes_to_string,
 )
 from tau2.data_model.message import TurnTakingAction, UserMessage
-from tau2.data_model.voice import ElevenLabsTTSConfig, VolcengineTTSConfig
+from tau2.data_model.voice import VolcengineTTSConfig
 from tau2.user.acoustic_clarification import degrade_utterance, pcm_wav, prepare_noise
 from tau2.user.backchannel import (
     BackchannelSpeechTracker,
@@ -785,7 +785,6 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         background_voice="onyx",
         tts_model=None,
         perception_config=None,
-        backchannel_voice: ElevenLabsTTSConfig | None = None,
         **kwargs,
     ):
         if primary_voice == background_voice:
@@ -799,7 +798,6 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         )
         self.output_dir = Path(output_dir)
         self.primary_voice = primary_voice
-        self.backchannel_voice = backchannel_voice
         self.background_voice = background_voice
         self.tts_model = tts_model or VolcengineTTSConfig().resource_id
         self.pending_decision = None
@@ -1159,26 +1157,13 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             info=f"duplex_runtime:{decision.event_id or decision.action}",
         )
 
-    def _speech(
-        self,
-        text,
-        background=False,
-        pause_seconds=0.0,
-        continuation="",
-        *,
-        voice_override=None,
-    ):
+    def _speech(self, text, background=False, pause_seconds=0.0, continuation=""):
         if not text:
             return np.zeros(0, dtype="<i2")
         voice = self.background_voice if background else self.primary_voice
         synthesis = self.voice_settings.synthesis_config
         provider = synthesis.provider
-        provider_config = (voice_override or synthesis.provider_config).model_copy(
-            deep=True
-        )
-        if voice_override:
-            provider = "elevenlabs"
-            voice = voice_override.voice_id
+        provider_config = synthesis.provider_config.model_copy(deep=True)
         if pause_seconds:
             pause_seconds = DEFAULT_DUPLEX_PAUSE_SECONDS
         if pause_seconds and provider != "volcengine":
@@ -1236,7 +1221,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         record = {
             "script_text": text,
             "script_is_verified_transcript": False,
-            "model": voice_override.model_id if voice_override else self.tts_model,
+            "model": self.tts_model,
             "provider": provider,
             "ssml": ssml,
             "voice": voice,
@@ -1321,14 +1306,9 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                 )
                 return UserMessage(role="user", content=""), state
             text, tcus = account
-            provider_config = (
-                self.backchannel_voice
-                or self.voice_settings.synthesis_config.provider_config
-            )
+            provider_config = self.voice_settings.synthesis_config.provider_config
             model = getattr(provider_config, "model_id", None)
-            first = self._speech(
-                render_account(text, tcus, model), voice_override=self.backchannel_voice
-            )
+            first = self._speech(render_account(text, tcus, model))
             decision = decision.model_copy(update={"text": text})
         elif noise:
             first = self._noise(decision.noise)

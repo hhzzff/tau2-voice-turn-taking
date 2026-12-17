@@ -15,7 +15,7 @@ uv run python -m experiments.tau_voice.duplex_bench run \
   --events rejection.noise --no-proactive-opportunities
 ```
 
-`--route official` 是默认渠道。仅配置 `TERUMI_BT_AK` 或同时配置两类凭据均不会启用 ModelHub。默认用户模型为 `gpt-6.1-terra`，沿用 `reasoning_effort=none`。没有 Terra 访问权限时可像上例一样单独指定用户模型和 judge。官方渠道的 `proactive.backchannel` 话轮默认用 ElevenLabs Flash v2.5，包括自动追加的附和事件。其他普通话轮默认用 Volcengine TTS（`VOLCENGINE_TTS_API_KEY`）通过 SSML 合成停顿。也可指定 `--tts-provider elevenlabs` 并设置 `ELEVENLABS_API_KEY`，需要第二位说话人的事件请传入可用的 `--background-voice`。声学澄清和助手附和的词对齐使用 ElevenLabs。即使选择其他 TTS，运行这两项也需要 ElevenLabs 对齐权限。
+`--route official` 是默认渠道。仅配置 `TERUMI_BT_AK` 或同时配置两类凭据均不会启用 ModelHub。默认用户模型为 `gpt-6.1-terra`，沿用 `reasoning_effort=none`。没有 Terra 访问权限时可像上例一样单独指定用户模型和 judge。官方渠道单选 `proactive.backchannel` 默认用 ElevenLabs Flash v2.5，其他普通场景默认用 Volcengine TTS（`VOLCENGINE_TTS_API_KEY`）通过 SSML 合成停顿。也可指定 `--tts-provider elevenlabs` 并设置 `ELEVENLABS_API_KEY`，需要第二位说话人的事件请传入可用的 `--background-voice`。声学澄清和助手附和的词对齐使用 ElevenLabs。即使选择其他 TTS，运行这两项也需要 ElevenLabs 对齐权限。
 
 `--route modelhub`（别名 `--byted-gateway`）显式选择内部渠道。配置 `TERUMI_BT_AK`，使用该凭据有权访问的文本部署名。模型名与渠道分开传入。实时语音支持 OpenAI Realtime 协议，默认音频模型为 `gpt-realtime-2.1`。用户 TTS、Scribe ASR、声学澄清和助手附和的词对齐走 ModelHub 的 ElevenLabs 接口。
 
@@ -252,7 +252,7 @@ Terra 的助手侧对话文本默认来自模拟器**已经收到并播放的助
 
 #### 助手附和的机会和判分
 
-官方渠道用 ElevenLabs Flash v2.5 和音色 `EXAVITQu4vr4xnSDxMaL` 整段合成助手附和场景的用户话轮。混合场景中，其他话轮保留原来的语音服务，用户音色可能随话轮变化。`run_config.json` 中的 `backchannel_tts` 记录这个单独配置。要让所有话轮保持同一音色，请显式设置 `--tts-provider` 和对应的 `--primary-voice`。以下命令关闭附加事件。先配置 `ELEVENLABS_API_KEY` 及所选用户模型、助手和裁判的凭据。
+语音服务、模型和音色在运行开始时统一确定。官方渠道仅选中 `proactive.backchannel` 时默认使用 ElevenLabs Flash v2.5 和音色 `EXAVITQu4vr4xnSDxMaL`。混合场景中的附和话轮沿用整场配置。显式提供的 TTS 参数优先。以下命令关闭附加事件。先配置 `ELEVENLABS_API_KEY` 及所选用户模型、助手和裁判的凭据。
 
 ```bash
 uv run python -m experiments.tau_voice.duplex_bench run \

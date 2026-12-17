@@ -848,15 +848,18 @@ def fake_tts(monkeypatch):
     calls = []
 
     def synthesize(text, provider, config):
-        ssml = getattr(config, "ssml", None)
-        calls.append((text, getattr(config, "voice", None), ssml))
+        calls.append((text, config.voice, config.ssml))
         samples = (1200 * np.sin(2 * np.pi * 220 * np.arange(160000) / 16000)).astype(
             "<i2"
         )
-        if ssml:
+        if config.ssml:
             samples = np.concatenate(
                 [samples, np.zeros(12000, dtype="<i2")]
-                + ([samples[:16000]] if ssml.split("/>")[-1] != "</speak>" else [])
+                + (
+                    [samples[:16000]]
+                    if config.ssml.split("/>")[-1] != "</speak>"
+                    else []
+                )
             )
         return AudioData(
             data=samples.tobytes(),
@@ -1017,7 +1020,7 @@ def test_short_backchannel_stimulus_stays_pending(monkeypatch, tmp_path):
             np.zeros(PCM_SAMPLE_RATE * 10, dtype="<i2"),
         ]
     )
-    monkeypatch.setattr(user, "_speech", lambda *args, **kwargs: samples)
+    monkeypatch.setattr(user, "_speech", lambda *args: samples)
     user.pending_decision = DuplexDecision(
         action="trigger_event",
         event_id="proactive.backchannel",
@@ -2332,11 +2335,13 @@ def test_failed_asr_cannot_pass_or_fail_from_estimated_text(monkeypatch, hits):
 
 
 @pytest.mark.parametrize(
-    "provider,expected", [(None, "elevenlabs"), ("volcengine", "volcengine")]
+    "provider,expected",
+    [(None, "volcengine"), ("volcengine", "volcengine"), ("elevenlabs", "elevenlabs")],
 )
-def test_mixed_backchannel_voice_does_not_change_other_turns(
+def test_mixed_backchannel_keeps_configured_voice(
     monkeypatch, tmp_path, provider, expected
 ):
+    model = "eleven_flash_v2_5" if expected == "elevenlabs" else "test"
     calls = []
 
     def tts(text, provider, config):
@@ -2352,7 +2357,7 @@ def test_mixed_backchannel_voice_does_not_change_other_turns(
     )
     plan = DuplexScenario(selected_events=["rejection.noise"])
     user = build_dynamic_user(
-        plan, tmp_path, AudioNativeConfig(), "A", "B", "test", tts_provider=provider
+        plan, tmp_path, AudioNativeConfig(), "A", "B", model, tts_provider=provider
     )
     state = user.get_init_state()
     user.pending_decision = DuplexDecision(
@@ -2366,9 +2371,8 @@ def test_mixed_backchannel_voice_does_not_change_other_turns(
         reason="Continue.",
     )
     user._generate_full_duplex_voice_message(None, state)
-    assert [c[0] for c in calls] == ["volcengine", expected]
+    assert [c[0] for c in calls] == [expected, expected]
     assert ("<break" in calls[-1][1]) == (expected == "elevenlabs")
-    assert [r["provider"] for r in user.synthesis_records] == ["volcengine", expected]
-    if expected == "elevenlabs":
-        assert user.synthesis_records[-1]["voice"] == "EXAVITQu4vr4xnSDxMaL"
-        assert user.synthesis_records[-1]["model"] == "eleven_flash_v2_5"
+    assert [
+        (r["provider"], r["voice"], r["model"]) for r in user.synthesis_records
+    ] == [(expected, "A", model)] * 2
