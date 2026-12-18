@@ -1,7 +1,6 @@
 """Shared streaming test providers and PCM chunks for anomaly detection."""
 
 import json
-from types import SimpleNamespace
 
 import numpy as np
 
@@ -14,7 +13,10 @@ from tau2.data_model.audio import (
 )
 from tau2.data_model.message import AssistantMessage
 from tau2.data_model.simulation import AudioNativeConfig
+from tau2.data_model.voice import TranscriptionResult
 from tau2.user.duplex_events import DuplexScenario
+from tau2.voice.audio_native.tick_result import TickResult
+from tau2.voice.utils.audio_activity import is_audible_chunk
 
 
 def simulator(
@@ -64,6 +66,27 @@ def agent(text=None, *, uid=None, tick_seconds=0.2, value=None, truncated=False)
     )
 
 
+def agent_from_tick(result: TickResult) -> AssistantMessage:
+    """Deliver the audio, wording and item boundaries from a PCM fixture tick."""
+    frame = agent(
+        result.proportional_transcript,
+        tick_seconds=result.audio_sent_duration_ms / 1000,
+        value=0,
+    )
+    playback = result.model_copy(
+        update={
+            "bytes_per_tick": result.audio_sent_bytes,
+            "bytes_per_second": frame.audio_format.bytes_per_second,
+            "silence_byte": b"\x00",
+        }
+    )
+    frame.audio_content = audio_bytes_to_string(playback.get_played_agent_audio())
+    frame.contains_speech = is_audible_chunk(frame)
+    frame.utterance_ids = result.item_ids or None
+    frame.raw_data = playback.model_dump()
+    return frame
+
+
 def providers(monkeypatch, transcripts, propose):
     """Capture requests and supply controlled recognition and model responses."""
     responses = iter(transcripts)
@@ -78,9 +101,13 @@ def providers(monkeypatch, transcripts, propose):
             generation_time_seconds=0.75,
         )
 
+    def transcribe(*_):
+        """Use None for timeouts and empty text for a successful silent result."""
+        text = next(responses)
+        if text is None:
+            return TranscriptionResult(error="timeout", transcript="")
+        return TranscriptionResult(transcript=text)
+
     monkeypatch.setattr("tau2.user.duplex_scenario_user.generate", generate)
-    monkeypatch.setattr(
-        "tau2.user.duplex_perception.transcribe_audio",
-        lambda *_: SimpleNamespace(error=None, transcript=next(responses)),
-    )
+    monkeypatch.setattr("tau2.user.duplex_perception.transcribe_audio", transcribe)
     return prompts

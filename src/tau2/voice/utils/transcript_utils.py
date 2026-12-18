@@ -1,7 +1,32 @@
 """Utilities for proportional transcript distribution."""
 
 import math
+import re
 from typing import Optional
+
+# Playback boundaries and evidence revisions must agree on indivisible words.
+# Keep negations, signed amounts and percentages intact even with spaced symbols.
+TRANSCRIPT_WORD = re.compile(
+    r"(?:(?:[<>]=?|[≤≥≠=])\s*)?"
+    r"(?:[+−-]\s*(?:[$€£¥]\s*)?|[$€£¥]\s*(?:[+−-]\s*)?)?"
+    # Consume the entire number before any attached unit. A suffix must
+    # never force a match to backtrack from "5:30pm" to just "5".
+    r"(?:\d+(?:[.,:/-]\d+)*|\.\d+)[^\W\u3400-\u9fff]*(?:\s*%|\++)?"
+    r"|[\u3400-\u9fff]|"
+    r"[$€£¥]?[^\W\u3400-\u9fff]+(?:['’][^\W\u3400-\u9fff]+)*(?:%|\++|#)?"
+)
+
+
+def partial_word_length(text: str, end: int) -> int:
+    """Count trailing characters of a word known to continue beyond a cut."""
+    if end <= 0 or end >= len(text):
+        return 0
+    for word in TRANSCRIPT_WORD.finditer(text):
+        if word.start() >= end:
+            break
+        if word.end() > end:
+            return end - word.start()
+    return 0
 
 
 def get_proportional_text(

@@ -3,11 +3,14 @@
 [Spec #47](https://github.com/hhzzff/tau2-voice-turn-taking/issues/47) ·
 [Usage](anomaly-detection.md) · [Review](anomaly-detection-review.md)
 
-**Review needed for a partial word and wall time.** The original final pair
-took 38.32 additional seconds (+37.46%). The [follow-up pair](#follow-up-live-pair)
-took 136.01 additional seconds (+142.11%) with a longer second reply. Its
-second date alert preceded the independently measured word end. Both pairs
-preserved scheduled behavior. Detection remains opt-in.
+**Detection remains opt-in.** The [Terra review pair](#terra-review-run--2026-12-17)
+detected Friday 0.76 s after its independently aligned end. Its 62.8%
+wall-time increase exceeded the 20% review threshold. Throughput is tracked
+in [#55](https://github.com/hhzzff/tau2-voice-turn-taking/issues/55).
+
+One [earlier pair](#follow-up-live-pair) detected the date during a partial
+word. That timing remains recorded below. The User Reaction stage will
+decide when the caller starts speaking after detection.
 
 ## Live acceptance
 
@@ -202,7 +205,7 @@ Six observations fell inside the enabled period. There were no disconnects,
 ASR errors, decision errors or detector-initiated actions. The scheduled
 follow-up mentioned Saturday in both arms.
 
-**Timing requires review.** The enabled assistant stated Friday twice.
+**Partial-word alert.** The enabled assistant stated Friday twice.
 Both observations suggested Correct. Times are simulation seconds.
 
 | Assistant segment | Forced word end | Independent word end | First Incorrect | Delay vs forced |
@@ -216,8 +219,7 @@ Independent Whisper transcription of only the 35,200 bytes delivered
 by that checkpoint ended at “fri-”. The first prefix yielded “Friday”.
 Both played segments matched the recorded assistant channel with correlation
 above 0.9999. This is a real partial-word case. Under a complete-word rule
-the second alert fails. Whether the partial syllable suffices for the
-listener remains open. The next check at 23.60 s included the whole word.
+the second alert fails. The next check at 23.60 s included the whole word.
 No blanket second confirmation or extra delay was introduced.
 Across 29 checkpoints the report had one Normal, one unavailable and 27
 Incorrect judgments over two segments. Seventeen had uncertain tails.
@@ -246,3 +248,71 @@ integration tests deselected. The live pair above was run separately.
 See `targetreview-metrics.json`, the run directories, `targetreview-on/review.json`,
 `boundaries/targetreview-on-1-prefix.wav`, its adjacent JSON transcript,
 and `reproduction/check_prefix.py` under the local evidence root.
+
+## Terra review run · 2026-12-17
+
+The local pair `targetloop-off` and `targetloop-on` used the targeted Boston
+scenario, seed 4701, GPT Realtime 2.1 and Terra with the same voice settings,
+100 ms ticks and one-second decisions as `targetfinal`. Both sessions ran
+concurrently with one session per arm. Only the tested agent was instructed
+to say Friday. User Reaction execution was disabled. These live results
+include the delayed-transcript and incomplete-token fixes. The subsequent
+mixed-item, cancellation and user floor changes were tested offline.
+
+- **Completion and coverage passed.** Both reached `user_stop` with the
+  single planned follow-up, in order, without disconnects or failed calls.
+  The protected periods were 13.6–24.0 s off and 14.0–22.6 s on. Seven
+  observations occurred during the enabled period. Neither arm started a
+  user action inside its protected period. The control corrected the date
+  during its follow-up. The enabled user only asked about walking time.
+- **Positive detection passed.** At 9.00 s ASR already said Friday, while
+  the native prefix ended at “Your trip is on F”. The aligned text ended at
+  “on” and the judgment was unavailable. Friday ended at 9.24 s by forced
+  alignment and 9.18 s by independent transcription of the agent channel.
+  The first Incorrect / Correct occurred at 10.00 s, 0.76 s after the
+  forced boundary. Six consecutive judgments retained this evidence.
+  The second segment had no alert. The 20 checks included 13 uncertain
+  alignments and nine unavailable judgments. No alert used canceled speech.
+- **Cost exceeded both the 10% target and 20% review threshold.** The
+  measured increase was 62.8% for one pair. The conversations differed
+  in duration and wording. This estimate includes service variability.
+  Throughput remains tracked in [#55](https://github.com/hhzzff/tau2-voice-turn-taking/issues/55).
+
+| Measurement | Off | On |
+|---|---:|---:|
+| Simulated duration (s) | 38.1 | 31.0 |
+| End-to-end wall time (s) | 141.71 | 230.70 |
+| Turn 1 / turn 2 wall time (s) | 74.58 / 48.18 | 66.58 / 144.76 |
+| ASR calls / total seconds | 9 / 15.13 | 20 / 25.90 |
+| ASR median / p95 (s) | 1.35 / 3.13 | 1.22 / 1.76 |
+| Ordinary / standalone calls | 11 / 0 | 10 / 13 |
+| All user LLM calls / total seconds | 11 / 77.15 | 23 / 162.84 |
+| LLM median / p95 (s) | 6.42 / 11.35 | 6.56 / 11.99 |
+
+Turn deltas were −8.00 s and +96.57 s. See `targetloop-metrics.json`,
+`targetloop-on/review.json`, `boundaries/targetloop-on-0.json` and
+`boundaries/targetloop-on-independent.json` under the evidence root.
+Both run directories contain the recordings, ticks, ASR and event reports.
+
+## Offline checks after rebasing onto 534e55e
+
+Replayed 100 English cases at 243 checkpoints with the earlier Terra
+responses. The runtime policy in the replay copies was updated to match
+the backchannel instructions on main. The dynamic inputs and saved
+responses stayed fixed. Streaming agreement remained 7/7 on expert cases
+and 88/92 on development cases. All 52 positive cases had a matching
+observation at or after the proposed boundary. Case 39 stayed quiet.
+
+Replayed the recorded `targetloop` pair with the same policy update,
+recorded ASR and model responses, and the current played-audio history
+for both reports. The planned follow-up ran once per arm. Completion and
+event order matched. The first Incorrect remained at 10.00 s.
+
+The first 19 enabled observations matched. Forced alignment placed the
+end of “pleasant” at 29.56 s. The last audible tick ended at 29.60 s
+with only “pleas” in the proportional transcript. The remaining letters
+arrived during silence. At 30.00 s the observer withheld “pleasant” and
+recorded `alignment_uncertain` with no label instead of Normal. This
+also shortened the history supplied to the final decision. The replay
+reused the recorded replies, so it cannot predict how Terra would respond
+to the shorter history. The live measurements above predate the rebase.

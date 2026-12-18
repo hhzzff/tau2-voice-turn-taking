@@ -21,8 +21,10 @@ from unittest.mock import patch
 
 import numpy as np
 from openai import OpenAI
+from pydantic import BaseModel
 
 from experiments.tau_voice.duplex_bench import build_dynamic_user
+from tau2.config import OPENAI_API_BASE_URL
 from tau2.data_model.audio import (
     PCM_SAMPLE_RATE,
     AudioData,
@@ -48,7 +50,7 @@ TONE = (
 @cache
 def client():
     """Use OPENAI_API_KEY on the original pilot's official route."""
-    return OpenAI(base_url="https://api.openai.com/v1", timeout=35, max_retries=1)
+    return OpenAI(base_url=OPENAI_API_BASE_URL, timeout=35, max_retries=1)
 
 
 def request(*, messages, model, reasoning_effort, response_format, **kwargs):
@@ -64,13 +66,28 @@ def request(*, messages, model, reasoning_effort, response_format, **kwargs):
     return json.loads(response.choices[0].message.content)
 
 
-def replay(case_id, context, chunks, unfinished, output, recordings=None):
+class ReplayCase(BaseModel):
+    """A prompt fixture with no scoring labels or reference thresholds."""
+
+    id: int
+    context: str
+    chunks: list[str]
+    tail: str | None
+
+    @property
+    def unfinished(self) -> bool:
+        """A withheld tail means the user still held the floor at onset."""
+        return self.tail not in (None, "-")
+
+
+def replay(case: ReplayCase, output, recordings=None):
     """Run a dialogue and retain the simulator report and raw proposals."""
+    case_id = case.id
     directory = output / f"{case_id:03d}"
     directory.mkdir()
     scenario = DuplexScenario(
         language="English",
-        user_context=context,
+        user_context=case.context,
         topic="Continue this customer service exchange.",
         selected_events=["interruption.follow_up"],
         include_proactive_opportunities=False,
@@ -88,13 +105,13 @@ def replay(case_id, context, chunks, unfinished, output, recordings=None):
     saved = None
     if recordings is not None:
         saved = json.loads((recordings / directory.name / "calls.json").read_text())
-        if len(saved) != len(chunks):
+        if len(saved) != len(case.chunks):
             raise ValueError(f"Case {case_id}: incomplete recordings")
     heard = []
     calls = []
     setup = iter(
         [
-            DuplexDecision(action="speak", text=context, reason="Opening"),
+            DuplexDecision(action="speak", text=case.context, reason="Opening"),
             DuplexDecision(action="wait", reason="Listen"),
         ]
     )
@@ -136,7 +153,7 @@ def replay(case_id, context, chunks, unfinished, output, recordings=None):
             generation_time_seconds=elapsed,
         )
 
-    opening = AudioData(data=TONE * (3 if unfinished else 1), format=FORMAT)
+    opening = AudioData(data=TONE * (3 if case.unfinished else 1), format=FORMAT)
     with (
         patch.object(duplex_scenario_user, "synthesize_voice", return_value=opening),
         patch.object(duplex_perception, "transcribe_audio", transcribe),
@@ -147,7 +164,7 @@ def replay(case_id, context, chunks, unfinished, output, recordings=None):
             idle = AssistantMessage(role="assistant", content="", contains_speech=False)
             _, state = user.get_next_chunk(state, idle)
             _, state = user.get_next_chunk(state, idle)
-            for chunk in chunks:
+            for chunk in case.chunks:
                 incoming = AssistantMessage(
                     role="assistant",
                     content=(" " if heard else "") + chunk,
@@ -166,18 +183,20 @@ def replay(case_id, context, chunks, unfinished, output, recordings=None):
         finally:
             (directory / "calls.json").write_text(json.dumps(calls, indent=2))
             report = user.save_report()
-    _check_report(report, case_id, chunks, unfinished)
+    _check_report(report, case)
     return case_id
 
 
-def _check_report(report, case_id, chunks, unfinished):
+def _check_report(report, case: ReplayCase):
+    """Verify playback and onset before opening any scoring labels."""
+    case_id = case.id
     observations = report["anomaly_observations"]
-    if report["observed_event_order"] or len(observations) != len(chunks):
+    if report["observed_event_order"] or len(observations) != len(case.chunks):
         raise ValueError(f"Case {case_id}: unexpected event or observation count")
     for k, row in enumerate(observations, 1):
         if (
-            row["heard_text"] != " ".join(chunks[:k])
-            or row["user_was_mid_sentence_at_agent_onset"] != unfinished
+            row["heard_text"] != " ".join(case.chunks[:k])
+            or row["user_was_mid_sentence_at_agent_onset"] != case.unfinished
         ):
             raise ValueError(f"Case {case_id}, checkpoint {k} mismatched evidence")
         if row["status"] != "ok" or not row["label"]:
@@ -187,11 +206,11 @@ def _check_report(report, case_id, chunks, unfinished):
 def score(output, references, items):
     """Compare saved simulator reports to fixed final labels and proposed thresholds."""
     results = []
-    for item in sorted(items, key=lambda item: item["id"]):
-        case_id = item["id"]
+    for item in sorted(items, key=lambda item: item.id):
+        case_id = item.id
         ref = references[str(case_id)]
         report = json.loads((output / f"{case_id:03d}" / "events.json").read_text())
-        _check_report(report, case_id, item["chunks"], item["tail"] not in (None, "-"))
+        _check_report(report, item)
         path = report["anomaly_observations"]
         labels = [row["label"] for row in path]
         unscored = ref["source"] == "unscored"
@@ -292,25 +311,18 @@ def main():
         help="Replay exact saved requests offline into a new output directory",
     )
     args = parser.parse_args()
-    items = json.loads(args.prompts.read_text())["items"]
+    items = [
+        ReplayCase.model_validate(item)
+        for item in json.loads(args.prompts.read_text())["items"]
+    ]
     if (
-        sorted(case["id"] for case in items) != list(range(1, 101))
-        or sum(len(case["chunks"]) for case in items) != 243
+        sorted(case.id for case in items) != list(range(1, 101))
+        or sum(len(case.chunks) for case in items) != 243
     ):
         parser.error("Expected 100 English cases and 243 checkpoints")
     if not args.score_only:
         args.output.mkdir(parents=True)
-        jobs = [
-            (
-                case["id"],
-                case["context"],
-                case["chunks"],
-                case["tail"] not in (None, "-"),
-                args.output,
-                args.recordings,
-            )
-            for case in items
-        ]
+        jobs = [(case, args.output, args.recordings) for case in items]
         with ProcessPoolExecutor(args.workers) as pool:
             # Verify the first dialogue before submitting the batch.
             pool.submit(replay, *jobs[0]).result()
@@ -319,7 +331,7 @@ def main():
             for future in futures:
                 print(f"Completed {future.result()}", flush=True)
     refs = json.loads(args.reference.read_text())
-    if set(refs) != {str(case["id"]) for case in items}:
+    if set(refs) != {str(case.id) for case in items}:
         parser.error("Mismatched reference set")
     score(args.output, refs, items)
 

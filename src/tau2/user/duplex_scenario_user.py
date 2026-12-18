@@ -5,11 +5,12 @@ import json
 import time
 import wave
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 
-from tau2.config import DEFAULT_DUPLEX_PAUSE_SECONDS
+from tau2.config import DEFAULT_DUPLEX_HISTORY_LIMIT, DEFAULT_DUPLEX_PAUSE_SECONDS
 from tau2.data_model.audio import (
     PCM_SAMPLE_RATE,
     AudioData,
@@ -26,6 +27,7 @@ from tau2.user.backchannel import (
     align_account,
     parse_account,
     render_account,
+    speech_bounds,
 )
 from tau2.user.duplex_events import (
     EVENT_CATALOG,
@@ -562,6 +564,28 @@ class DuplexController:
             )
         )
 
+    def user_unfinished(self, onset, *, user_audio, remaining):
+        """Distinguish a held pause from silence before or after the user's turn."""
+        if not self.user_takes_floor:
+            return False
+        # The controller clock still marks the start of the delivered tick.
+        started = self.user_turn.get("audible", False)
+        if user_audio is not None:
+            # Treat near-simultaneous starts within the first active 10 ms
+            # frame as overlap, even if the waveform starts at a zero crossing.
+            first, last, _ = speech_bounds(user_audio, self.dt, frame_onset=True)
+            started = started or onset >= self.now + first - 1e-6
+            if started and onset < self.now + last - 1e-6:
+                return True
+        if not started:
+            return False
+        holding_pause = (
+            self.active is not None
+            and self.active["event_id"] == "proactive.completion"
+            and onset < self.active["end_seconds"] - 1e-6
+        )
+        return holding_pause or any(is_audible_chunk(frame) for frame in remaining)
+
     def observe(
         self,
         now,
@@ -841,6 +865,15 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.primary_voice = primary_voice
         self.background_voice = background_voice
         self.tts_model = tts_model or VolcengineTTSConfig().resource_id
+        self._reset_session()
+        super().__init__(**kwargs)
+        self.controller = DuplexController(scenario, self.tick_duration_seconds)
+        self.enable_user_initiated_interruption = False
+        self.use_llm_backchannel = False
+
+    def _reset_session(self):
+        """Clear pending actions, playback evidence and clocks together."""
+        self._instruction_audio = bytearray()
         self.pending_decision = None
         self._pending_anomaly: Correction | None = None
         self.synthesis_records = []
@@ -850,6 +883,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.consecutive_errors = 0
         self.assistant_speaking = False
         self.last_user_speaking = False
+        self.last_user_audio = None
         self.last_stimulus_audible = False
         self.acoustic_records = []
         self.acoustic_user_utterances = []
@@ -857,10 +891,6 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.acoustic_assistant_observations = []
         self.acoustic_current = None
         self.perception = self._new_perception()
-        super().__init__(**kwargs)
-        self.controller = DuplexController(scenario, self.tick_duration_seconds)
-        self.enable_user_initiated_interruption = False
-        self.use_llm_backchannel = False
 
     def get_init_state(self, message_history=None):
         """Start a fresh conversation without preselected actions or TTS clips."""
@@ -870,21 +900,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             online_judge_model=self.online_judge_model,
             online_judge_route=self.online_judge_route,
         )
-        self._instruction_audio = bytearray()
-        self.pending_decision = None
-        self._pending_anomaly = None
-        self.synthesis_records = []
-        self.acoustic_records = []
-        self.acoustic_user_utterances = []
-        self.acoustic_delivery_audio = {}
-        self.acoustic_assistant_observations = []
-        self.acoustic_current = None
-        self.next_check = 0
-        self.next_observation = 0
-        self.consecutive_errors = 0
-        self.last_user_speaking = False
-        self.last_stimulus_audible = False
-        self.perception = self._new_perception()
+        self._reset_session()
         return super().get_init_state(message_history)
 
     def notify_anomaly(self, mistake: str, *, node_id: str | None = None) -> None:
@@ -1011,10 +1027,15 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         }
         return policy, payload
 
-    def _request(self, policy, payload, call_name, row):
+    def _request(self, policy, payload, row, *, decision_log=None):
         """Keep observer failures separate from validated runtime actions."""
         if row:
+            if not payload["user_context"]:
+                payload["user_context"] = self.scenario.topic
             policy = duplex_anomalies.add_observation(policy, payload, row)
+        standalone = decision_log is None
+        started = time.perf_counter()
+        duration = None
         try:
             result = generate(
                 model=self.scenario.user_model,
@@ -1025,61 +1046,73 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
                     )
                 ],
                 response_format={"type": "json_object"},
-                call_name=call_name,
+                call_name="duplex_anomaly_observation"
+                if standalone
+                else "duplex_runtime_decision",
                 **terra_llm_args(self.scenario.user_model),
             )
+            duration = result.generation_time_seconds
             if not row:
                 return result, None
-            if not row.shared_decision:
-                row.generation_time_seconds = result.generation_time_seconds
             output = json.loads(result.content)
-            observations = self.controller.anomaly_observations
-            prior = observations[-2] if len(observations) > 1 else None
-            row.record(output.pop("observation", None), prior)
+            row.record(
+                output.pop("observation", None), self.controller.anomaly_observations
+            )
             return result, output
         except Exception as exc:
             if row:
                 row.status = "observation_failed"
                 row.error_type = type(exc).__name__
-            if not row or row.shared_decision:
+            if not standalone:
                 raise
+        finally:
+            if duration is None:
+                duration = time.perf_counter() - started
+            if standalone:
+                row.generation_time_seconds = duration
+            else:
+                decision_log["generation_time_seconds"] = duration
 
     def _heard_context(self, now, *, shared):
         """Keep unplayed transcript and alternative ASR words out of both prompts."""
         c = self.controller
         if not self.scenario.anomaly_detection:
             if self.perception is None:
-                return c.history[-60:], None
+                return c.history[-DEFAULT_DUPLEX_HISTORY_LIMIT:], None
             return self.perception.history(c.history, now), None
 
-        changed = self.perception.has_new_evidence
-        if changed:
+        if self.perception.has_new_evidence:
             self.next_observation = now + self.scenario.decision_interval_seconds
-        try:
-            history = self.perception.aligned_history(c.history, now)
-        except Exception as exc:
-            snapshot = self.perception.failed_snapshot(now)
-            c.anomaly_observations.append(
-                duplex_anomalies.checkpoint(
-                    c.history, now, shared, failure=exc, snapshot=snapshot
-                )
+        history = self.perception.aligned_history(c.history, now)
+        recent = history[-DEFAULT_DUPLEX_HISTORY_LIMIT:]
+        failed = any(entry.get("status") == "asr_failed" for entry in recent)
+        # An external correction carries privileged information. Even a successful
+        # ASR retry must use a separate observation-only request in this case.
+        can_share = shared and not failed and self._pending_anomaly is None
+        latest = next(
+            (row for row in reversed(recent) if row["role"] == "assistant"), None
+        )
+        for i, entry in enumerate(history):
+            if not entry.get("new_evidence"):
+                continue
+            # Keep user interjections after the latest assistant onset, but never
+            # show a later assistant segment when judging an earlier one.
+            context = (
+                recent
+                if entry is latest
+                else history[max(0, i + 1 - DEFAULT_DUPLEX_HISTORY_LIMIT) : i + 1]
             )
-            if shared:
-                raise  # Preserve normal decisions' existing ASR error policy.
-            return [], None
-        if not changed:
-            return duplex_anomalies.heard_conversation(history), None
-        # More than one assistant segment can play between checks. Judge each
-        # earlier segment without its successors, sharing only the latest
-        # with the ordinary user decision.
-        updates = [i for i, entry in enumerate(history) if entry.get("new_evidence")]
-        for i in updates[:-1]:
-            earlier = duplex_anomalies.checkpoint(history[: i + 1], now, False)
-            c.anomaly_observations.append(earlier)
-            self._request_observation(earlier)
-        row = duplex_anomalies.checkpoint(history, now, shared)
-        c.anomaly_observations.append(row)
-        return row.context, row if row.heard_text else None
+            row = duplex_anomalies.checkpoint(
+                entry, context, now, can_share and entry is latest
+            )
+            c.anomaly_observations.append(row)
+            if row.shared_decision:
+                return row.context, row if row.heard_text else None
+            self._request_observation(row)
+        if shared and failed:
+            # Keep the existing ASR error policy for ordinary user decisions.
+            raise RuntimeError("Played assistant audio transcription failed")
+        return duplex_anomalies.heard_conversation(recent), None
 
     def _observe_only(self, now, *, flush=False):
         """Observe during a forced action. Never interpret an action in this reply."""
@@ -1090,9 +1123,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             or not self.perception.has_new_evidence
         ):
             return
-        _, row = self._heard_context(now, shared=False)
-        if row is not None:
-            self._request_observation(row)
+        self._heard_context(now, shared=False)
 
     def _request_observation(self, row):
         """Request only a passive judgment for an audible segment."""
@@ -1107,11 +1138,11 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self._request(
             "Return JSON with observation only. No action is requested.",
             payload,
-            "duplex_anomaly_observation",
             row,
         )
 
-    def _decide(self, now):
+    def _decide(self, now, decision_log):
+        """Validate the proposed action independently of any shared judgment."""
         c = self.controller
         assistant_turn_open = c.assistant_turn_open(now)
         conversation, row = self._heard_context(now, shared=True)
@@ -1121,7 +1152,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             else DuplexDecision
         )
         policy, payload = self._decision_prompt(now, conversation, decision_type)
-        result, output = self._request(policy, payload, "duplex_runtime_decision", row)
+        result, output = self._request(policy, payload, row, decision_log=decision_log)
         decision = (
             decision_type.model_validate(output)
             if row
@@ -1135,21 +1166,19 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             assistant_turn_open=assistant_turn_open,
             correcting_mistake=bool(self._pending_anomaly),
         )
-        c.decisions.append(
+        decision_log.update(
             {
-                "seconds": now,
                 "model": self.scenario.user_model,
                 "decision": decision.model_dump(),
                 "accepted": accepted,
                 "feedback": c.feedback,
                 "cost": result.cost,
-                "generation_time_seconds": result.generation_time_seconds,
             }
         )
         return decision if accepted else None
 
     def _next_turn_taking_action(self, state):
-        """Observe the last playback tick before deciding whether to speak."""
+        """Observe playback, honor forced actions and request eligible decisions."""
         now = state.elapsed_samples / PCM_SAMPLE_RATE
         incoming = (
             state.input_turn_taking_buffer[-1]
@@ -1201,20 +1230,13 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             )
         if self.perception is not None:
             onset = max(0, now - self.tick_duration_seconds)
-            # The queue is already empty on the last, silent hesitation tick.
-            holding_pause = (
-                c.active is not None
-                and c.active["event_id"] == "proactive.completion"
-                and onset < c.active["end_seconds"] - 1e-6
-            )
             self.perception.observe(
                 incoming,
                 onset,
-                user_unfinished=c.user_takes_floor
-                and (
-                    self.last_user_speaking
-                    or bool(state.output_streaming_queue)
-                    or holding_pause
+                user_unfinished_at=partial(
+                    c.user_unfinished,
+                    user_audio=self.last_user_audio,
+                    remaining=state.output_streaming_queue,
                 ),
                 new_segment=backchannel_onset is not None,
                 restart_offsets_seconds=restarts,
@@ -1239,13 +1261,15 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
             # the heard evidence separately before supplying that information.
             self._observe_only(now, flush=True)
         self.next_check = now + self.scenario.decision_interval_seconds
+        decision_log = {"seconds": now}
+        c.decisions.append(decision_log)
         try:
-            decision = self._decide(now)
+            decision = self._decide(now, decision_log)
             self.consecutive_errors = 0
         except Exception as exc:
             self.consecutive_errors += 1
             c.feedback = f"Runtime decision failed: {type(exc).__name__}"
-            c.decisions.append({"seconds": now, "error_type": type(exc).__name__})
+            decision_log["error_type"] = type(exc).__name__
             if self.consecutive_errors >= 3:
                 raise RuntimeError(
                     "Three consecutive runtime user decision failures"
@@ -1752,6 +1776,7 @@ class DuplexUserSimulator(VoiceStreamingUserSimulator):
         self.last_user_speaking = (
             self.last_stimulus_audible and self.active_speaker != "noise"
         )
+        self.last_user_audio = chunk if self.last_user_speaking else None
         return chunk, state
 
     def _record_instruction(self, turn, chunk, complete):

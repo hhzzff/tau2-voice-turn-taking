@@ -105,13 +105,70 @@ An earlier segment receives an observation-only call without the later
 reply in context. The latest segment can share the ordinary decision. This
 can add calls, but never adds a user action.
 
+A transcription failure leaves a separate `asr_failed` row with the known
+transcript and floor status. The failed segment stays out of the prompt.
+Other segments are still checked, including at the end of the conversation.
+If transcription recovers during a requested correction, the detector
+evaluates the recovered segment separately from the private correction.
+
 An anonymous transcript can arrive before speech. The detector keeps it
 pending until audio plays, ignoring the scheduler's initial silent greeting.
-A cancellation clears pending text. If recognition changes an amount from
-5 to 50, the new amount gets its own evidence time even if both judgments
-are Incorrect.
+If the first audio carries an ID, a transcript matching that ID takes
+precedence over pending anonymous text. Cancellation clears pending text.
+
+When the adapter already knows the rest of a word, it marks the unfinished
+part of a proportional transcript with `incomplete_transcript_chars`.
+For example, hearing only `$9` cannot confirm an amount that the adapter
+knows continues to `$9,500`. A provider that has yet to send the rest of the
+word cannot supply that boundary. Contractions, signed currency amounts
+and percentages are checked as complete units. If recognition changes
+an amount from 5 to 50, the new amount gets its own evidence time even
+if both judgments are Incorrect.
 
 A user backchannel leaves the floor with the assistant. If the model
 proposes Early Response without an unfinished user turn at onset, the
 report records `invalid_observation` with no suggestion. The ordinary
 user action is validated independently.
+
+A provider can finish sending audio before its transcript arrives.
+On a later tick, `late_transcripts` carries the updated text by audio item ID.
+Only a matching played segment can use that text, and the same ASR alignment
+rule still applies. The simulator keeps earlier observations for comparison.
+A change to the known word boundary can also arrive with no new letters.
+Canceled items cannot supply late text to a replacement.
+
+If a model call times out, the report records the elapsed wall time at
+failure. Count a shared call once in `decisions`. A standalone call records
+its duration in `anomaly_observations`. When a scenario supplies only a
+topic, both shared and standalone observations use it as the user's goal.
+
+When a single tick spans several audio items, observation separates them
+at the played byte boundaries. Delayed words are matched to each item in
+playback order. Canceling an item preserves the IDs of earlier completed
+items. Silent padding before or after a user utterance does not hold the
+floor. An internal pause with more speech queued or an explicit completion
+pause can still count as an unfinished user turn. The simulator checks the
+first audible sample of the assistant against the user's speech. Starts in
+the same initial 10 ms frame count as overlap. Overlap alone does not
+establish Early Response.
+
+The backchannel evaluator separates speech across a pause. If both parts
+belong to one audio item, the later part may have no new transcript or
+may start midway through an amount. In that case the report preserves the
+native wording and marks the disputed segment as `alignment_uncertain`.
+A partial amount such as the last three digits of `$9,500` cannot justify a
+correction. Comparison signs and attached suffixes such as `5+` and `C++`
+also require matching evidence.
+
+During silence, proportional transcript updates cannot confirm an ASR
+guess. The observer waits for more audible speech from the same item.
+This can leave a final word unconfirmed even if it was audible, when
+its last letters were distributed over trailing silence.
+
+A full transcript arriving after cancellation may include an unheard
+continuation. An item that resumes after another item may have a single
+transcript spanning both parts. Keep the previously attributed deltas in
+these cases. If no such words were available, retain the delayed text in
+the report, mark alignment uncertain and withhold the disputed ASR words.
+The runtime field `assistant_text_source` describes the playback mode.
+Inspect each entry's `text_source` for its wording source.

@@ -108,6 +108,7 @@ VOICE_USER_SIMULATOR_VERSION = "v1.0"  # fixed, bump on changes
 VOICE_USER_SIMULATOR_DECISION_MODEL = "gpt-4.1"  # overridable
 DEFAULT_DUPLEX_USER_MODEL = "gpt-6.1-terra"
 DEFAULT_DUPLEX_ANOMALY_DETECTION = False
+DEFAULT_DUPLEX_HISTORY_LIMIT = 60
 DEFAULT_DUPLEX_TICK_DURATION_SECONDS = 0.1
 DEFAULT_DUPLEX_TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe"
 # Protect recall answers from later test stimuli; these are simulation seconds.

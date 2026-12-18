@@ -260,8 +260,8 @@ def delivered_slots(row, tick):
     return slots
 
 
-def _speech_bounds(chunk, tick):
-    """Find sample boundaries in the first and last active 10 ms PCM frames."""
+def speech_bounds(chunk, tick, *, frame_onset=False):
+    """Locate speech in 10 ms frames, optionally including the first full frame."""
     if not chunk.audio_content or not chunk.audio_format:
         return 0.0, tick, ()
     audio = convert_to_pcm16(
@@ -279,7 +279,7 @@ def _speech_bounds(chunk, tick):
             active = np.flatnonzero(np.abs(frame) >= AUDIO_RMS_THRESHOLD)
             onset = (i + int(active[0])) // channels
             if first is None:
-                first = onset
+                first = i // channels if frame_onset else onset
             elif (onset - last) / rate >= DEFAULT_DUPLEX_BACKCHANNEL_GAP_SECONDS:
                 restarts.append(onset / rate)
             last = (i + int(active[-1])) // channels + 1
@@ -298,7 +298,7 @@ class BackchannelSpeechTracker:
         """Return the first run’s optional onset and all within-tick restarts."""
         if not speaking:
             return None, ()
-        first, last, restarts = _speech_bounds(chunk, tick)
+        first, last, restarts = speech_bounds(chunk, tick)
         previous = self.last_end
         self.last_end = start + last
         if (
