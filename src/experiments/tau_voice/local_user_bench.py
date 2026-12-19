@@ -84,9 +84,10 @@ def provenance(cfg: LocalUserConfig, case: dict, model: str) -> dict:
         "dependencies": {
             name: importlib.metadata.version(name)
             for name in ("sherpa-onnx", "soxr", "websockets", "httpx", "soundfile")
+            if name != "sherpa-onnx" or (cfg.asr and cfg.observation_mode != "native")
         },
         "delivery_boundary": "client_transport_submit, not remote hearing acknowledgement",
-        "target_text_visibility": "audit-only; B gets local ASR of paced played PCM",
+        "target_text_visibility": cfg.observation_mode,
     }
 
 
@@ -322,6 +323,7 @@ async def run_suite(args: argparse.Namespace) -> int:
     cases = configured_scenes(cfg, args.scenes)
     pool = FeedbackPool(cfg) if cfg.backchannel.enabled else None
     preview = {
+        "observation_mode": cfg.observation_mode,
         "persona_file": str(cfg.persona_file),
         "persona_markdown": cfg.persona_markdown,
         "persona_sha256": hashlib.sha256(cfg.persona_markdown.encode()).hexdigest(),
