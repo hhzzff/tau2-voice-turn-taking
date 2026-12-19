@@ -63,6 +63,34 @@ def _aligned_prefix(native: str, asr: str, incomplete: int = 0) -> tuple[str, st
     return native[:end].rstrip(), status
 
 
+def bounded_reference(native: str, heard: str) -> str:
+    """Allow one interior ASR substitution between anchors, never a future tail."""
+    words = list(TRANSCRIPT_WORD.finditer(native))
+    heard_words = TRANSCRIPT_WORD.findall(heard)
+    end = 0
+    substituted = False
+    for i, (token, spoken) in enumerate(zip(words, heard_words)):
+        a, b = _normalized_word(token.group()), _normalized_word(spoken)
+        if a == b:
+            end = token.end()
+        elif (
+            not i
+            or substituted
+            or not a.isalpha()
+            or not b.isalpha()
+            or min(len(a), len(b)) < 4
+            or len(a) != len(b)
+            or sum(x != y for x, y in zip(a, b)) != 1
+            or a.endswith("n't")
+            or b.endswith("n't")
+        ):
+            break
+        else:
+            # A single spelling difference must have another exact anchor after it.
+            substituted = True
+    return native[:end]
+
+
 def _dialogue(user_history, snapshots):
     """Interleave user turns and ASR snapshots without losing older revisions."""
     rows = [dict(entry) for entry in user_history if entry["role"] == "user"]
@@ -236,7 +264,9 @@ class PlayedAudioPerception:
         *,
         config: TranscriptionConfig | None = None,
         anomaly_detection: bool = DEFAULT_DUPLEX_ANOMALY_DETECTION,
+        prefix_recognizer: Callable[[int, memoryview, bool], str] | None = None,
     ):
+        self.prefix_recognizer = prefix_recognizer
         self.config = config or TranscriptionConfig(
             model=model,
             language="zh" if language == "Chinese" else "en",
@@ -246,7 +276,7 @@ class PlayedAudioPerception:
         self._pending_text = {}
         self._identified_segments: dict[tuple[str, ...], list[_PlayedSegment]] = {}
         self._item_snapshots: dict[tuple[str, ...], str] = {}
-        self.anomaly_detection = anomaly_detection
+        self.anomaly_detection = anomaly_detection or prefix_recognizer is not None
         self._changed_segments = set()
         self.current: _PlayedSegment | None = None
 
@@ -475,17 +505,20 @@ class PlayedAudioPerception:
             self.current["audible_bytes"] = len(self.current["audio"])
             self.current["audible_end_seconds"] = self.current["audio_end_seconds"]
 
-    def _recognize(self, segment, size, end_seconds, decision_seconds):
+    def _recognize(self, segment, size, end_seconds, decision_seconds, final=False):
         """Record a snapshot even if transcription raises before returning a result."""
         segment_id = segment["segment_id"]
-        data = bytes(memoryview(segment["audio"])[:size])
+        data = memoryview(segment["audio"])[:size]
         transcript, error = "", None
         started = time.perf_counter()
         try:
-            result = transcribe_audio(
-                AudioData(data=data, format=self.audio_format), self.config
-            )
-            transcript, error = result.transcript, result.error
+            if self.prefix_recognizer:
+                transcript = self.prefix_recognizer(segment_id, data, final)
+            else:
+                result = transcribe_audio(
+                    AudioData(data=bytes(data), format=self.audio_format), self.config
+                )
+                transcript, error = result.transcript, result.error
         except Exception as exc:
             transcript, error = "", type(exc).__name__
             raise
@@ -497,8 +530,9 @@ class PlayedAudioPerception:
                     "audio_start_seconds": segment["seconds"],
                     "audio_end_seconds": end_seconds,
                     "audio_bytes": size,
+                    **({"asr_flushed": final} if self.prefix_recognizer else {}),
                     "audio_file": f"heard_audio/assistant_{segment_id:03d}.wav",
-                    "model": self.config.model,
+                    "model": "x-asr" if self.prefix_recognizer else self.config.model,
                     "transcript": transcript,
                     "error": error,
                     "generation_time_seconds": time.perf_counter() - started,
@@ -527,8 +561,14 @@ class PlayedAudioPerception:
                 "audible_end_seconds" if through_last_audible else "audio_end_seconds"
             ]
             try:
-                if size != segment["recognized_bytes"]:
-                    self._recognize(segment, size, end_seconds, decision_seconds)
+                final = bool(self.prefix_recognizer) and (
+                    segment is not self.current
+                    or decision_seconds - end_seconds >= 0.64
+                )
+                if size != segment["recognized_bytes"] or (
+                    final and not segment.get("snapshot", {}).get("asr_flushed")
+                ):
+                    self._recognize(segment, size, end_seconds, decision_seconds, final)
                 heard.append(segment["snapshot"])
             except Exception as exc:
                 if not through_last_audible:
@@ -536,10 +576,29 @@ class PlayedAudioPerception:
                 # Never use stale text from a shorter prefix after a failure.
                 heard.append({**self.snapshots[-1], "error_type": type(exc).__name__})
         if not through_last_audible:
-            return played_dialogue(user_history, heard)
+            dialogue = played_dialogue(user_history, heard)
+            if self.prefix_recognizer:
+                self.add_references(dialogue)
+            return dialogue
         # A recent transcript update can belong to an older segment. Select
         # its bounded context only after locating that segment.
         return _dialogue(user_history, heard)
+
+    def add_references(self, dialogue):
+        """Offer native spelling only up to a matched token in the played ASR."""
+        for row in dialogue:
+            if row["role"] != "assistant":
+                continue
+            segment = self.segments[row["segment_id"]]
+            transcript = segment.get("aligned_transcript", segment["transcript"])
+            native, incomplete = transcript.prefix
+            if transcript.ambiguous or segment.get("cancelled"):
+                continue
+            if incomplete:
+                native = native[:-incomplete]
+            ref = bounded_reference(native, row["text"])
+            if ref:
+                row["text_reference"] = ref
 
     def aligned_history(self, user_history: list, decision_seconds: float) -> list:
         """Keep failed segments pending without discarding their successful peers."""

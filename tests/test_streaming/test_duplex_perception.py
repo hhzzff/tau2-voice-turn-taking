@@ -158,3 +158,65 @@ def test_user_turn_boundary_and_prefix_evidence_can_be_replayed(monkeypatch, tmp
         assert len(wav.readframes(wav.getnframes())) == 2 * len(
             chunk().get_audio_bytes()
         )
+
+
+def test_incremental_asr_is_primary_and_idle_flushes_once():
+    calls = []
+
+    def recognize(key, data, final):
+        calls.append((key, len(data), final))
+        return "bring sesami oil" if final else "bring"
+
+    p = PlayedAudioPerception("English", prefix_recognizer=recognize)
+    p.observe(chunk(text="bring sesame oil tomorrow"), 0)
+    row = p.history([], 0.2)[0]
+    assert row["text"] == row["text_reference"] == "bring"
+    row = p.history([], 1.0)[0]
+    assert row["text"] == "bring sesami oil"
+    assert row["text_reference"] == "bring sesame oil"
+    p.history([], 1.2)
+    assert calls == [(0, 6400, False), (0, 6400, True)]
+
+
+def test_reference_does_not_reveal_future_words_or_conflicting_numbers():
+    from tau2.user.duplex_perception import bounded_reference
+
+    assert bounded_reference("A 900 B 100 C", "A 50 B 10 C") == "A"
+    assert bounded_reference("可以先炒一大盘蔬菜", "可以先炒一大盘") == "可以先炒一大盘"
+    assert bounded_reference("add sesame oil", "") == ""
+    assert bounded_reference("bring sesame oil", "bring sesami") == "bring"
+    assert (
+        bounded_reference("A sesame and salad now", "A sesami and salat now")
+        == "A sesame and"
+    )
+
+
+def test_x_asr_only_feeds_new_samples_and_resets_on_revision(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from experiments.tau_voice import duplex_x_asr
+
+    engine = Mock()
+    engine.create_stream.side_effect = Mock
+    engine.is_ready.return_value = False
+    engine.get_result.return_value = "野 餐"
+    monkeypatch.setattr(duplex_x_asr, "load_recognizer", lambda *_: engine)
+    recognize = duplex_x_asr.StreamingPrefixASR(tmp_path)
+    data = memoryview(np.array([1000, 2000, 3000], dtype="<i2").tobytes())
+    assert recognize(0, data[:4]) == "野餐"
+    stream = recognize.stream
+    recognize(0, data)
+    assert engine.create_stream.call_count == 1
+    assert stream.accept_waveform.call_args.args[1].tolist() == [3000 / 32768]
+    recognize(0, data[:2])
+    assert recognize.stream is not stream
+    recognize(1, data)
+    assert engine.create_stream.call_count == 3
+    last = recognize.stream
+    recognize(1, data, final=True)
+    last.input_finished.assert_called_once()
+    assert recognize.stream is None
+    engine.get_result.side_effect = RuntimeError("decode failed")
+    with pytest.raises(RuntimeError, match="decode failed"):
+        recognize(2, data)
+    assert recognize.stream is None
