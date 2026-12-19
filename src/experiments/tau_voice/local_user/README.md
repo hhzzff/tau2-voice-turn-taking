@@ -13,14 +13,14 @@ python -m experiments.tau_voice.duplex_bench local --config "$examples/local_use
   --scenes I02 --persona "$cards/impatient.md" --preview
 ```
 
-预览输出卡片原文和 SHA-256、语言、说话人、参考音频 SHA-256、可用附和 ID 和场景 ID。此时示例 JSON 中的 ASR 占位路径可以保留。省略 `--scenes` 查看整个可运行集合。显式选择与语言、音色或附和池不兼容的场景时，入口会给出原因。
+预览输出卡片原文和 SHA-256、语言、说话人、参考音频 SHA-256、可用附和 ID 和场景 ID。示例默认用 `auto`，无需配置 ASR 权重。省略 `--scenes` 查看整个可运行集合。显式选择与语言、音色或附和池不兼容的场景时，入口会给出原因。
 
 | 人格卡 | 听到助手开始比较酒店 A 时 | 表达及附和 |
 | --- | --- | --- |
 | [普通](personas/normal.md)，默认 | 先听清一个要点，在自然短句边界说明自己排除 A | 简短承接，再给需求。倾向中性附和 |
 | [急性子](personas/impatient.md) | 已听到足够证据且场景允许插话时，倾向于把握第一个机会 | 需求在前，句子较短。倾向最短的自然附和 |
 
-这描述模型的偏好。实际能否插话，还取决于已播放的助手语音、ASR 可见的证据和本地计算所花的时间。
+这描述模型的偏好。实际能否插话，还取决于已播放的助手语音、随播放进度可见的文本和本地计算所花的时间。
 
 ### 自定义一张卡
 
@@ -44,29 +44,41 @@ python -m experiments.tau_voice.duplex_bench local --config "$examples/local_use
 
 ## 2. 准备服务并完成第一次真实通话
 
-需要本地 X-ASR 权重、本地 B 的 chat-completions 服务、绑定参考人声的流式 TTS，以及被测 Realtime 助手的 API key。已有服务时，改示例 JSON 的 `llm.base_url` 和 `tts.url` 即可。模拟器只向被测助手发送音频，实时播放和接收在本地模型推理期间继续。
+需要本地 B 的 chat-completions 服务、绑定参考人声的流式 TTS，以及被测 Realtime 助手的 API key。已有服务时，改示例 JSON 的 `llm.base_url` 和 `tts.url` 即可。模拟器只向被测助手发送音频，实时播放和接收在本地模型推理期间继续。
 
 | 组件 | 默认设置及检查 |
 | --- | --- |
-| ASR | `GilgameshWind/X-ASR-zh-en` 的 160 ms 版本，进程内 CPU 两线程。指定含有三个 `*-160ms.onnx` 和 `tokens.txt` 的目录 |
+| ASR（可选） | `GilgameshWind/X-ASR-zh-en` 的 160 ms 版本，进程内 CPU 两线程。指定含有三个 `*-160ms.onnx` 和 `tokens.txt` 的目录 |
 | 本地 B | `Qwen/Qwen3.5-9B`，`http://127.0.0.1:8778/v1`。服务需支持 JSON schema 决策、regex 候选约束和 SSE 表达，支持关闭 thinking |
 | TTS | `Qwen/Qwen3-TTS-12Hz-1.7B-Base`，中文默认 `8793`，英文示例 `8797`。`GET /health` 报告加载的参考，`POST /synthesize` 返回 16 kHz 单声道小端 PCM16 流 |
 | 被测助手 | `--model` 默认 `gpt-realtime-1.5`。将 `OPENAI_REALTIME_API_KEY` 写入仓库根目录的本地 `.env`，或导出到环境变量 |
+
+默认使用 `--observation-mode auto`。每段音频首次播放时，优先使用已到达的助手文本流。此时还没有文本且已配置 ASR 权重，才对该段已播放音频做本地识别。未配置权重时等待原生文本。每段只选一次来源。
+
+- `native` 只使用助手文本流，适合文本比首帧音频晚到的服务。
+- `asr` 强制本地识别，适合纯音频服务和复现实验。需指定权重路径。
+- 有词级时间戳时按词尾放出文本，无时间戳的增量按播放比例估算，可能存在偏差。只有最终文本时等到正常播完才交给 B。详见[播放与文本对齐](../../../../docs/local-user-playback.md)。
+
+```bash
+# 中文 I02，使用默认普通用户。每次选新的输出目录
+trial=data/simulations/my-I02-normal
+python -m experiments.tau_voice.duplex_bench local --config "$examples/local_user_config.json" \
+  --scenes I02 --output "$trial"
+python -m experiments.tau_voice.local_user_report "$trial" --serve --port 8796
+```
+
+在运行服务的机器打开 `http://127.0.0.1:8796/`。远程机器可转发该端口，也可复制整个试验目录，在自己电脑上打开 `index.html`，保留旁边的场景子目录和 FLAC。左声道是用户，右声道是助手。只对照人格时，固定场景、语言、音色、附和池、目标模型和服务参数，第二次添加 `--persona "$cards/impatient.md"` 并换一个输出目录。每场的 `provenance.json` 保存卡片原文及 SHA-256，`events.jsonl` 保留 B 的输入、输出和最终执行的动作。
+
+### 可选的本地识别
+
+在通话命令中添加 `--observation-mode asr --asr-model-path "$asr"` 即可强制使用以下权重。
 
 ```bash
 # 安装了 hf CLI 时，可这样取得指定版本的中英文 ASR
 hf download GilgameshWind/X-ASR-zh-en --revision 689ff18c584d29910da37b6fe904db0c1489c9d1 \
   --include 'deployment/models/chunk-160ms-model/*' --local-dir /tmp/x-asr
 asr=/tmp/x-asr/deployment/models/chunk-160ms-model
-
-# 中文 I02，使用默认普通用户。每次选新的输出目录
-trial=data/simulations/my-I02-normal
-python -m experiments.tau_voice.duplex_bench local --config "$examples/local_user_config.json" \
-  --asr-model-path "$asr" --scenes I02 --output "$trial"
-python -m experiments.tau_voice.local_user_report "$trial" --serve --port 8796
 ```
-
-在运行服务的机器打开 `http://127.0.0.1:8796/`。远程机器可转发该端口，也可复制整个试验目录，在自己电脑上打开 `index.html`，保留旁边的场景子目录和 FLAC。左声道是用户，右声道是助手。只对照人格时，固定场景、语言、音色、附和池、目标模型和服务参数，第二次添加 `--persona "$cards/impatient.md"` 并换一个输出目录。每场的 `provenance.json` 保存卡片原文及 SHA-256，`events.jsonl` 保留 B 的输入、输出和最终执行的动作。
 
 ### 在自己的 GPU 上启动 B 和 TTS
 
@@ -89,7 +101,7 @@ voice=data/voice/local_user/speakers/en-p294
   --speaker en-p294 --language English --port 8797
 ```
 
-准备好 ASR 和 B 后，用上面的通话命令换入 [英文配置](../examples/local_user_english.json) 即可听英文 I02。中英文都可以使用两份人格卡，`language` 控制用户生成、TTS 以及助手的会话语言。英文现阶段可选 I02、I03、I04、I05、I07、I08，添加匹配的英文附和池后还可选 R01。其余场景依赖固定中文音频、词面规则或中文记忆保护。这里复用原场景意图，英文台词由 B 现场生成，尚未构成经过双语校准的全量测试集。
+准备好 B 和 TTS 后，用上面的通话命令换入 [英文配置](../examples/local_user_english.json) 即可听英文 I02。中英文都可以使用两份人格卡，`language` 控制用户生成、TTS 以及助手的会话语言。英文现阶段可选 I02、I03、I04、I05、I07、I08，添加匹配的英文附和池后还可选 R01。其余场景依赖固定中文音频、词面规则或中文记忆保护。这里复用原场景意图，英文台词由 B 现场生成，尚未构成经过双语校准的全量测试集。
 
 ## 3. 换音色
 
@@ -174,10 +186,10 @@ mutable byte buffer, rather than a serializable data model.
 
 ## Audio and lifecycle contract
 
-1. `start()` initializes ASR before the live clock. `begin_live()` starts the
-   scenario and ASR workers after the target session is acknowledged.
+1. `start()` prewarms forced ASR. `begin_live()` starts the scenario and any
+   configured ASR workers after the target session is acknowledged.
 2. `begin_agent` / `agent_frame` / `end_agent` describe audio actually released at
-   the playback clock. Server transcripts and unplayed audio are audit data only.
+   the playback clock. Native text is released according to playback progress.
 3. `poll_output()` returns one PCM16/16kHz frame (at most 20 ms of source audio).
    It does not imply delivery. A frame must be acknowledged by its exact sequence
    after successful transport submission before another can be polled.

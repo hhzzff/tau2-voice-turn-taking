@@ -25,8 +25,12 @@ def load_config(args: argparse.Namespace) -> "LocalUserConfig":
             feedback["manifest_path"] = args.config.parent / feedback["manifest_path"]
     if getattr(args, "persona", None):
         values["persona_file"] = args.persona
+    if getattr(args, "observation_mode", None):
+        values["observation_mode"] = args.observation_mode
     if args.asr_model_path is not None:
-        values.setdefault("asr", {})["model_path"] = args.asr_model_path
+        if values.get("asr") is None:
+            values["asr"] = {}
+        values["asr"]["model_path"] = args.asr_model_path
     return LocalUserConfig.model_validate(values)
 
 
@@ -64,9 +68,14 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         help="JSON LocalUserConfig for ASR and local service settings",
     )
     parser.add_argument(
+        "--observation-mode",
+        choices=["auto", "native", "asr"],
+        help="Prefer playback-aligned output text (auto, default), require native text, or force local ASR",
+    )
+    parser.add_argument(
         "--asr-model-path",
         type=Path,
-        help="X-ASR weights; required unless set in --config",
+        help="X-ASR weights for auto fallback or forced asr mode",
     )
     parser.add_argument("--model", default=DEFAULT_LOCAL_USER_TARGET_MODEL)
     parser.add_argument(

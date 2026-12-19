@@ -410,7 +410,7 @@ class ScenarioRuntime(ScenarioAudioMixin, UserRuntime):
             if not eligible:
                 await self.wait_control(now() + 50_000_000)
                 continue
-            # Allow the final local ASR result before selecting private fields.
+            # Allow the final played transcript before selecting private fields.
             if (
                 permission.reason == "playback_complete"
                 and state["observed_item_id"]
@@ -493,7 +493,7 @@ class ScenarioRuntime(ScenarioAudioMixin, UserRuntime):
                         "scenario_environment_trigger",
                         stage_id=stage["id"],
                         evidence=evidence,
-                        source="actual_played_audio_asr_pattern",
+                        source=state["observation_source"],
                         model_decision_used=False,
                     )
                 else:

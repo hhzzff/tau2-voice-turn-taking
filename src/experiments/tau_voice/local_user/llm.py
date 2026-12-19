@@ -34,7 +34,7 @@ RECALL_ANSWER = re.compile(
 )
 
 DECISION_PROMPT = (
-    "你是用户模拟器B，不是被测助手。只看实际已播放音频的本地转写。"
+    "你是用户模拟器B，不是被测助手。只依据已播放内容。未完成的转写可能有偏差。"
     "分别判断agenda.review_task的各met条件、以及next_intent的插入机会。"
     "met只记录任务语义，不决定接话权；私有计划和未发出的台词不代表助手听过。"
     "opening只需用户表达且助手相关回应，不要求逐字重复。recall_probe只需采到回答或明确不记得，"
@@ -458,6 +458,8 @@ async def requested_private_fields(session, state, stage):
     )
     wire = json.loads(raw)
     asked = []
+    rejected = []
+    accepted_evidence = set()
     other = wire.get("other_question", "")
     if other and not evidence_still_valid(
         other, state["current_reply_text"], state["current_reply_text"]
@@ -475,15 +477,17 @@ async def requested_private_fields(session, state, stage):
                 "private field disclosure without actual question evidence"
             )
         anchors = fields[key].get("question_terms", [])
+        aliases = fields[key].get("question_aliases", [])
         known_choice = key in session.progress.profile and re.search(
             r"你更想|更想哪|倾向哪|选哪|哪一种|哪个", row["evidence"]
         )
         if (
-            anchors
+            (anchors or aliases)
             and not known_choice
             and not any(
                 re.search(pattern, row["evidence"], re.I) for pattern in anchors
             )
+            and not any(alias and alias in row["evidence"] for alias in aliases)
         ):
             session.rec.emit(
                 "scenario_private_field_rejected",
@@ -491,10 +495,16 @@ async def requested_private_fields(session, state, stage):
                 evidence=row["evidence"],
                 reason="question_has_no_field_anchor",
             )
-            stage["other_question"] = stage["other_question"] or row["evidence"]
+            rejected.append(row["evidence"])
             continue
+        accepted_evidence.add(compact(row["evidence"]))
         if key not in asked:
             asked.append(key)
+    # A duplicate suggestion for the same question is not an extra unknown detail.
+    if not stage["other_question"]:
+        stage["other_question"] = next(
+            (q for q in rejected if compact(q) not in accepted_evidence), ""
+        )
     recovered = []
     for key, definition in fields.items():
         for pattern in definition.get("explicit_question_patterns", []):
