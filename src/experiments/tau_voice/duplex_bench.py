@@ -78,6 +78,7 @@ def prepare(args):
         language=args.language,
         user_model=args.user_model,
         assistant_observation=args.assistant_observation,
+        anomaly_detection=args.anomaly_detection,
         include_proactive_opportunities=args.proactive_opportunities,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -86,8 +87,15 @@ def prepare(args):
     return 0
 
 
+def _backchannel_only(scenario):
+    return (
+        scenario.selected_events == ["proactive.backchannel"]
+        and scenario.acoustic_clarification is None
+    )
+
+
 def _default_tts_provider(scenario, gateway):
-    if gateway:
+    if gateway or _backchannel_only(scenario):
         return "elevenlabs"
     if scenario.acoustic_clarification is not None:
         return "openai"
@@ -200,6 +208,7 @@ def _resolve_voice_options(args, scenario, gateway):
     """Resolve and record the voice IDs and model for the selected TTS service."""
     from tau2.config import (
         BYTED_DEFAULT_TTS_MODEL,
+        DEFAULT_DUPLEX_BACKCHANNEL_TTS_MODEL,
         DEFAULT_DUPLEX_BACKGROUND_VOICE,
         DEFAULT_DUPLEX_ELEVENLABS_VOICE,
     )
@@ -224,9 +233,13 @@ def _resolve_voice_options(args, scenario, gateway):
         args.tts_model = args.tts_model or defaults.model
     else:
         args.primary_voice = args.primary_voice or DEFAULT_DUPLEX_ELEVENLABS_VOICE
-        args.tts_model = args.tts_model or (
-            BYTED_DEFAULT_TTS_MODEL if gateway else ElevenLabsTTSConfig().model_id
-        )
+        if not args.tts_model:
+            if gateway:
+                args.tts_model = BYTED_DEFAULT_TTS_MODEL
+            elif _backchannel_only(scenario):
+                args.tts_model = DEFAULT_DUPLEX_BACKCHANNEL_TTS_MODEL
+            else:
+                args.tts_model = ElevenLabsTTSConfig().model_id
     if (
         args.tts_provider == "elevenlabs"
         and not args.background_voice
@@ -281,6 +294,9 @@ def _run(args):
         scenario.language = args.language
     if args.assistant_observation:
         scenario.assistant_observation = args.assistant_observation
+    if args.anomaly_detection is not None:
+        scenario.anomaly_detection = args.anomaly_detection
+    scenario = DuplexScenario.model_validate(scenario.model_dump())
     if args.proactive_opportunities is not None:
         scenario.include_proactive_opportunities = args.proactive_opportunities
     # Refuse accidental reuse of artifacts, including an interrupted earlier run.
@@ -459,7 +475,9 @@ def _run(args):
                 from tau2.utils.llm_utils import duplex_text_route
 
                 with duplex_text_route(args.judge_route or args.route):
-                    assessment = judge_report(scenario, assessment, args.judge_model)
+                    assessment = judge_report(
+                        scenario, assessment, args.judge_model, reuse_online=True
+                    )
             (args.output / "assessment.json").write_text(
                 json.dumps(assessment, ensure_ascii=False, indent=2), encoding="utf-8"
             )
@@ -529,6 +547,7 @@ def build_parser():
     """Expose event selection, preparation, execution and offline assessment."""
     from experiments.tau_voice.local_user_cli import add_parser as add_local_user_parser
     from tau2.config import (
+        DEFAULT_DUPLEX_ANOMALY_DETECTION,
         DEFAULT_DUPLEX_TICK_DURATION_SECONDS,
         DEFAULT_DUPLEX_USER_MODEL,
     )
@@ -580,6 +599,15 @@ def build_parser():
     execution = commands.add_parser(
         "run", help="Let Terra choose live duplex actions against a voice model"
     )
+    for subcommand in (planning, execution):
+        subcommand.add_argument(
+            "--anomaly-detection",
+            action=argparse.BooleanOptionalAction,
+            default=DEFAULT_DUPLEX_ANOMALY_DETECTION
+            if subcommand is planning
+            else None,
+            help="Assess played assistant speech without triggering reactions",
+        )
     source = execution.add_mutually_exclusive_group()
     source.add_argument("--scenario", type=Path)
     source.add_argument(

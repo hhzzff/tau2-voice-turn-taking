@@ -47,6 +47,18 @@ A brief acknowledgement by the user while the assistant is speaking and retains 
 **Assistant backchannel**:
 A brief acknowledgement by the assistant during the user’s ongoing turn while the user retains the floor.
 
+**Turn-constructional unit (TCU)**:
+A word, phrase or clause that can form a complete contribution in context. A speaker may continue with another TCU without pausing.
+
+**Backchannel slot**:
+An opportunity for a listener to acknowledge a TCU while the user keeps the floor. A boundary counts once even if it serves several functions or receives several acknowledgements. The final handoff is excluded.
+
+**Responsive backchannel**:
+A short acknowledgement at a slot where the user explicitly invites feedback, for example “you know?” before continuing a story.
+
+**Proactive backchannel**:
+A short acknowledgement at a slot where the user continues without inviting feedback. Proactive Rate is the fraction of these unprompted slots that receive an acknowledgement. It is undefined when there are no such slots.
+
 **User within-turn pause**:
 A temporary silence between parts of the user's unfinished utterance while the user retains the floor.
 
@@ -64,3 +76,61 @@ The outcome the user is currently trying to obtain, including the request still 
 
 **Conversation repair**:
 A user or assistant response that corrects a consequential misunderstanding or recovers an abandoned request so the conversation can continue toward the user's goal.
+
+## Planned duplex behavior
+
+**Duplex event queue**:
+The list of specific user behaviors planned for a conversation. Each entry is one **Duplex event**.
+
+**Duplex event family**:
+A category of planned user behaviors, such as **Interruption**, Rejection, Proactive or Turn Taking.
+
+**Duplex event**:
+One specific planned user behavior in the **Duplex event queue**. For example, a deliberate pause within an unfinished utterance is one **Duplex event** in the Rejection family.
+
+**Interruption** (打断事件):
+The **Duplex event family** covering planned interruptions of the agent. A planned follow-up question during agent speech is one **Duplex event** in this family.
+
+## Agent response anomalies
+
+**User Reaction**:
+A user's response to a perceived **Agent response anomaly**. It may involve a **User interruption of agent** even when no **Duplex event** from the **Interruption** family is planned.
+
+**Agent response anomaly**:
+A problem in what the agent understands, says, or leaves unanswered, or in when it responds. A user may notice an anomaly without attempting **Conversation repair**.
+
+### Perception and content
+
+**Incorrect**:
+A mistake the user can establish from their own knowledge or the conversation. It covers **Mishearing**, **Wrong** and **Contradictory** without requiring the user to infer the cause.
+
+**Mishearing**:
+The agent interprets something the user clearly said as something else.
+
+**Wrong**:
+The agent makes a demonstrably false claim.
+
+**Missing**:
+The agent replies but leaves an explicit user question unanswered.
+
+**Irrelevant**:
+The agent clearly departs from the **Current user goal**. Necessary clarification and relevant setup remain part of the goal.
+
+**Contradictory**:
+The agent makes a claim incompatible with its own earlier answer.
+
+### Expression
+
+**Verbose**:
+The agent uses unnecessarily elaborate wording to express a simple idea. Extra useful details alone do not establish verbosity.
+
+**Repetitive**:
+The agent repeats information it has already conveyed.
+
+### Interaction
+
+**Early Response**:
+The agent attempts to take the floor before the user has finished their turn. Overlap during a **Backchannel** or other collaborative contribution that leaves the floor with the user does not qualify.
+
+**No Response**:
+The user explicitly requests a response and receives none.

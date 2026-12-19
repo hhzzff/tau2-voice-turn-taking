@@ -28,7 +28,6 @@ from tau2.voice.audio_native.tick_result import (
     TickResult,
     UtteranceTranscript,
     buffer_excess_audio,
-    get_proportional_transcript,
 )
 
 
@@ -104,7 +103,7 @@ class DiscreteTimeAdapter(ABC):
 
         # Optional item-ID mapping (used by Nova where audio and text have
         # different content IDs). Subclasses that need it should populate this
-        # dict; get_proportional_transcript will forward it automatically.
+        # dict; the tick maps these IDs during transcript assembly.
         self._item_id_map: Optional[dict[str, str]] = None
 
     @abstractmethod
@@ -246,10 +245,8 @@ class DiscreteTimeAdapter(ABC):
         self._buffered_agent_audio = buffer_excess_audio(result, self.bytes_per_tick)
 
         # 8. Compute proportional transcript
-        result.proportional_transcript = get_proportional_transcript(
-            result.agent_audio_chunks,
-            self._utterance_transcripts,
-            item_id_map=self._item_id_map,
+        result.set_proportional_transcript(
+            self._utterance_transcripts, self._item_id_map
         )
 
         # 9. Update skip state for next tick

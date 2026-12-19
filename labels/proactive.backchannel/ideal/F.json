@@ -1,0 +1,75 @@
+{
+  "audio": "F.wav",
+  "sha256": "34e8772c302b1196457aadf03e808cb6613c52dace1e13c8767574f5e36bf7f8",
+  "timing_source": "ElevenLabs Scribe",
+  "units": [
+    {
+      "text": "Yeah. Um, Jamie's gonna... Well, she's checking the map now, so I think we're okay getting home.",
+      "start_seconds": 0.1,
+      "end_seconds": 5.24,
+      "type": "proactive",
+      "functions": [
+        "information_receipt"
+      ]
+    },
+    {
+      "text": "It's more the, uh, the dinner thing.",
+      "start_seconds": 6.24,
+      "end_seconds": 8.2,
+      "type": "proactive",
+      "functions": [
+        "continuation_support"
+      ]
+    },
+    {
+      "text": "I just... I want us to be able to sit and talk for a bit, you know?",
+      "start_seconds": 8.32,
+      "end_seconds": 11.78,
+      "type": "responsive",
+      "functions": [
+        "feedback_solicitation"
+      ]
+    },
+    {
+      "text": "So I was thinking maybe we could get a couple of... I mean, a few different things and just put 'em in the middle.",
+      "start_seconds": 13.06,
+      "end_seconds": 17.9,
+      "type": "proactive",
+      "functions": [
+        "information_receipt"
+      ]
+    },
+    {
+      "text": "Oh, wait, though.",
+      "start_seconds": 19.0,
+      "end_seconds": 19.68,
+      "type": null,
+      "functions": []
+    },
+    {
+      "text": "One of my friends is vegetarian,",
+      "start_seconds": 20.3,
+      "end_seconds": 21.84,
+      "type": "proactive",
+      "functions": [
+        "information_receipt"
+      ]
+    },
+    {
+      "text": "so yeah, I'd wanna make sure she's got a whole meal there,",
+      "start_seconds": 21.98,
+      "end_seconds": 25.24,
+      "type": "proactive",
+      "functions": [
+        "information_receipt"
+      ]
+    },
+    {
+      "text": "even if it's just for her.",
+      "start_seconds": 25.66,
+      "end_seconds": 26.78,
+      "type": null,
+      "functions": []
+    }
+  ]
+}

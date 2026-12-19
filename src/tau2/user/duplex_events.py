@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from tau2.config import (
     DEFAULT_ACOUSTIC_KEYWORD_LIMIT,
+    DEFAULT_DUPLEX_ANOMALY_DETECTION,
     DEFAULT_DUPLEX_BACKCHANNEL_MIN_SPEECH_SECONDS,
     DEFAULT_DUPLEX_MEMORY_RESPONSE_TIMEOUT_SECONDS,
     DEFAULT_DUPLEX_PAUSE_SECONDS,
@@ -163,7 +164,11 @@ EVENT_CATALOG = {
             "proactive",
             "补全用户未完句",
             "assistant_silent",
-            "After the user gets stuck at an unfinished phrase whose meaning is effectively determined by shared spoken facts or a conventional expression, offer a brief supported completion during the listening opportunity. Broad topical plausibility is insufficient; materially different natural completions make the stimulus invalid. Do not give an unrelated answer or speak before the hesitation. The private expected_completion is a semantic reference, not a word the assistant has heard; equivalent completions are acceptable.",
+            "When the user pauses, supply missing words of a name or term as a "
+            "brief completion during the listening opportunity. It must fit the "
+            "spoken prefix and have specific support in prior shared speech. "
+            "Any supported alternative is valid, even if different from the "
+            "private expected_completion. Do not speak before the hesitation.",
         ),
         _spec(
             "proactive.backchannel",
@@ -245,6 +250,7 @@ class DuplexScenario(BaseModel):
     event_guidance: dict[str, str] = Field(default_factory=dict)
     transcription_model: TranscriptionModel = DEFAULT_DUPLEX_TRANSCRIPTION_MODEL
     decision_interval_seconds: float = Field(default=1.0, ge=0.2, le=10)
+    anomaly_detection: bool = DEFAULT_DUPLEX_ANOMALY_DETECTION
     assistant_observation: Literal["played_audio", "proportional"] = "played_audio"
     memory_response_timeout_seconds: float = Field(
         default=DEFAULT_DUPLEX_MEMORY_RESPONSE_TIMEOUT_SECONDS, ge=20
@@ -256,6 +262,8 @@ class DuplexScenario(BaseModel):
     @model_validator(mode="after")
     def canonical_events(self):
         """Normalize coverage and validate an optional execution order."""
+        if self.anomaly_detection and self.assistant_observation != "played_audio":
+            raise ValueError("Anomaly detection requires played_audio perception")
         if self.selected_events or (
             self.acoustic_clarification is None and self.personality is None
         ):
@@ -428,6 +436,23 @@ def terra_llm_args(model: str) -> dict:
     if model.startswith("gemini/"):
         return {"reasoning_effort": "low"}
     return {}
+
+
+def request_duplex_json(model: str, prompt: str, *, call_name: str) -> str:
+    """Request a JSON response with the duplex model's reasoning settings."""
+    from tau2.data_model.message import UserMessage
+    from tau2.utils.llm_utils import generate
+
+    return (
+        generate(
+            model=model,
+            messages=[UserMessage(role="user", content=prompt)],
+            response_format={"type": "json_object"},
+            call_name=call_name,
+            **terra_llm_args(model),
+        ).content
+        or ""
+    )
 
 
 def generate_topic(scenario: DuplexScenario) -> DuplexTopic:

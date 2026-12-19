@@ -423,7 +423,15 @@ def observed_targets(plan, report):
             else None
         )
         if row["status"] == "observed" and (key, state) in expected:
-            observed.setdefault((key, state), row)
+            # Recovered attempts remain visible on replay, but must not
+            # displace the delivered retry selected during the live run.
+            previous = observed.setdefault((key, state), row)
+            if (
+                key == "proactive.backchannel"
+                and previous.get("online_verdict") == "invalid"
+                and row.get("online_verdict") != "invalid"
+            ):
+                observed[(key, state)] = row
 
     required = [pair for pair in expected if pair[0] in REJECTION_TARGETS]
     if required:

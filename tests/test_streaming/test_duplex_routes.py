@@ -11,10 +11,17 @@ from experiments.tau_voice.duplex_bench import build_parser
 
 
 @pytest.mark.parametrize(
-    "gateway,agent_route", [(False, None), (True, None), (False, "modelhub")]
+    "gateway,agent_route,event",
+    [
+        (False, None, "rejection.noise"),
+        (True, None, "rejection.noise"),
+        (False, "modelhub", "rejection.noise"),
+        (False, None, "proactive.backchannel"),
+        (False, None, "proactive.backchannel,rejection.noise"),
+    ],
 )
 def test_benchmark_topic_uses_selected_channel(
-    tmp_path, monkeypatch, gateway, agent_route
+    tmp_path, monkeypatch, gateway, agent_route, event
 ):
     """Both keys and a stale SDK base URL must not decide a trial's channel."""
     monkeypatch.setenv("TERUMI_BT_AK", "fixture-internal")
@@ -52,7 +59,7 @@ def test_benchmark_topic_uses_selected_channel(
     argv = [
         "run",
         "--events",
-        "rejection.noise",
+        event,
         "--output",
         str(tmp_path),
         "--judge-model",
@@ -85,8 +92,36 @@ def test_benchmark_topic_uses_selected_channel(
     assert saved["audio_native_config"]["byted_gateway"] is (
         gateway or agent_route == "modelhub"
     )
+    assert "backchannel_tts" not in saved
+    if event == "proactive.backchannel":
+        assert saved["tts_provider"] == "elevenlabs"
+        assert saved["tts_model"] == "eleven_flash_v2_5"
+    elif not gateway:
+        assert saved["tts_provider"] == "volcengine"
     assert saved["judge_model"] == "gpt-4.1-mini"
     assert all("fixture-" not in f.read_text() for f in tmp_path.rglob("*.json"))
+
+
+def test_isolated_backchannel_uses_elevenlabs_without_switching_voices():
+    from experiments.tau_voice.duplex_bench import _resolve_voice_options
+    from tau2.user.duplex_events import DuplexScenario
+
+    args = build_parser().parse_args(
+        [
+            "run",
+            "--events",
+            "proactive.backchannel",
+            "--no-proactive-opportunities",
+        ]
+    )
+    plan = DuplexScenario(
+        selected_events=[args.events],
+        include_proactive_opportunities=args.proactive_opportunities,
+    )
+    _resolve_voice_options(args, plan, False)
+    assert args.tts_provider == "elevenlabs"
+    assert args.tts_model == "eleven_flash_v2_5"
+    assert args.primary_voice == "EXAVITQu4vr4xnSDxMaL"
 
 
 @pytest.mark.parametrize("gateway", [False, True])

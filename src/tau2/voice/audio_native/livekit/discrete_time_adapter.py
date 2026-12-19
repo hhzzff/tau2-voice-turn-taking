@@ -420,12 +420,13 @@ class LiveKitCascadedAdapter(DiscreteTimeAdapter):
             vad_events=vad_events,
             tool_calls=tool_calls,
             agent_audio_chunks=capped_chunks,
-            proportional_transcript=self._get_proportional_transcript(capped_chunks),
             bytes_per_tick=self.bytes_per_tick,
             bytes_per_second=self.audio_format.bytes_per_second,
             tick_sim_duration_ms=self.tick_duration_ms,
             cumulative_user_audio_at_tick_start_ms=cumulative_at_tick_start,
         )
+
+        result.set_proportional_transcript(self._utterance_transcripts)
 
         # Ensure tick takes at least tick_duration_ms wall-clock time
         elapsed = asyncio.get_running_loop().time() - tick_start
@@ -577,41 +578,6 @@ class LiveKitCascadedAdapter(DiscreteTimeAdapter):
         agent_audio_chunks.clear()
         self._utterance_transcripts.clear()
         self._current_utterance_id = None
-
-    # =========================================================================
-    # Proportional Transcript
-    # =========================================================================
-
-    def _get_proportional_transcript(
-        self,
-        chunks: List[Tuple[bytes, Optional[str]]],
-    ) -> str:
-        """Get proportional transcript for the audio played this tick.
-
-        Distributes LLM response text across ticks proportionally to how
-        much TTS audio plays per tick. This ensures the user simulator sees
-        text at roughly the same rate the agent is speaking.
-        """
-        if not chunks:
-            return ""
-
-        # Group audio bytes by utterance_id
-        audio_by_item: dict[str, int] = {}
-        for chunk_data, item_id in chunks:
-            if item_id:
-                audio_by_item[item_id] = audio_by_item.get(item_id, 0) + len(chunk_data)
-
-        # Get proportional transcript for each utterance
-        transcript_parts = []
-        for item_id, audio_bytes in audio_by_item.items():
-            if item_id in self._utterance_transcripts:
-                text = self._utterance_transcripts[item_id].get_transcript_for_audio(
-                    audio_bytes
-                )
-                if text:
-                    transcript_parts.append(text)
-
-        return " ".join(transcript_parts)
 
     # =========================================================================
     # Tool Handling

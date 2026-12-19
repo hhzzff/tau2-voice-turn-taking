@@ -8,13 +8,18 @@ These classes are provider-agnostic and used by DiscreteTimeAudioNativeAgent
 regardless of the underlying provider (OpenAI, Gemini, etc.).
 """
 
+from itertools import groupby
 from typing import Any, List, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from tau2.config import DEFAULT_TELEPHONY_RATE, TELEPHONY_ULAW_SILENCE
 from tau2.data_model.message import ToolCall
-from tau2.voice.utils.transcript_utils import get_proportional_text
+from tau2.voice.utils.transcript_utils import (
+    TRANSCRIPT_WORD,
+    get_proportional_text,
+    partial_word_length,
+)
 
 
 class UtteranceTranscript(BaseModel):
@@ -34,6 +39,7 @@ class UtteranceTranscript(BaseModel):
     transcript_received: str = ""
     audio_bytes_played: int = 0
     transcript_chars_shown: int = 0
+    _late_text_pending: bool = False
 
     def add_audio(self, num_bytes: int) -> None:
         """Track audio bytes received for this utterance."""
@@ -42,10 +48,33 @@ class UtteranceTranscript(BaseModel):
     def add_transcript(self, text: str) -> None:
         """Track transcript text received for this utterance."""
         self.transcript_received += text
+        if text and self.audio_bytes_played:
+            self._late_text_pending = True
+
+    def take_late_transcript(self) -> str:
+        """Expose a delayed snapshot without advancing the ordinary text cursor."""
+        # A canceled item's received byte count includes discarded audio.
+        # Perception can still use the snapshot to invalidate a conflicting ASR.
+        if not self._late_text_pending:
+            return ""
+        self._late_text_pending = False
+        return self.transcript_received
+
+    @property
+    def incomplete_chars(self) -> int:
+        """Count trailing characters awaiting the first or next complete word."""
+        shown = self.transcript_chars_shown
+        # A prefix of just spaces or punctuation can precede known wording.
+        # Withhold that prefix without sending future text to the simulator.
+        first = TRANSCRIPT_WORD.search(self.transcript_received)
+        if first and shown <= first.start():
+            return shown
+        return partial_word_length(self.transcript_received, shown)
 
     def get_transcript_for_audio(self, audio_bytes_to_play: int) -> str:
         """Get proportional transcript text for this audio chunk."""
         self.audio_bytes_played += audio_bytes_to_play
+        self._late_text_pending = False
 
         if self.audio_bytes_received == 0 or not self.transcript_received:
             return ""
@@ -57,6 +86,15 @@ class UtteranceTranscript(BaseModel):
             start_char=self.transcript_chars_shown,
         )
         return text
+
+
+class TranscriptSpan(BaseModel):
+    """An uninterrupted run of audio from one item in a mixed playback tick."""
+
+    item_id: str | None
+    audio_bytes: int
+    text: str
+    incomplete_chars: int
 
 
 class TickResult(BaseModel):
@@ -132,6 +170,18 @@ class TickResult(BaseModel):
     proportional_transcript: str = Field(
         default="",
         description="Transcript text proportional to audio played this tick",
+    )
+
+    incomplete_transcript_chars: int = Field(
+        default=0,
+        ge=0,
+        description="Trailing characters pending a complete native word or amount",
+    )
+
+    transcript_spans: list[TranscriptSpan] = Field(default_factory=list)
+    late_transcripts: dict[str, str] = Field(
+        default_factory=dict,
+        description="Native snapshots received after playback, keyed by audio item",
     )
 
     # --- Interruption tracking ---
@@ -212,6 +262,28 @@ class TickResult(BaseModel):
                 return True
         return False
 
+    def set_proportional_transcript(
+        self,
+        transcripts: dict[str, UtteranceTranscript],
+        item_id_map: Optional[dict[str, str]] = None,
+    ) -> None:
+        """Keep the normal text delta and flag a cut without exposing future text."""
+        spans = []
+        self.proportional_transcript = get_proportional_transcript(
+            self._playback_chunks(), transcripts, item_id_map, spans=spans
+        )
+        # A cut can leave a single audible item and a silent padded tail.
+        self.transcript_spans = spans if len(spans) > 1 or self.was_truncated else []
+        self.incomplete_transcript_chars = spans[-1].incomplete_chars if spans else 0
+        # Transcript events can arrive on idle ticks or alongside another item.
+        # Keep these out of the text and IDs of the currently playing audio.
+        audio_ids = {v: k for k, v in (item_id_map or {}).items()}
+        self.late_transcripts = {
+            audio_ids.get(key, key): text
+            for key, tracker in transcripts.items()
+            if (text := tracker.take_late_transcript())
+        }
+
     @property
     def item_ids(self) -> List[str]:
         """Get unique item_ids that contributed audio to this tick, in order.
@@ -242,74 +314,37 @@ class TickResult(BaseModel):
     # PADDED AUDIO METHOD (use for playback/stereo overlay)
     # =========================================================================
 
+    def _playback_chunks(self) -> List[Tuple[bytes, Optional[str]]]:
+        """Use the same pre-padding playback boundary for audio and transcript."""
+        if not self.was_truncated or self.interruption_audio_start_ms is None:
+            return self.agent_audio_chunks
+        offset_ms = (
+            self.interruption_audio_start_ms
+            - self.cumulative_user_audio_at_tick_start_ms
+        )
+        remaining = min(
+            self.bytes_per_tick, max(0, offset_ms) * self.bytes_per_second // 1000
+        )
+        chunks = []
+        for data, item_id in self.agent_audio_chunks:
+            if not remaining:
+                break
+            part = data[:remaining]
+            chunks.append((part, item_id))
+            remaining -= len(part)
+        return chunks
+
     def get_played_agent_audio(self) -> bytes:
-        """Get agent audio for this tick, PADDED to exactly bytes_per_tick.
-
-        Always returns exactly bytes_per_tick bytes with appropriate padding:
-        - If agent was interrupted: audio up to interruption + silence padding at end
-        - If agent started mid-tick: silence padding at beginning + audio
-        - Normal case: audio (capped/padded to bytes_per_tick)
-
-        Returns:
-            Exactly bytes_per_tick bytes of audio.
-
-        Raises:
-            ValueError: If bytes_per_tick is not set (== 0).
-        """
+        """Return one full playback tick with silence after the delivered audio."""
         if self.bytes_per_tick <= 0:
             raise ValueError(
                 f"bytes_per_tick must be > 0, got {self.bytes_per_tick}. "
                 "TickResult must be created with valid bytes_per_tick."
             )
-
-        raw_audio = self.agent_audio_data
-
-        if self.was_truncated and self.interruption_audio_start_ms is not None:
-            # Interruption case: return audio up to interruption point, pad at END
-            tick_start_ms = self.cumulative_user_audio_at_tick_start_ms
-            position_within_tick_ms = self.interruption_audio_start_ms - tick_start_ms
-
-            # Clamp to valid range [0, tick_duration_ms]
-            tick_duration_ms = (self.bytes_per_tick / self.bytes_per_second) * 1000
-            position_within_tick_ms = max(
-                0, min(position_within_tick_ms, tick_duration_ms)
-            )
-
-            # Calculate bytes played before interruption
-            max_bytes = int(position_within_tick_ms * self.bytes_per_second / 1000)
-
-            # Get audio up to interruption
-            result = []
-            current_total = 0
-            for data, item_id in self.agent_audio_chunks:
-                if current_total >= max_bytes:
-                    break
-                remaining = max_bytes - current_total
-                result.append(data[:remaining])
-                current_total += len(data[:remaining])
-            played_audio = b"".join(result)
-
-            # Pad with silence at END (agent was speaking, then stopped)
-            if len(played_audio) < self.bytes_per_tick:
-                padding = self.silence_byte * (self.bytes_per_tick - len(played_audio))
-                played_audio = played_audio + padding
-
-            return played_audio
-
-        # Normal case (no interruption)
-        if len(raw_audio) == 0:
-            # No audio this tick - full silence
-            return self.silence_byte * self.bytes_per_tick
-
-        if len(raw_audio) >= self.bytes_per_tick:
-            # Enough audio - return exactly bytes_per_tick
-            return raw_audio[: self.bytes_per_tick]
-
-        # Less audio than tick - need to pad
-        # TODO: If we had info about when agent started speaking within tick,
-        # we could pad at beginning. For now, assume agent started at tick start.
-        padding = self.silence_byte * (self.bytes_per_tick - len(raw_audio))
-        return raw_audio + padding
+        played = b"".join(data for data, _ in self._playback_chunks())
+        if len(played) >= self.bytes_per_tick:
+            return played[: self.bytes_per_tick]
+        return played + self.silence_byte * (self.bytes_per_tick - len(played))
 
     def truncate_agent_audio(
         self,
@@ -463,6 +498,8 @@ def get_proportional_transcript(
     agent_audio_chunks: List[Tuple[bytes, Optional[str]]],
     utterance_transcripts: dict[str, UtteranceTranscript],
     item_id_map: Optional[dict[str, str]] = None,
+    *,
+    spans: list[TranscriptSpan] | None = None,
 ) -> str:
     """Compute proportional transcript for the audio chunks played this tick.
 
@@ -473,22 +510,25 @@ def get_proportional_transcript(
         item_id_map: Optional mapping from the ID carried on audio chunks to
             the ID used as key in *utterance_transcripts*.  Nova needs this
             because it sends text and audio under different content IDs.
+        spans: Optional destination for per-item timing and wording in playback order.
     """
-    if not agent_audio_chunks:
-        return ""
-
-    audio_by_item: dict[str, int] = {}
-    for chunk_data, item_id in agent_audio_chunks:
-        if item_id:
-            audio_by_item[item_id] = audio_by_item.get(item_id, 0) + len(chunk_data)
-
-    transcript_parts: list[str] = []
-    for item_id, audio_bytes in audio_by_item.items():
-        lookup_id = item_id_map.get(item_id, item_id) if item_id_map else item_id
-        if lookup_id in utterance_transcripts:
-            ut = utterance_transcripts[lookup_id]
-            text = ut.get_transcript_for_audio(audio_bytes)
-            if text:
-                transcript_parts.append(text)
-
-    return " ".join(transcript_parts)
+    parts: dict[str, str] = {}
+    for item, chunks in groupby(agent_audio_chunks, key=lambda chunk: chunk[1]):
+        size = sum(len(data) for data, _ in chunks)
+        key = item_id_map.get(item, item) if item_id_map else item
+        tracker = utterance_transcripts.get(key) if item else None
+        text = tracker.get_transcript_for_audio(size) if tracker else ""
+        if item:
+            # Preserve the legacy message's first-seen item order even if
+            # audio from two items is interleaved in this tick.
+            parts[item] = parts.get(item, "") + text
+        if spans is not None:
+            spans.append(
+                TranscriptSpan(
+                    item_id=item,
+                    audio_bytes=size,
+                    text=text,
+                    incomplete_chars=tracker.incomplete_chars if tracker else 0,
+                )
+            )
+    return " ".join(text for text in parts.values() if text)
