@@ -23,6 +23,7 @@ from tau2.user.acoustic_clarification import (
     AcousticClarificationConfig,
     KeywordAnnotation,
 )
+from tau2.user.duplex_agenda import TaskAgenda
 
 Family = Literal["interruption", "rejection", "turn_taking", "proactive"]
 Trigger = Literal["assistant_speaking", "assistant_silent", "any"]
@@ -248,6 +249,7 @@ class DuplexScenario(BaseModel):
     user_context: str = ""
     conversation_outline: str = ""
     event_guidance: dict[str, str] = Field(default_factory=dict)
+    task_agenda: TaskAgenda | None = None
     transcription_model: TranscriptionModel = DEFAULT_DUPLEX_TRANSCRIPTION_MODEL
     decision_interval_seconds: float = Field(default=1.0, ge=0.2, le=10)
     anomaly_detection: bool = DEFAULT_DUPLEX_ANOMALY_DETECTION
@@ -276,6 +278,9 @@ class DuplexScenario(BaseModel):
                 self.event_order
             ) != set(self.event_ids):
                 raise ValueError("event_order must contain every event_id exactly once")
+        if self.task_agenda is not None:
+            self.task_agenda.validate_events(self.event_ids)
+            self.event_order = self.event_order or self.event_ids
         return self
 
     @property
@@ -429,6 +434,16 @@ class AcousticDuplexDecision(DuplexDecision):
         return self
 
 
+class AgendaDecision(DuplexDecision):
+    """Distinguish speech that fulfils a planned step from a bridging turn."""
+
+    advances_step: bool = False
+
+
+class AcousticAgendaDecision(AcousticDuplexDecision, AgendaDecision):
+    """Retain acoustic annotations for a task-guided session."""
+
+
 def terra_llm_args(model: str) -> dict:
     """Match this project's Terra configuration for responsive user decisions."""
     if model == DEFAULT_DUPLEX_USER_MODEL:
@@ -438,7 +453,7 @@ def terra_llm_args(model: str) -> dict:
     return {}
 
 
-def request_duplex_json(model: str, prompt: str, *, call_name: str) -> str:
+def request_duplex_json(model: str, prompt: str, *, call_name: str, **options) -> str:
     """Request a JSON response with the duplex model's reasoning settings."""
     from tau2.data_model.message import UserMessage
     from tau2.utils.llm_utils import generate
@@ -450,6 +465,7 @@ def request_duplex_json(model: str, prompt: str, *, call_name: str) -> str:
             response_format={"type": "json_object"},
             call_name=call_name,
             **terra_llm_args(model),
+            **options,
         ).content
         or ""
     )

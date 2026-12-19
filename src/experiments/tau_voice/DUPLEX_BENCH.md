@@ -131,6 +131,26 @@ uv run python -m experiments.tau_voice.personality_demo \
 
 在 `run` 命令中传入 `--scenario src/experiments/tau_voice/scenarios/picnic_matched_three_models.json`，根据账户权限覆盖模板的模型参数。不同被测模型的回答、话轮和事件时刻可能不同。
 
+### 会话前准备 Task Agenda（可选）
+
+默认流程每轮提供会话大纲。启用议程后，只给模拟用户当前任务、这一步的私有事实、可用事件和近期对话。台词和开口时机仍取决于已听到的回应。
+
+```bash
+root=src/experiments/tau_voice
+uv run python -m experiments.tau_voice.duplex_bench prepare-agenda \
+  --scenario "$root/scenarios/picnic_matched_three_models.json" \
+  --tasks "$root/examples/picnic_task_agenda.json" --output /tmp/picnic-agenda.json
+```
+
+- 上例直接校验并导入手写议程，全程离线。示例沿用仓库的四人野餐场景。
+- 将 `--tasks 文件` 换成 `--planner-model 模型名` 可在通话前调用一次指定模型，按主题、用户背景、大纲、事件顺序和分事件指引生成。模型会收到这份私有场景，请选用合适的服务。运行前核对事实和前置条件。
+- 如果本地服务支持 `chat_template_kwargs.enable_thinking`，可以同时指定 `--planner-no-thinking`，关闭思考模式并将采样温度设为零。格式错误或事件缺失时不会写出场景文件。
+- 省略两者时，已有议程会保留。否则按事件指引创建可编辑模板。模板不会自动拆分自由文本，请填写 `opening.facts` 和各步骤的 `facts`，检查主题是否完整。
+
+用生成的文件替换 `run --scenario` 的输入。议程覆盖所有所选与补充事件。未指定顺序时按事件清单初始化，拒答任务仍按实际评审结果调序。一次性开场可以提前准备记忆测试。每项任务先完成可选的 `steps`，再等待合适的事件机会。普通过渡、纠错、静音或中途停止均不推进步骤。普通话轮只有模型标记 `advances_step` 且音频完整交付后才推进。事件覆盖和语义评分仍分别记录。
+
+在 `run` 增加 `--x-asr-model-path 模型目录` 可选用本地增量 X-ASR，需安装 `local-user` 依赖并使用 `played_audio`。识别器仅消费已播放的音频。模型以 `recent_conversation` 的 `text` 为主，`text_reference` 只辅助核对拼写。参考前缀受 ASR 词序约束，缺少证据时省略，不能据此推断未播内容。该匹配没有音素级时间戳。
+
 ## 统一评审与停顿校准
 
 每个有效事件由最终 LM 评审结合回答内容、说话时机和音频活动证据，输出一个 `event_judgment`，其 `verdict` 和 `reason` 即最终结论。规则计算出的时序指标只作为 `timing_evidence` 输入，不再与 LM 结果分别计分。记忆事件沿用逐事实检查，输出同一格式的事件结论；请求与上一轮助手的重叠本身不影响记忆判定。未成功调用 Judge 的事件保留为 `inconclusive`。

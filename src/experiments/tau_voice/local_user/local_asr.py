@@ -10,6 +10,35 @@ import numpy as np
 from .recording import Transcript, now
 
 
+def load_recognizer(cfg, sample_rate):
+    """Build the shared X-ASR recognizer, importing native bindings on demand."""
+    import sherpa_onnx
+
+    root = cfg.model_path
+    files = {
+        key: root / name
+        for key, name in {
+            "encoder": "encoder-160ms.onnx",
+            "decoder": "decoder-160ms.onnx",
+            "joiner": "joiner-160ms.onnx",
+            "tokens": "tokens.txt",
+        }.items()
+    }
+    for path in files.values():
+        if not path.is_file():
+            raise FileNotFoundError(path)
+    return sherpa_onnx.OnlineRecognizer.from_transducer(
+        **{key: str(value) for key, value in files.items()},
+        num_threads=cfg.num_threads,
+        sample_rate=sample_rate,
+        feature_dim=80,
+        decoding_method="greedy_search",
+        model_type="zipformer2",
+        provider=cfg.execution_provider,
+        enable_endpoint_detection=False,
+    )
+
+
 class XASR:
     """Own one online recognizer and publish revisions of actually played PCM."""
 
@@ -52,31 +81,7 @@ class XASR:
         """Load resident model weights off-loop and create the first online stream."""
 
         def load():
-            import sherpa_onnx
-
-            root = self.cfg.asr.model_path
-            files = {
-                key: root / name
-                for key, name in {
-                    "encoder": "encoder-160ms.onnx",
-                    "decoder": "decoder-160ms.onnx",
-                    "joiner": "joiner-160ms.onnx",
-                    "tokens": "tokens.txt",
-                }.items()
-            }
-            for path in files.values():
-                if not path.is_file():
-                    raise FileNotFoundError(path)
-            self.recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-                **{key: str(value) for key, value in files.items()},
-                num_threads=self.cfg.asr.num_threads,
-                sample_rate=self.cfg.audio.sample_rate,
-                feature_dim=80,
-                decoding_method="greedy_search",
-                model_type="zipformer2",
-                provider=self.cfg.asr.execution_provider,
-                enable_endpoint_detection=False,
-            )
+            self.recognizer = load_recognizer(self.cfg.asr, self.cfg.audio.sample_rate)
             self.stream = self.recognizer.create_stream()
 
         await self._run_worker(load)
