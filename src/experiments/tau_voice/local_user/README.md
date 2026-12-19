@@ -142,6 +142,23 @@ manifest = dict(language="English", speaker="en-p294", reference_sha256=hashlib.
 
 默认对同一段助手发言最多附和 1 次，两次附和至少间隔 7000 ms，且当前发言已播放至少 1200 ms。检索最多给 B 四个候选，避开最近三个已用文本。对应字段为 `max_per_segment`、`min_interval_ms`、`min_played_ms`、`retrieval_limit`、`recent_avoid`。只有一个片段又希望反复使用时，可以设 `recent_avoid: 0`。原始中文清单给出了可选的 `context` 检索提示。[中文附和清单](../../../../data/voice/local_user/feedback/manifest.json)
 
+## 5. 核对打断回放
+
+本地用户选择 `INTERRUPT` 后，仍按实时钟上传语音。收到服务端的
+`input_audio_buffer.speech_started` 时，播放器先清空所有待播助手音频，
+再逐项同步已播位置。即使生成状态是 `completed`，客户端也可能还有待播音频。
+已交付的帧保留在回放和本地 ASR 中，欠载补入的静音不推进截断位置。
+
+听测页与 `metrics.json` 的 `playback_stops` 列出停播时刻、已播时长、
+丢弃的队列时长和服务端回执。仅当后续 `conversation.item.truncated` 的
+`item_id`、`content_index` 和 `audio_end_ms` 全部吻合时才记为 `confirmed`。
+未见回执记为 `missing`，同项位置或内容序号不符记为 `mismatch`，旧日志缺少
+截断参数时记为 `unknown`。
+
+`summary.json` 和 `metrics.json` 中的 `timing_voiced_overlap_ms` 统计
+`stereo-timing.flac` 中两轨归一化 RMS 均达到 0.005 的完整 10 ms 窗口总时长。
+缺少测量时为 `null`。附和、环境声和旁人语音也可能计入，请结合回放判断打断效果。
+
 ## Implementation notes
 
 This experiment preserves the local staged scenario format and its executor.

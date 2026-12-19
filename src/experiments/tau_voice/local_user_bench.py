@@ -90,8 +90,18 @@ def provenance(cfg: LocalUserConfig, case: dict, model: str) -> dict:
     }
 
 
-def save_tracks(runtime: ScenarioRuntime, path: Path, length: int) -> None:
-    """Write external lossless audio; keep wall-clock and listening views."""
+def voiced_overlap_ms(stereo: np.ndarray) -> int:
+    """Estimate simultaneous activity in 10 ms windows on 16 kHz PCM16 tracks."""
+    windows = len(stereo) // 160
+    frames = stereo[: windows * 160].reshape(windows, 160, 2)
+    # Accumulate in float64 without allocating a full-length squared track.
+    energy = np.einsum("wtc,wtc->wc", frames, frames, dtype=np.float64) / 160
+    return 10 * int(np.count_nonzero(np.all(energy >= (0.005 * 32768) ** 2, axis=1)))
+
+
+def save_tracks(runtime: ScenarioRuntime, path: Path, length: int) -> int:
+    """Write both lossless views and return the timestamp-track overlap in ms."""
+    overlap_ms = 0
     for timing in (False, True):
         user = runtime.user_track.render(length, timing=timing)
         agent = runtime.agent_track.render(length, timing=timing)
@@ -112,6 +122,9 @@ def save_tracks(runtime: ScenarioRuntime, path: Path, length: int) -> None:
                 user.astype(np.int32) + agent.astype(np.int32), -32768, 32767
             ).astype("int16")
             sf.write(path / "mix.flac", mix, 16000, subtype="PCM_16")
+        else:
+            overlap_ms = voiced_overlap_ms(stereo)
+    return overlap_ms
 
 
 async def run_case(cfg: LocalUserConfig, case: dict, output: Path, model: str) -> dict:
@@ -207,8 +220,9 @@ async def run_case(cfg: LocalUserConfig, case: dict, output: Path, model: str) -
             if client:
                 await finalize("client_close", client.aclose)
         extra = {}
+        overlap_ms = None
         if origin is not None:
-            await finalize(
+            overlap_ms = await finalize(
                 "save_tracks",
                 asyncio.to_thread,
                 save_tracks,
@@ -240,6 +254,7 @@ async def run_case(cfg: LocalUserConfig, case: dict, output: Path, model: str) -
             "error_class": error,
             "failures": failures,
             "duration_s": duration,
+            "timing_voiced_overlap_ms": overlap_ms,
             "observations_drained": getattr(runtime, "observations_drained", False),
             "origin_ns": origin,
             "turns": [runtime.serial_turn(t) for t in runtime.turns] if runtime else [],
