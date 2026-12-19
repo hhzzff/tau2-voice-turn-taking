@@ -178,6 +178,10 @@ class ContinuousOpenAITarget:
             for rid, response in self.playback.responses.items():
                 if not response.get("done_ns"):
                     self.cancelled_responses.add(rid)
+            # The playback clock runs independently of socket writes. Freeze all
+            # offsets before the first await, including completed responses that
+            # still have unplayed audio in the client.
+            truncations = []
             for output in self.buffers.values():
                 item = output.heard
                 if item.ended or item.cancelled:
@@ -186,18 +190,23 @@ class ContinuousOpenAITarget:
                 discarded = len(output.pcm)
                 output.pcm.clear()
                 item.buffered_samples = 0
+                audio_end_ms = item.played // 16
                 self.end_item(item, "server_vad")
                 self.rec.emit(
                     "target_playback_stop",
+                    at=at,
                     item_id=item.item_id,
+                    response_id=item.response_id,
+                    content_index=output.content_index,
+                    audio_end_ms=audio_end_ms,
                     turn=self.runtime.sent_turn,
                     played_ms=item.played / 16,
                     discarded_bytes=discarded,
                     source="server_vad",
                 )
-                await self.provider.truncate_item(
-                    item.item_id, output.content_index, item.played // 16
-                )
+                truncations.append((item.item_id, output.content_index, audio_end_ms))
+            for item_id, index, audio_end_ms in truncations:
+                await self.provider.truncate_item(item_id, index, audio_end_ms)
         self.rec.emit("target_event", at=at, event=event)
 
     async def send_packet(self, packet: OutputPacket) -> int:
