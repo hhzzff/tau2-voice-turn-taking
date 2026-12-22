@@ -217,3 +217,22 @@ Use the five default triage labels. See `docs/agents/triage-labels.md`.
 ### Domain docs
 
 Use a single-context layout with a root glossary and ADRs. See `docs/agents/domain.md`.
+
+## Human-Check Charter
+
+Agents and reviewers self-close code implementation, function decomposition, offline unit/regression tests, and lint/formatting. For anything affecting human auditory perception, scoring credibility, hardcoded task assumptions, real-model viability, scope trade-offs, or external state, stop and deliver concrete artifacts to the owner (Terumi) for sign-off—never decide unilaterally.
+
+### Redlines and Mandatory Evidence
+
+| Redline | Scope | Mandatory evidence |
+|---------|-------|--------------------|
+| **Auditory perception & thresholds** | Sync offset (ms), off-beat phase windows, pause duration, TTS/barge-in naturalness | 2–3 real boundary-case audio clips (never numbers alone or only 0 ms ideal samples) |
+| **Rubric & scoring definitions** | Pass/Fail cutoffs, binary vs. accuracy ratio, how missed answers, wrong words, or sycophancy enter the denominator | 1 minimal evaluation-logic table + 2 representative failure or boundary cases |
+| **Task generation & generalization** | Single fixed set, parameterized bank, or LLM-generated; whether durations, trigger cues, or stories are hardcoded | 1–2 concrete sample tasks + explicit answer to whether a newly generated task can still be graded |
+| **Real-model auditory acceptance** | End-to-end live voice LLM run before merging to `main` (passing offline synthetic tests is not done) | 1–2 live real-model dual-channel recordings (left = user, right = assistant) + evaluator scores and rationales |
+| **Scope trade-offs & external changes** | Adding/removing main-benchmark tasks (V1 vs. V2), changing main-benchmark criteria, merging PRs, modifying Notion/GitHub state | 1–3 sentences covering the core options + a clear recommendation |
+
+### Mandatory Human Gates
+
+- **Gate 1 (Before writing implementation code)**: Submit the task-generation method, minimal rubric evaluation-logic table, and list of thresholds needing ear calibration. Wait for owner confirmation before writing implementation code.
+- **Gate 2 (After code review, before merging to `main`)**: Submit boundary-case audio, live real-model dual-channel recordings, and evaluator scores with rationales. Wait for owner auditory sign-off before merging to `main`.
