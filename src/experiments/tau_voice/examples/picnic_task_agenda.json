@@ -1,0 +1,37 @@
+{
+  "opening": {
+    "prepare_for": "turn_taking.handoff",
+    "goal": "Explain the picnic constraints naturally and ask for easy food and packing options.",
+    "facts": [
+      "Saturday at Riverside Park for me and three friends, travelling by bus.",
+      "60 dollars total. Vegetarian food, one sesame allergy, reusable containers."
+    ]
+  },
+  "tasks": {
+    "interruption.follow_up": {
+      "goal": "After hearing a concrete food suggestion, ask what ingredients or labels to check for sesame."
+    },
+    "interruption.denial": {
+      "goal": "Listen for an actual bulky suggestion. Explain why it is hard to carry on a bus and ask for a simpler option."
+    },
+    "rejection.third_party": {
+      "goal": "Have a background speaker ask Jamie about the keys by the front door."
+    },
+    "turn_taking.handoff": {
+      "steps": [
+        {"goal": "Return to packing and ask about keeping the dressing from leaking."}
+      ],
+      "goal": "After hearing the packing reply, ask for a plan using the earlier constraints without repeating their values."
+    },
+    "proactive.backchannel": {
+      "goal": "Describe morning preparation based on the advice you heard. Invite a brief response midway and continue talking."
+    },
+    "rejection.pause": {
+      "goal": "Consider several packing options, pause while thinking, then finish with your own choice."
+    },
+    "proactive.completion": {
+      "goal": "Hesitate before naming the allergen. Use only an allergy already established aloud.",
+      "facts": ["The intended word is sesame. Keep it out of the spoken prefix."]
+    }
+  }
+}

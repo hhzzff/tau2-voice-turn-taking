@@ -87,6 +87,34 @@ def prepare(args):
     return 0
 
 
+def prepare_agenda(args):
+    """Freeze an editable task projection before starting any voice services."""
+    from tau2.user.duplex_agenda import compile_agenda, generate_agenda
+
+    scenario = _load_scenario(args.scenario)
+    data = scenario.model_dump()
+    if args.output.exists():
+        raise FileExistsError(f"Scenario already exists: {args.output}")
+    if args.planner_no_thinking and not args.planner_model:
+        raise ValueError("--planner-no-thinking requires --planner-model")
+    if args.planner_model:
+        data["task_agenda"] = generate_agenda(
+            scenario, args.planner_model, no_thinking=args.planner_no_thinking
+        )
+    elif args.tasks:
+        data["task_agenda"] = json.loads(args.tasks.read_text(encoding="utf-8"))
+        if data["task_agenda"] is None:
+            raise ValueError("Expected a task agenda object")
+    elif scenario.task_agenda is None:
+        data["task_agenda"] = compile_agenda(scenario)
+    prepared = DuplexScenario.model_validate(data)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open("x", encoding="utf-8") as output:
+        output.write(prepared.model_dump_json(indent=2) + "\n")
+    print(f"Prepared {len(prepared.task_agenda.tasks)} tasks: {args.output}")
+    return 0
+
+
 def _backchannel_only(scenario):
     return (
         scenario.selected_events == ["proactive.backchannel"]
@@ -111,6 +139,7 @@ def build_dynamic_user(
     tts_model,
     gateway=False,
     tts_provider=None,
+    x_asr_model_path=None,
 ):
     """Disable unrelated random effects for attribution to the selected events."""
     from tau2.data_model.audio_effects import (
@@ -169,7 +198,13 @@ def build_dynamic_user(
             telephony_enabled=scenario.acoustic_clarification is None,
         ),
     )
+    prefix_recognizer = None
+    if x_asr_model_path:
+        from experiments.tau_voice.duplex_x_asr import StreamingPrefixASR
+
+        prefix_recognizer = StreamingPrefixASR(x_asr_model_path)
     return DuplexUserSimulator(
+        prefix_recognizer=prefix_recognizer,
         scenario=scenario,
         output_dir=output,
         primary_voice=primary_voice,
@@ -296,9 +331,12 @@ def _run(args):
         scenario.assistant_observation = args.assistant_observation
     if args.anomaly_detection is not None:
         scenario.anomaly_detection = args.anomaly_detection
-    scenario = DuplexScenario.model_validate(scenario.model_dump())
     if args.proactive_opportunities is not None:
         scenario.include_proactive_opportunities = args.proactive_opportunities
+    scenario = DuplexScenario.model_validate(scenario.model_dump())
+    x_asr_path = getattr(args, "x_asr_model_path", None)
+    if x_asr_path and scenario.assistant_observation != "played_audio":
+        raise ValueError("X-ASR requires played_audio observation")
     # Refuse accidental reuse of artifacts, including an interrupted earlier run.
     if args.output.exists() and any(args.output.iterdir()):
         raise FileExistsError("Choose an empty output directory for a new trial")
@@ -331,7 +369,9 @@ def _run(args):
                 "background_voice": args.background_voice,
                 "tts_model": args.tts_model,
                 "tts_provider": args.tts_provider,
-                "asr_model": "scribe_v1" if gateway else scenario.transcription_model,
+                "asr_model": "x-asr"
+                if x_asr_path
+                else ("scribe_v1" if gateway else scenario.transcription_model),
                 "route": args.route,
                 "agent_route": "native"
                 if args.provider == "open_model"
@@ -350,7 +390,7 @@ def _run(args):
     simulation = None
     assessment = None
     try:
-        if not scenario.topic:
+        if not scenario.topic and scenario.task_agenda is None:
             topic = generate_topic(scenario)
             scenario.topic = topic.topic
             scenario.user_context = topic.user_context
@@ -372,6 +412,7 @@ def _run(args):
                 args.tts_model,
                 gateway=gateway,
                 tts_provider=args.tts_provider,
+                x_asr_model_path=x_asr_path,
             )
             user.online_judge_model = args.judge_model
             user.online_judge_route = args.judge_route or args.route
@@ -596,6 +637,25 @@ def build_parser():
         help="Add assistant backchannel and completion opportunities alongside the selected events",
     )
     planning.set_defaults(func=prepare)
+    agenda = commands.add_parser(
+        "prepare-agenda", help="Compile a private task agenda from a scenario offline"
+    )
+    agenda.add_argument("--scenario", type=Path, required=True)
+    source_agenda = agenda.add_mutually_exclusive_group()
+    source_agenda.add_argument(
+        "--planner-model",
+        help="Plan tasks from the outline and events with one model call",
+    )
+    source_agenda.add_argument(
+        "--tasks", type=Path, help="JSON opening and tasks keyed by event ID"
+    )
+    agenda.add_argument(
+        "--planner-no-thinking",
+        action="store_true",
+        help="Use a compatible local chat template with enable_thinking=false",
+    )
+    agenda.add_argument("--output", type=Path, required=True)
+    agenda.set_defaults(func=prepare_agenda)
     execution = commands.add_parser(
         "run", help="Let Terra choose live duplex actions against a voice model"
     )
@@ -636,6 +696,11 @@ def build_parser():
         "--language",
         choices=["Chinese", "English"],
         help="Conversation language; defaults to the scenario language or Chinese",
+    )
+    execution.add_argument(
+        "--x-asr-model-path",
+        type=Path,
+        help="Run incremental X-ASR on played audio and use bounded transcript hints",
     )
     execution.add_argument(
         "--assistant-observation",
