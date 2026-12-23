@@ -40,7 +40,7 @@ def heard_utterances(events, audit, origin):
         if not ident:
             continue
         if event["kind"] == "target_first_play":
-            starts[ident] = event["mono_ns"]
+            starts[ident] = event.get("at", event["mono_ns"])
         elif event["kind"] == "heard_agent_complete":
             complete[ident] = event
         elif event["kind"] == "heard_partial":
@@ -64,6 +64,36 @@ def heard_utterances(events, audit, origin):
             }
         )
     return rows
+
+
+def playback_stops(events, origin):
+    """Match each local stop to a subsequent server receipt at the same offset."""
+    stops = {}
+    for entry in events:
+        if entry["kind"] == "target_playback_stop":
+            index, end = entry.get("content_index"), entry.get("audio_end_ms")
+            discarded = entry.get("discarded_bytes")
+            stops[entry["item_id"]] = {
+                "item_id": entry["item_id"],
+                "at": round((entry.get("at", entry["mono_ns"]) - origin) / 1e9, 3),
+                "content_index": index,
+                "audio_end_ms": end,
+                "played_ms": entry.get("played_ms"),
+                "discarded_ms": discarded / 32 if discarded is not None else None,
+                "ack": "unknown" if index is None or end is None else "missing",
+            }
+        elif entry["kind"] == "target_event":
+            event = entry["event"]
+            if event["type"] != "conversation.item.truncated":
+                continue
+            stop = stops.get(event.get("item_id"))
+            if stop and stop["ack"] in {"missing", "mismatch"}:
+                matches = (
+                    event.get("content_index") == stop["content_index"]
+                    and event.get("audio_end_ms") == stop["audio_end_ms"]
+                )
+                stop["ack"] = "confirmed" if matches else "mismatch"
+    return list(stops.values())
 
 
 def scene_record(path):
@@ -136,7 +166,7 @@ def scene_record(path):
     actions = [e for e in events if e["kind"] == "decision_result"]
     markers = [
         {
-            "at": round((e["mono_ns"] - origin) / 1e9, 2),
+            "at": round((e.get("at", e["mono_ns"]) - origin) / 1e9, 2),
             "kind": e["kind"],
             "detail": {k: v for k, v in e.items() if k not in {"mono_ns", "kind"}},
         }
@@ -190,6 +220,8 @@ def scene_record(path):
         "goal": case.get("goal"),
         "counts": counts,
         "metrics": metrics,
+        "timing_voiced_overlap_ms": summary.get("timing_voiced_overlap_ms"),
+        "playback_stops": playback_stops(events, origin),
         "utterances": utterances,
         "decisions": decisions,
         "markers": markers,
@@ -212,7 +244,24 @@ PAGE = """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="vi
 <main><nav><input id="filter" placeholder="搜索场景 / ID"><div id="menu"></div></nav><article id="detail"></article></main>
 <script>const DATA=__DATA__;const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const labels={decision_ms:'B 判断完整耗时',decision_to_audio_ms:'决定开口 → 首音提交',llm_ttft_ms:'B 表达首 token',tts_first_voice_ms:'TTS 请求 → 首个有效音频'};let selected=DATA[0]?.id;
 function menu(){const q=$('filter').value.toLowerCase();$('menu').innerHTML=DATA.filter(s=>(s.id+s.title).toLowerCase().includes(q)).map(s=>`<button class="${s.id===selected?'active':''}" onclick="show('${s.id}')"><b>${esc(s.id)}</b> ${esc(s.title)}<br><span class="tag">${esc(s.status)} · ${s.seconds}s · 插入动作 ${s.counts.INTERRUPT}</span></button>`).join('')}
-function show(id){document.querySelectorAll('audio').forEach(a=>a.pause());selected=id;const s=DATA.find(x=>x.id===id);location.hash=id;menu();$('detail').innerHTML=`<section><div class="tag">${esc(s.event)} · ${esc(s.commit.slice(0,12))} ${s.dirty?'（有未提交修改）':'（干净提交）'}</div><h2>${esc(s.id+' '+s.title)}</h2><p>${esc(s.goal)}</p><span class="${s.status==='ok'?'ok':'warn'}">运行状态：${esc(s.status)} ${esc(s.error)}</span><p class="note">${esc(s.semantic_verdict)}</p>${s.review_note?`<details open><summary>日志审阅（听感待确认）</summary><p>${esc(s.review_note)}</p></details>`:""}${s.target_incomplete_count?`<p class="warn">目标有 ${s.target_incomplete_count} 次输出未完整结束；查看下方响应状态与原因。</p>`:""}<audio id="player" controls preload="none" src="${esc(s.audio)}"></audio><div><a href="${s.id}/stereo.flac">双声道听测录音</a> · <a href="${s.id}/stereo-timing.flac">时间戳对齐录音</a> · <a href="${s.id}/summary.json">原始摘要</a> · <a href="${s.id}/events.jsonl">完整事件日志</a> · <a href="${s.id}/provenance.json">版本和配置</a></div><p class="note">跳转按钮使用事件时间，选择“时间戳对齐录音”核对精确间隔；普通听测录音保留每段连续 PCM，可能有少量调度差异。client submit 是本地发送完成，不代表远端已听到。</p><button onclick="$('player').src='${s.id}/stereo-timing.flac'">切到时间戳双声道</button> <button onclick="$('player').src='${s.audio}'">切回混音</button></section><section><h3>组件时延（ms）</h3><div class="metrics">${Object.entries(labels).map(([k,l])=>{const m=s.metrics[k];return `<div class="metric"><span>${l}</span><strong>${m.p50??'—'}</strong><span class="note">p50 · p95 ${m.p95??'—'} · n=${m.n}</span></div>`}).join('')}</div><p class="note">p50/p95 由每项实际样本的线性分位数计算；无样本显示 —。预录音频、模板表达没有对应模型生成耗时，不补零。首音统计仅包含实际发出的语音，过期取消单独显示。判断耗时不包含随后表达和 TTS；“决定开口”指判断返回完成。首音用绝对采样幅度 0.005 阈值与 20ms 音频包定位，不是 RMS、音素检测或远端声卡播放时间。</p><p class="note">决策计数是本地动作；INTERRUPT 不等于目标已被打断，旁人/环境声音也可能采用该插入动作。</p><p>决策：${esc(JSON.stringify(s.counts))}。&gt;5ms 时钟迟到：${esc(JSON.stringify(s.metrics.clock_late_ms_over_5))}</p></section><section><h3>对话与实际观察</h3><p class="note">助手条目按首播时刻定位；完整文本在之后逐步识别，未完成尾部刷新会显式标注。服务端完整转写仅作审计。</p>${s.utterances.map(u=>`<div class="utterance ${u.speaker==='用户'?'user':''}"><button class="time" onclick="seek(${u.at})">${u.at.toFixed(2)}s ▶</button> <b>${esc(u.speaker)}</b> <span class="tag">${esc(u.action)} ${esc(u.stage)}</span><div>${esc(u.text)}</div>${u.speaker==='用户'?`<div class="note">决定→首音 ${u.decision_to_audio_ms??'—'}ms；表达 TTFT ${u.llm_ttft_ms??'—'}ms；TTS ${u.tts_first_voice_ms??'—'}ms；${u.model_generated?'模型表达':'预录/模板刺激'}</div>`:''}${u.audit_text?`<details><summary class="note">服务端完整转写（仅审计，B 不可见；可能含未播放内容）</summary>${esc(u.audit_text)}</details>`:''}</div>`).join('')}</section><section><h3>B 输入 token 与耗时</h3><p class="note">每一行对应实际请求；表达请求总时长可能含下游音频队列等待，不等于纯模型解码耗时。展开可核对送入 B 的上下文以及结构化输出。</p><div class="scroll"><table><tr><th>时间</th><th>阶段</th><th>输入/输出 token</th><th>总耗时 ms</th><th>输入与输出</th></tr>${s.decisions.map(d=>`<tr><td>${d.at}s</td><td>${esc(d.phase)}</td><td>${d.input_tokens??'—'} / ${d.output_tokens??'—'}</td><td>${d.ms?.toFixed(1)??'—'}</td><td><details><summary>${esc(d.raw.slice(0,90))}</summary><pre>${esc(JSON.stringify(d,null,2))}</pre></details></td></tr>`).join('')}</table></div></section><section><h3>刺激有效性、异常与推进证据</h3><p class="note">not_triggered 表示未形成预期刺激窗口；不将它算成目标失败。advance 表示完成预定输入，met 只是 B 的判断，都不是独立成功分数。</p>${s.markers.map(m=>`<details><summary>${m.at}s · ${esc(m.kind)}</summary><pre>${esc(JSON.stringify(m.detail,null,2))}</pre></details>`).join('')}<details><summary>完整 agenda 状态与私有信息披露记录</summary><pre>${esc(JSON.stringify(s.progress,null,2))}</pre></details><details><summary>目标响应状态与上下文 token</summary><pre>${esc(JSON.stringify(s.target_status,null,2))}</pre></details></section>`}
+function playbackAudit(s){
+  const ack={confirmed:'已确认',missing:'未见回执',mismatch:'回执不符',unknown:'旧日志缺字段'};
+  const rows=s.playback_stops.map(p=>`<tr>
+    <td><button class="time" onclick="seek(${Math.max(0,p.at-1)})">${p.at}s ▶</button></td>
+    <td>${esc(p.item_id)} / ${p.content_index??'—'}</td>
+    <td>${p.played_ms??'—'}</td><td>${p.discarded_ms??'—'}</td><td>${p.audio_end_ms??'—'}</td>
+    <td class="${p.ack==='confirmed'?'ok':'warn'}">${ack[p.ack]}</td></tr>`).join('');
+  return `<section><h3>助手停播与截断回执</h3>
+    <p>全场双轨同时有声估计（ms）　<b>${s.timing_voiced_overlap_ms??'—'}</b></p>
+    <p class="note">按时间戳双声道录音每 10 ms 计算，两轨 RMS 均达到 0.005 时计入。含附和和背景声，打断效果需结合听测判断。</p>
+    ${rows?`<div class="scroll"><table><tr><th>停播时刻</th><th>音频项 / 内容序号</th><th>已播 ms</th>
+      <th>清空队列 ms</th><th>截断位置 ms</th><th>服务端回执</th></tr>${rows}</table></div>
+      <p class="note">点击从停播前 1 秒回听。仅当音频项、内容序号和截断位置均一致时显示已确认。</p>`:'<p class="note">未记录助手停播事件。</p>'}
+    </section>`;
+}
+function show(id){document.querySelectorAll('audio').forEach(a=>a.pause());selected=id;const s=DATA.find(x=>x.id===id);location.hash=id;menu();$('detail').innerHTML=`<section><div class="tag">${esc(s.event)} · ${esc(s.commit.slice(0,12))} ${s.dirty?'（有未提交修改）':'（干净提交）'}</div><h2>${esc(s.id+' '+s.title)}</h2><p>${esc(s.goal)}</p><span class="${s.status==='ok'?'ok':'warn'}">运行状态：${esc(s.status)} ${esc(s.error)}</span><p class="note">${esc(s.semantic_verdict)}</p>${s.review_note?`<details open><summary>日志审阅（听感待确认）</summary><p>${esc(s.review_note)}</p></details>`:""}${s.target_incomplete_count?`<p class="warn">目标有 ${s.target_incomplete_count} 次输出未完整结束；查看下方响应状态与原因。</p>`:""}<audio id="player" controls preload="none" src="${esc(s.audio)}"></audio><div><a href="${s.id}/stereo.flac">双声道听测录音</a> · <a href="${s.id}/stereo-timing.flac">时间戳对齐录音</a> · <a href="${s.id}/summary.json">原始摘要</a> · <a href="${s.id}/events.jsonl">完整事件日志</a> · <a href="${s.id}/provenance.json">版本和配置</a></div><p class="note">跳转按钮使用事件时间，选择“时间戳对齐录音”核对精确间隔；普通听测录音保留每段连续 PCM，可能有少量调度差异。client submit 是本地发送完成，不代表远端已听到。</p><button onclick="$('player').src='${s.id}/stereo-timing.flac'">切到时间戳双声道</button> <button onclick="$('player').src='${s.audio}'">切回混音</button></section>
+${playbackAudit(s)}
+<section><h3>组件时延（ms）</h3><div class="metrics">${Object.entries(labels).map(([k,l])=>{const m=s.metrics[k];return `<div class="metric"><span>${l}</span><strong>${m.p50??'—'}</strong><span class="note">p50 · p95 ${m.p95??'—'} · n=${m.n}</span></div>`}).join('')}</div><p class="note">p50/p95 由每项实际样本的线性分位数计算；无样本显示 —。预录音频、模板表达没有对应模型生成耗时，不补零。首音统计仅包含实际发出的语音，过期取消单独显示。判断耗时不包含随后表达和 TTS；“决定开口”指判断返回完成。首音用绝对采样幅度 0.005 阈值与 20ms 音频包定位，不是 RMS、音素检测或远端声卡播放时间。</p><p class="note">决策计数是本地动作；INTERRUPT 不等于目标已被打断，旁人/环境声音也可能采用该插入动作。</p><p>决策：${esc(JSON.stringify(s.counts))}。&gt;5ms 时钟迟到：${esc(JSON.stringify(s.metrics.clock_late_ms_over_5))}</p></section><section><h3>对话与实际观察</h3><p class="note">助手条目按首播时刻定位；完整文本在之后逐步识别，未完成尾部刷新会显式标注。服务端完整转写仅作审计。</p>${s.utterances.map(u=>`<div class="utterance ${u.speaker==='用户'?'user':''}"><button class="time" onclick="seek(${u.at})">${u.at.toFixed(2)}s ▶</button> <b>${esc(u.speaker)}</b> <span class="tag">${esc(u.action)} ${esc(u.stage)}</span><div>${esc(u.text)}</div>${u.speaker==='用户'?`<div class="note">决定→首音 ${u.decision_to_audio_ms??'—'}ms；表达 TTFT ${u.llm_ttft_ms??'—'}ms；TTS ${u.tts_first_voice_ms??'—'}ms；${u.model_generated?'模型表达':'预录/模板刺激'}</div>`:''}${u.audit_text?`<details><summary class="note">服务端完整转写（仅审计，B 不可见；可能含未播放内容）</summary>${esc(u.audit_text)}</details>`:''}</div>`).join('')}</section><section><h3>B 输入 token 与耗时</h3><p class="note">每一行对应实际请求；表达请求总时长可能含下游音频队列等待，不等于纯模型解码耗时。展开可核对送入 B 的上下文以及结构化输出。</p><div class="scroll"><table><tr><th>时间</th><th>阶段</th><th>输入/输出 token</th><th>总耗时 ms</th><th>输入与输出</th></tr>${s.decisions.map(d=>`<tr><td>${d.at}s</td><td>${esc(d.phase)}</td><td>${d.input_tokens??'—'} / ${d.output_tokens??'—'}</td><td>${d.ms?.toFixed(1)??'—'}</td><td><details><summary>${esc(d.raw.slice(0,90))}</summary><pre>${esc(JSON.stringify(d,null,2))}</pre></details></td></tr>`).join('')}</table></div></section><section><h3>刺激有效性、异常与推进证据</h3><p class="note">not_triggered 表示未形成预期刺激窗口；不将它算成目标失败。advance 表示完成预定输入，met 只是 B 的判断，都不是独立成功分数。</p>${s.markers.map(m=>`<details><summary>${m.at}s · ${esc(m.kind)}</summary><pre>${esc(JSON.stringify(m.detail,null,2))}</pre></details>`).join('')}<details><summary>完整 agenda 状态与私有信息披露记录</summary><pre>${esc(JSON.stringify(s.progress,null,2))}</pre></details><details><summary>目标响应状态与上下文 token</summary><pre>${esc(JSON.stringify(s.target_status,null,2))}</pre></details></section>`}
 function seek(t){const a=$('player');a.currentTime=t;a.play().catch(()=>{})}$('filter').addEventListener('input',menu);$('suite').textContent=`已记录 ${DATA.length}/19 条 · ${DATA.filter(s=>s.status==='ok').length} 条正常结束 · ${DATA.filter(s=>s.status!=='ok').length} 条需检查`;if(DATA.length)show(DATA.some(s=>s.id===location.hash.slice(1))?location.hash.slice(1):DATA[0].id);
 </script></html>"""
 
@@ -248,7 +297,16 @@ def build(root):
             [
                 {
                     k: r[k]
-                    for k in ("id", "status", "metrics", "counts", "commit", "dirty")
+                    for k in (
+                        "id",
+                        "status",
+                        "metrics",
+                        "counts",
+                        "commit",
+                        "dirty",
+                        "timing_voiced_overlap_ms",
+                        "playback_stops",
+                    )
                 }
                 for r in rows
             ],
