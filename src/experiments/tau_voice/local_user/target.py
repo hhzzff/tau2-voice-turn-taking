@@ -25,6 +25,7 @@ from tau2.voice.audio_native.openai.provider import (
 
 from .contracts import OutputPacket
 from .participant import LocalStreamingUser
+from .playback_text import PlaybackText
 from .recording import Recorder
 
 
@@ -49,8 +50,8 @@ class OutputBuffer:
 class ContinuousOpenAITarget:
     """Reuse the tau provider; cancellation follows server VAD, never B intent.
 
-    Remote transcripts remain audit-only. The user's input is exactly the PCM
-    released by play_frame at the local listening clock, including underruns.
+    Only play_frame can release live prefixes. Completed, fully heard items
+    can also accept a late final transcript.
     """
 
     def __init__(
@@ -63,6 +64,7 @@ class ContinuousOpenAITarget:
         self.playback.causal_replies = True
         self.buffers = {}
         self.transcripts = {}
+        self.text_tracks = {}
         self.first_voice = set()
         self.last_input = {"for_turn": 0, "speech_kind": "main"}
         self.input_converter = StreamingPCMConverter()
@@ -164,10 +166,31 @@ class ContinuousOpenAITarget:
                 if output.heard.response_id == response["id"]:
                     output.add(final=True)
         elif kind in {
+            "response.output_audio_transcript.delta",
+            "response.audio_transcript.delta",
+        }:
+            self.text_track(event).append(event.get("delta", ""), event.get("end_ms"))
+        elif kind in {
             "response.output_audio_transcript.done",
             "response.audio_transcript.done",
         }:
-            self.transcripts[event["item_id"]] = event.get("transcript", "")
+            ident = event["item_id"]
+            track = self.text_track(event)
+            track.done = self.transcripts[ident] = event.get("transcript", "")
+            output = self.buffers.get(ident)
+            if output and output.content_index == event.get("content_index", 0):
+                item = output.heard
+                if (
+                    item.ended
+                    and item.complete
+                    and not item.cancelled
+                    and item.played
+                    and not output.pcm
+                    and ident in self.runtime.native_items
+                ):
+                    self.runtime.native_text(
+                        item, track.final(True), "native", "complete"
+                    )
         elif kind == "input_audio_buffer.speech_started":
             self.rec.emit(
                 "target_vad_speech_started",
@@ -199,6 +222,11 @@ class ContinuousOpenAITarget:
                     item.item_id, output.content_index, item.played // 16
                 )
         self.rec.emit("target_event", at=at, event=event)
+
+    def text_track(self, event):
+        """Keep transport text isolated from the simulator until playback."""
+        key = (event["item_id"], event.get("content_index", 0))
+        return self.text_tracks.setdefault(key, PlaybackText())
 
     async def send_packet(self, packet: OutputPacket) -> int:
         """Submit audio and audit the native bytes; host then issues a receipt."""
@@ -241,6 +269,20 @@ class ContinuousOpenAITarget:
         item.ended = True
         self.playback.last_end_ns = now()
         if item.started_ns is not None:
+            if item.item_id in self.runtime.native_items:
+                track = self.text_tracks[
+                    (item.item_id, self.buffers[item.item_id].content_index)
+                ]
+                normal = reason == "complete" and item.complete and not item.cancelled
+                text = track.final(normal)
+                if normal and not text:
+                    # Retain this item for the controller's bounded final-text wait.
+                    self.runtime.last_heard_item = item.item_id
+                    self.rec.emit("native_transcript_missing", item_id=item.item_id)
+                else:
+                    self.runtime.native_text(
+                        item, text, "native" if normal else track.kind, reason
+                    )
             self.runtime.end_agent(item, reason)
         self.rec.emit(
             "target_playback_end",
@@ -270,7 +312,23 @@ class ContinuousOpenAITarget:
                 del output.pcm[:640]
                 item.buffered_samples = len(output.pcm) // 2
                 item.played += len(pcm) // 2
+            track = self.text_tracks.setdefault(
+                (item.item_id, output.content_index), PlaybackText()
+            )
             if item.started_ns is None:
+                mode = self.runtime.cfg.observation_mode
+                if mode == "native" or (
+                    mode == "auto"
+                    and (track.chunks or track.done or self.runtime.asr is None)
+                ):
+                    self.runtime.native_items.add(item.item_id)
+                self.rec.emit(
+                    "observation_route",
+                    item_id=item.item_id,
+                    source="native"
+                    if item.item_id in self.runtime.native_items
+                    else "asr",
+                )
                 item.started_ns = at
                 self.runtime.begin_agent(item)
                 self.rec.emit(
@@ -291,6 +349,11 @@ class ContinuousOpenAITarget:
                         turn=item.for_turn,
                         at=at,
                     )
+            if item.item_id in self.runtime.native_items:
+                prefix = track.release(
+                    item.played, item.buffered_samples, item.complete
+                )
+                self.runtime.native_text(item, prefix, track.kind)
             self.user.observe_played(
                 AssistantMessage(
                     role="assistant",

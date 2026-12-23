@@ -23,7 +23,11 @@ class UserRuntime:
 
     def __init__(self, cfg, case, rec, client, *, asr=None):
         self.cfg, self.case, self.rec, self.client = cfg, case, rec, client
-        self.asr = asr or XASR(cfg, rec)
+        self.asr = asr or (
+            XASR(cfg, rec) if cfg.asr and cfg.observation_mode != "native" else None
+        )
+        self.native_items = set()
+        self.asr_ready = asr is not None
         self.playback = PlaybackObservation()
         self.transport_error = None
         self.history, self.turns, self.observations, self.segment_items = [], [], {}, {}
@@ -49,19 +53,24 @@ class UserRuntime:
         self._pending_packet = None
 
     async def start(self):
-        """Initialize ASR before the live clock starts."""
-        await self.asr.start()
+        """Prewarm forced ASR. Auto loads weights only when a reply needs ASR."""
+        if self.asr is not None and self.cfg.observation_mode == "asr":
+            await self.asr.start()
+            self.asr_ready = True
 
     def begin_live(self, origin):
         """Start independent ASR and control tasks after transport readiness."""
         self.origin = origin
         self.user_track = Track(origin, self.cfg.audio.sample_rate)
         self.agent_track = Track(origin, self.cfg.audio.sample_rate)
-        self.decode_task = asyncio.create_task(self.decode(), name="local-asr-decode")
-        self.transcript_task = asyncio.create_task(
-            self.transcripts(), name="local-asr-text"
-        )
-        self.tasks = [self.decode_task, self.transcript_task]
+        if self.asr is not None:
+            self.decode_task = asyncio.create_task(
+                self.decode(), name="local-asr-decode"
+            )
+            self.transcript_task = asyncio.create_task(
+                self.transcripts(), name="local-asr-text"
+            )
+            self.tasks = [self.decode_task, self.transcript_task]
         self.control_task = asyncio.create_task(self.control())
         self.tasks.append(self.control_task)
 
@@ -195,7 +204,10 @@ class UserRuntime:
             for task in self.tasks:
                 task.cancel()
             await asyncio.gather(*self.tasks, return_exceptions=True)
-            await self.asr.close()
+            if self.asr is not None:
+                await self.asr.close()
+            else:
+                self.observations_drained = True
         for turn in [
             *self.turns,
             *self.backchannels,
@@ -282,11 +294,17 @@ class UserRuntime:
 
     def begin_agent(self, item: HeardItem) -> None:
         """Queue the start of an actually audible assistant item for ASR."""
+        if item.item_id in self.native_items:
+            return
+        if self.asr is None:
+            raise RuntimeError("Audio-only target requires an ASR configuration")
         self.enqueue_asr(("begin", item, None))
 
     def agent_frame(self, item: HeardItem, pcm: bytes, at: int) -> None:
         """Record and queue only PCM already released by the playback clock."""
         self.agent_track.add(at, pcm, segment=item.item_id)
+        if item.item_id in self.native_items:
+            return
         self.enqueue_asr(
             (
                 "frame",
@@ -297,6 +315,8 @@ class UserRuntime:
 
     def end_agent(self, item: HeardItem, reason: str) -> None:
         """Queue recognition of the played prefix and its normal/interrupted end reason."""
+        if item.item_id in self.native_items:
+            return
         self.enqueue_asr(("end", item, reason))
 
     async def decode(self):
@@ -312,6 +332,9 @@ class UserRuntime:
                     value.set_result(None)
                 continue
             if kind == "begin":
+                if not self.asr_ready:
+                    await self.asr.start()
+                    self.asr_ready = True
                 await self.asr.reset(preserve_events=True)
                 self.current_asr_item = item.item_id
                 self.segment_items[self.asr.segment] = item.item_id
@@ -322,68 +345,98 @@ class UserRuntime:
                     padding_ms=self.cfg.asr.endpoint_padding_ms, end_events=False
                 )
                 text = self.asr.last_text
-                self.observations[item.item_id] = {
-                    "text": text,
-                    "revision": self.asr.revision,
-                    "final": True,
-                }
-                self.last_heard_item = item.item_id
-                metadata = self.playback.responses.get(item.response_id, {})
-                accepted = value == "complete" and bool(text.strip())
-                if getattr(self.playback, "causal_replies", False):
-                    accepted = (
-                        accepted
-                        and item.complete
-                        and not item.cancelled
-                        and metadata.get("speech_kind") == "main"
-                        and (
-                            item.for_turn == self.sent_turn
-                            or self.cfg.agenda.mode in {"foreground", "single"}
-                        )
-                        and bool(text.strip())
-                    )
-                if accepted:
-                    self.responded_turns.add(item.for_turn)
-                    if getattr(self, "progress", None):
-                        self.progress.heard_reply(item.for_turn)
-                if text:
-                    self.history.append(
-                        {
-                            "role": "agent",
-                            "content": text,
-                            "interrupted": value != "complete",
-                            "item_id": item.item_id,
-                        }
-                    )
-                self.rec.emit(
-                    "heard_agent_complete",
-                    item_id=item.item_id,
-                    turn=item.for_turn,
-                    text=text,
-                    interrupted=value != "complete",
-                    counts_as_reply=bool(accepted),
-                    response_id=item.response_id,
+                self.finish_observation(item, value, text, self.asr.revision, "asr")
+
+    def native_text(self, item, text, source, reason=None):
+        """Accept only the released prefix, never the transport buffer."""
+        prev = self.observations.get(item.item_id, {})
+        if prev.get("final"):
+            return
+        revision = prev.get("revision", 0) + 1
+        if reason:
+            self.finish_observation(item, reason, text, revision, source)
+        elif text and text != prev.get("text"):
+            self.observations[item.item_id] = dict(
+                text=text, revision=revision, final=False, source=source
+            )
+            self.last_heard_item = item.item_id
+            self.rec.emit(
+                "heard_partial",
+                item_id=item.item_id,
+                text=text,
+                source=source,
+                revision=revision,
+                final=False,
+                received_ns=now(),
+            )
+            self.control_wakeup.set()
+
+    def finish_observation(self, item, value, text, revision, source):
+        """Share the same reply attribution and agenda checks for both paths."""
+        self.control_wakeup.set()
+        self.observations[item.item_id] = {
+            "text": text,
+            "revision": revision,
+            "source": source,
+            "final": True,
+        }
+        self.last_heard_item = item.item_id
+        metadata = self.playback.responses.get(item.response_id, {})
+        accepted = value == "complete" and bool(text.strip())
+        if getattr(self.playback, "causal_replies", False):
+            accepted = (
+                accepted
+                and item.complete
+                and not item.cancelled
+                and metadata.get("speech_kind") == "main"
+                and (
+                    item.for_turn == self.sent_turn
+                    or self.cfg.agenda.mode in {"foreground", "single"}
                 )
-                if accepted and hasattr(
-                    getattr(self, "progress", None), "observe_reply"
-                ):
-                    self.progress.observe_reply(
-                        item.item_id, item.for_turn, text, now()
-                    )
-                elif (
-                    text
-                    and self.cfg.agenda.enabled
-                    and self.cfg.agenda.mode in {"foreground", "single"}
-                ):
-                    self.progress.observe_reply(
-                        item.item_id, item.for_turn, text, now(), complete=False
-                    )
+                and bool(text.strip())
+            )
+        if accepted:
+            self.responded_turns.add(item.for_turn)
+            if getattr(self, "progress", None):
+                self.progress.heard_reply(item.for_turn)
+        if text:
+            self.history.append(
+                {
+                    "role": "agent",
+                    "content": text,
+                    "interrupted": value != "complete",
+                    "item_id": item.item_id,
+                }
+            )
+        self.rec.emit(
+            "heard_agent_complete",
+            source=source,
+            item_id=item.item_id,
+            turn=item.for_turn,
+            text=text,
+            interrupted=value != "complete",
+            counts_as_reply=bool(accepted),
+            response_id=item.response_id,
+        )
+        if accepted and hasattr(getattr(self, "progress", None), "observe_reply"):
+            self.progress.observe_reply(item.item_id, item.for_turn, text, now())
+        elif (
+            text
+            and self.cfg.agenda.enabled
+            and self.cfg.agenda.mode in {"foreground", "single"}
+        ):
+            self.progress.observe_reply(
+                item.item_id, item.for_turn, text, now(), complete=False
+            )
 
     async def transcripts(self):
         """Apply ASR revisions to their playback item and journal text availability times."""
         async for event in self.asr.events():
             item_id = self.segment_items.get(int(event.event_id.split(":")[-1]))
+            if self.observations.get(item_id, {}).get("final"):
+                continue
             self.observations[item_id] = {
+                "source": "asr",
                 "text": event.text,
                 "revision": event.revision,
                 "final": event.is_final,
@@ -442,6 +495,10 @@ class UserRuntime:
             "currently_heard_agent": heard_text,
             "agent_speaking": self.playback.speaking,
             "observed_item_id": item_id,
+            "observation_source": observed.get(
+                "source", "native" if item_id in self.native_items else "asr"
+            ),
+            "observation_final": observed.get("final", False),
             "current_item_played_ms": audible.played / 16 if audible else 0,
             "own_utterances_so_far": len(self.turns),
             "max_own_utterances": self.case["max_turns"],

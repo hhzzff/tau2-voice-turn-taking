@@ -86,9 +86,10 @@ def test_local_config_supports_external_services_and_explicit_asr_override(tmp_p
     )
 
 
-def test_local_config_rejects_unknown_fields_and_missing_asr(tmp_path):
-    with pytest.raises(ValidationError):
-        load_config(Namespace(config=None, asr_model_path=None))
+def test_local_config_allows_optional_asr_but_rejects_unknown_fields(tmp_path):
+    assert load_config(Namespace(config=None, asr_model_path=None)).asr is None
+    with pytest.raises(ValidationError, match="model_path"):
+        load_config(Namespace(config=None, asr_model_path=None, observation_mode="asr"))
     path = tmp_path / "invalid.json"
     path.write_text(json.dumps({"asr": {"model_path": "/models"}, "llmm": {}}))
     with pytest.raises(ValidationError, match="Extra inputs"):
